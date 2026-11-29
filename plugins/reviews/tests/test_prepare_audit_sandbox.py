@@ -11,6 +11,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS_DIR = ROOT / "plugins" / "reviews" / "scripts"
@@ -898,6 +899,84 @@ class NestedCalibrationMetadataTests(unittest.TestCase):
         self.assertEqual(report["lockfile"], "uv.lock")
         self.assertEqual(report["lockfiles"], ["uv.lock"])
         self.assertEqual(report["packages"], ["."])
+
+
+
+class PostStagingWritebackTests(unittest.TestCase):
+    """Verify staging avoids needless inode writes and probes get a post-staging start budget."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name) / "deps"
+
+    def _make(self, rel: str, mode: int, *, is_dir: bool = False) -> Path:
+        path = self.root / rel
+        if is_dir:
+            path.mkdir(parents=True, exist_ok=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x", encoding="utf-8")
+        os.chmod(path, mode)
+        return path
+
+    def test_chmod_skips_paths_that_already_satisfy_world_read_and_exec(self) -> None:
+        self.root.mkdir(mode=0o775)
+        os.chmod(self.root, 0o775)
+        self._make("app/node_modules/pkg", 0o775, is_dir=True)
+        self._make("app/node_modules/pkg/index.js", 0o664)
+        self._make("app/node_modules/pkg/bin/cli.js", 0o775)
+        self._make("app/node_modules/pkg/README.md", 0o644)
+        bin_dir = self._make("app/node_modules/.bin", 0o755, is_dir=True)
+        (bin_dir / "cli").symlink_to("../pkg/bin/cli.js")
+        (bin_dir / "dangling").symlink_to("../missing")
+        for parent in (self.root / "app", self.root / "app" / "node_modules", self.root / "app/node_modules/pkg/bin"):
+            os.chmod(parent, 0o775)
+        with mock.patch.object(prepare_audit_sandbox.os, "chmod") as chmod:
+            prepare_audit_sandbox._chmod_world_readable(self.root)
+        chmod.assert_not_called()
+        # Group-write bits from umask 0002 are preserved, not forced to 0o755.
+        self.assertEqual(os.stat(self.root / "app").st_mode & 0o777, 0o775)
+
+    def test_chmod_fixes_restrictive_modes_once_per_path(self) -> None:
+        self.root.mkdir()
+        os.chmod(self.root, 0o700)
+        secret_dir = self._make("pkg", 0o700, is_dir=True)
+        data = self._make("pkg/data.json", 0o600)
+        exe = self._make("pkg/tool", 0o700)
+        calls: list[str] = []
+        real_chmod = os.chmod
+
+        def _spy(path, mode, *args, **kwargs):  # type: ignore[no-untyped-def]
+            calls.append(str(path))
+            return real_chmod(path, mode, *args, **kwargs)
+
+        with mock.patch.object(prepare_audit_sandbox.os, "chmod", side_effect=_spy):
+            prepare_audit_sandbox._chmod_world_readable(self.root)
+        self.assertEqual(sorted(calls), sorted({str(self.root), str(secret_dir), str(data), str(exe)}))
+        self.assertEqual(os.stat(self.root).st_mode & 0o777, 0o755)
+        self.assertEqual(os.stat(secret_dir).st_mode & 0o777, 0o755)
+        self.assertEqual(os.stat(data).st_mode & 0o777, 0o644)
+        self.assertEqual(os.stat(exe).st_mode & 0o777, 0o755)
+
+    def test_default_probe_timeout_is_120_seconds_and_sleep_stays_5(self) -> None:
+        import inspect
+
+        self.assertEqual(prepare_audit_sandbox.DEFAULT_PROBE_TIMEOUT, 120.0)
+        for func in (
+            prepare_audit_sandbox.build_calibration_probes,
+            prepare_audit_sandbox.run_calibration_probes,
+            prepare_audit_sandbox.prepare_audit_sandbox,
+        ):
+            with self.subTest(func=func.__name__):
+                params = inspect.signature(func).parameters
+                self.assertEqual(params["probe_timeout"].default, 120.0)
+                self.assertEqual(params["sleep_timeout"].default, 5.0)
+        probes = {p.name: p.timeout for p in prepare_audit_sandbox.build_calibration_probes("node-npm")}
+        self.assertEqual(probes, {"smoke": 120.0, "mem": 120.0, "pids": 120.0, "sleep": 5.0, "disk": 120.0})
+        args = prepare_audit_sandbox.build_parser().parse_args(["--run-dir", "/tmp/x"])
+        self.assertEqual(args.probe_timeout, 120.0)
+        self.assertEqual(args.sleep_probe_timeout, 5.0)
 
 
 if __name__ == "__main__":

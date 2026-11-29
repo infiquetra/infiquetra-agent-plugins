@@ -733,18 +733,53 @@ def build_docker_command(
     return argv, cname
 
 
-def _force_remove_container(container_name: str) -> None:
-    """Force-remove a container by name; best-effort cleanup for timeout/finally paths."""
+DOCKER_RM_TIMEOUT: float = 30.0
+
+
+def _force_remove_container(
+    container_name: str,
+    *,
+    timeout: float = DOCKER_RM_TIMEOUT,
+    attempts: int = 2,
+    retry_delay: float = 1.0,
+) -> bool:
+    """Force-remove a container by name; best-effort cleanup for timeout/finally paths.
+
+    Returns True when the container is gone (removed, or Docker reports no such
+    container). Any other failure, including a hung `docker rm -f`, is retried up to
+    `attempts` times in total.
+    """
+    for attempt in range(attempts):
+        try:
+            completed = subprocess.run(
+                ["docker", "rm", "-f", container_name],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=timeout,
+            )
+        except (OSError, subprocess.SubprocessError):
+            completed = None
+        if completed is not None and (
+            completed.returncode == 0 or "no such container" in (completed.stderr or "").lower()
+        ):
+            return True
+        if attempt + 1 < attempts:
+            time.sleep(retry_delay)
+    return False
+
+
+def _kill_and_reap(proc: subprocess.Popen[str], *, timeout: float = 30.0) -> tuple[str, str]:
+    """Kill the `docker run` client and collect its output before container cleanup."""
     try:
-        subprocess.run(
-            ["docker", "rm", "-f", container_name],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=15,
-        )
-    except (OSError, subprocess.SubprocessError):
+        proc.kill()
+    except OSError:
         pass
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return "", ""
+    return stdout or "", stderr or ""
 
 
 def load_sandbox_config(run_dir: Path) -> dict[str, object]:
@@ -776,8 +811,9 @@ def run_sandbox(
 
     Acquires one of `slot_count` host slot locks BEFORE creating any directory or
     file under `scratch/` or `artifacts/`. On slot exhaustion, returns exit 75
-    without writing anything to `scratch/` or `artifacts/`. On timeout, removes
-    the named container via `docker rm -f` in `finally` and returns exit 124.
+    without writing anything to `scratch/` or `artifacts/`. On timeout, kills and
+    reaps the `docker run` client first, then removes the named container via
+    `docker rm -f` (retried once) and returns exit 124.
     """
     validate_safe_identifier(agent_id, label="agent_id")
     if timeout <= 0:
@@ -808,6 +844,7 @@ def run_sandbox(
     container_name = f"sa-sandbox-{agent_id}-{os.getpid()}-{secrets.token_hex(4)}"
     proc: subprocess.Popen[str] | None = None
     timed_out = False
+    container_removed = False
     started = time.monotonic()
 
     try:
@@ -844,12 +881,8 @@ def run_sandbox(
             returncode = proc.returncode if proc.returncode is not None else 1
         except subprocess.TimeoutExpired:
             timed_out = True
-            _force_remove_container(container_name)
-            try:
-                proc.kill()
-            except OSError:
-                pass
-            stdout, stderr = proc.communicate()
+            stdout, stderr = _kill_and_reap(proc)
+            container_removed = _force_remove_container(container_name)
             returncode = EXIT_TIMEOUT
 
         promoted: tuple[Path, ...] = ()
@@ -875,14 +908,11 @@ def run_sandbox(
             duration_seconds=round(time.monotonic() - started, 3),
         )
     finally:
-        if timed_out or (proc is not None and proc.poll() is None):
+        proc_running = proc is not None and proc.poll() is None
+        if proc_running and proc is not None:
+            _kill_and_reap(proc, timeout=5)
+        if (timed_out or proc_running) and not container_removed:
             _force_remove_container(container_name)
-            if proc is not None and proc.poll() is None:
-                try:
-                    proc.kill()
-                    proc.communicate(timeout=5)
-                except (OSError, subprocess.SubprocessError):
-                    pass
         if staging_root is not None and staging_root.exists():
             shutil.rmtree(staging_root, ignore_errors=True)
         release_slot_lock(lock_fd)

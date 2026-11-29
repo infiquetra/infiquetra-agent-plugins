@@ -10,6 +10,14 @@
 
 **Generalizable rule.** When staging a package away from its source tree, mirror the repository layout for every local `file:` reference, validate both the lexical and the symlink-resolved path stay inside the repository, and treat nested packages as separate install roots.
 
+### A permission pass over a fresh dependency tree can stall Docker container start
+
+**Evidence.** Live run 2 of the security-audit preflight on campps-web-app staged about 53,000 npm files (app/ 418M, infra/ 238M, npm cache 151M). Right after staging, the `smoke` and `mem` probes timed out at 60 seconds with their containers stuck in `Created`, while later probes got faster; rerunning with `--skip-deps` a minute later passed all five. Fixed in `plugins/reviews/scripts/prepare_audit_sandbox.py` (`_ensure_mode`, `DEFAULT_PROBE_TIMEOUT`) and `plugins/reviews/scripts/sa_sandbox.py` (`_kill_and_reap`, `_force_remove_container`).
+
+**Mechanism.** `_chmod_world_readable` called `chmod` on every directory twice and every file once, even though `npm ci` had already left them world-readable. On a VM disk backed by Ceph, the timings fit that burst of metadata writes (plus the staging writes themselves) delaying containerd's start of the next containers past the probe timeout; this was inferred from probe timings, not traced. The timeout path then ran `docker rm -f` (15 seconds, no retry) before killing the client, and two containers were left behind.
+
+**Generalizable rule.** Make bulk permission passes idempotent (stat first, write only on change), and on a timeout kill the client before removing its container, retrying the removal.
+
 ### A fixture that fails for two reasons proves neither rule
 
 **Evidence.** While writing `plugins/reviews/tests/test_visual_review_evaluate.py` for #383, the

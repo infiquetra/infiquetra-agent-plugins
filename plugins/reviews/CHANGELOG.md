@@ -6,6 +6,8 @@
 
 - `scripts/prepare_audit_sandbox.py`: when the repo root has no lockfile, discover nested lockfiles at depth 1–2 (skipping vendored, build, and cache directories, never following symlinks) and stage each node package separately into `<deps>/<rel_dir>/node_modules`. Local `file:` dependencies from `package.json` and the lockfile are copied into the stage after a repository-containment check, the smoke probe checks each `/src/<rel_lockfile>`, and `calibration.json` / `sandbox-config.json` record `lockfile`, `lockfiles`, and `packages`. Owner-executable staged files now also get world-execute so UID 65534 can run `node_modules/.bin` tools.
 - `scripts/sa_sandbox.py`: `NODE_PATH` lists every staged `/deps/.../node_modules` directory (root first, then nested sorted by path).
+- `scripts/prepare_audit_sandbox.py`: the post-staging permission pass checks each path once and calls `chmod` only when world read/execute bits are missing, instead of rewriting every inode. The default `--probe-timeout` is now 120 seconds (the sleep probe stays at 5), so container start right after a large staging run does not falsely fail `smoke` or `mem`.
+- `scripts/sa_sandbox.py`: on timeout, the `docker run` client is killed and reaped before `docker rm -f`, which now has a 30-second timeout and one retry for errors other than `No such container`, so timed-out containers are no longer left in the `Created` state.
 
 ## [0.4.0] - 2026-11-29
 

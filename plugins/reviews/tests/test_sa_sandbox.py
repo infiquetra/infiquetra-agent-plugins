@@ -594,5 +594,136 @@ class NestedNodePathTests(unittest.TestCase):
                 sa_sandbox.build_container_env("node-npm", has_deps=True, node_paths=[bad])
 
 
+
+class TimeoutContainerCleanupTests(unittest.TestCase):
+    """Verify a timed-out run kills the docker client first, then removes the container."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.repo = self.base / "example-org-repo"
+        self.repo.mkdir()
+
+    def test_timeout_kills_and_reaps_proc_before_removing_container(self) -> None:
+        events: list[str] = []
+
+        class _FakeProc:
+            returncode = None
+
+            def __init__(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+                self._calls = 0
+                self._killed = False
+
+            def communicate(self, timeout=None):  # type: ignore[no-untyped-def]
+                self._calls += 1
+                if self._calls == 1:
+                    raise subprocess.TimeoutExpired(cmd="docker run", timeout=timeout)
+                events.append("reap")
+                return "partial-out", "partial-err"
+
+            def kill(self) -> None:
+                events.append("kill")
+                self._killed = True
+
+            def poll(self):  # type: ignore[no-untyped-def]
+                return -9 if self._killed else None
+
+        def _fake_rm(name: str, **kwargs) -> bool:  # type: ignore[no-untyped-def]
+            events.append(f"rm:{name}")
+            return True
+
+        with (
+            mock.patch.object(sa_sandbox.subprocess, "Popen", _FakeProc),
+            mock.patch.object(sa_sandbox, "_force_remove_container", side_effect=_fake_rm) as rm,
+        ):
+            result = sa_sandbox.run_sandbox(
+                run_dir=self.base / "run",
+                repo_path=self.repo,
+                ecosystem="python-uv",
+                command=["sleep", "999"],
+                agent_id="calibration",
+                timeout=0.01,
+                lock_dir=self.base / "locks",
+                stage_artifacts=False,
+            )
+        self.assertTrue(result.timed_out)
+        self.assertEqual(result.returncode, sa_sandbox.EXIT_TIMEOUT)
+        self.assertEqual(events[:2], ["kill", "reap"])
+        self.assertEqual(events[2], f"rm:{result.container_name}")
+        # Removed once; the finally block does not repeat a successful removal.
+        self.assertEqual(rm.call_count, 1)
+        self.assertEqual(result.stdout, "partial-out")
+
+    def test_failed_removal_is_retried_in_finally(self) -> None:
+        class _FakeProc:
+            returncode = None
+
+            def __init__(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+                self._calls = 0
+
+            def communicate(self, timeout=None):  # type: ignore[no-untyped-def]
+                self._calls += 1
+                if self._calls == 1:
+                    raise subprocess.TimeoutExpired(cmd="docker run", timeout=timeout)
+                return "", ""
+
+            def kill(self) -> None:
+                pass
+
+            def poll(self):  # type: ignore[no-untyped-def]
+                return -9
+
+        with (
+            mock.patch.object(sa_sandbox.subprocess, "Popen", _FakeProc),
+            mock.patch.object(sa_sandbox, "_force_remove_container", return_value=False) as rm,
+        ):
+            sa_sandbox.run_sandbox(
+                run_dir=self.base / "run",
+                repo_path=self.repo,
+                ecosystem="python-uv",
+                command=["sleep", "999"],
+                timeout=0.01,
+                lock_dir=self.base / "locks",
+                stage_artifacts=False,
+            )
+        self.assertEqual(rm.call_count, 2)
+
+    def test_force_remove_uses_30s_timeout_and_retries_real_errors_only(self) -> None:
+        def _completed(rc: int, stderr: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(["docker"], rc, "", stderr)
+
+        cases = {
+            "removed": ([_completed(0, "")], True, 1),
+            "already-gone": (
+                [_completed(1, "Error response from daemon: No such container: c1")],
+                True,
+                1,
+            ),
+            "daemon-error-then-ok": (
+                [_completed(1, "Error response from daemon: removal in progress"), _completed(0, "")],
+                True,
+                2,
+            ),
+            "hung-then-hung": (
+                [subprocess.TimeoutExpired("docker rm", 30), subprocess.TimeoutExpired("docker rm", 30)],
+                False,
+                2,
+            ),
+        }
+        for name, (side_effects, expected, expected_calls) in cases.items():
+            with self.subTest(case=name):
+                with (
+                    mock.patch.object(sa_sandbox.subprocess, "run", side_effect=side_effects) as run,
+                    mock.patch.object(sa_sandbox.time, "sleep") as sleep,
+                ):
+                    self.assertIs(sa_sandbox._force_remove_container("c1"), expected)
+                self.assertEqual(run.call_count, expected_calls)
+                for call in run.call_args_list:
+                    self.assertEqual(call.args[0], ["docker", "rm", "-f", "c1"])
+                    self.assertEqual(call.kwargs["timeout"], 30.0)
+                self.assertEqual(sleep.call_count, expected_calls - 1)
+
+
 if __name__ == "__main__":
     unittest.main()

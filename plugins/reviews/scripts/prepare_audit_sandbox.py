@@ -22,6 +22,7 @@ import platform
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import urllib.parse
@@ -65,6 +66,11 @@ WHEEL_PLATFORM_BY_ARCH: dict[str, str] = {
 }
 
 DEFAULT_PYTHON_VERSION: str = "3.13"
+
+# Container start right after staging tens of thousands of dependency files can take
+# well over a minute while the host filesystem flushes; the OS limits under test are
+# enforced inside the container, so a longer start budget does not weaken them.
+DEFAULT_PROBE_TIMEOUT: float = 120.0
 
 # Directories never searched for nested lockfiles (vendored, build, cache, VCS).
 LOCKFILE_DISCOVERY_SKIP_DIRS: frozenset[str] = frozenset(
@@ -605,28 +611,39 @@ def _unpack_wheels_safely(wheels_dir: Path, site_packages: Path) -> int:
     return unpacked
 
 
+def _ensure_mode(path: str, *, is_dir: bool) -> None:
+    """chmod `path` only when world read (and, where needed, execute) bits are missing."""
+    st = os.lstat(path)
+    if stat.S_ISLNK(st.st_mode):
+        return
+    mode = stat.S_IMODE(st.st_mode)
+    if is_dir:
+        desired = mode | 0o555
+    else:
+        desired = mode | 0o444
+        if mode & 0o100:
+            desired |= 0o111
+    if desired != mode:
+        os.chmod(path, desired)
+
+
 def _chmod_world_readable(root: Path) -> None:
     """Ensure staged read-only dependency trees are usable by container UID 65534.
 
-    Every file becomes world-readable; files the owner can execute (for example
-    `node_modules/.bin` targets) also become world-executable.
+    Directories become world-readable and traversable; files become world-readable,
+    and files the owner can execute (for example `node_modules/.bin` targets) also
+    become world-executable. Each path is checked once and chmod is called only when
+    bits are missing, because a fresh `npm ci` tree already satisfies this and forced
+    metadata writes on tens of thousands of inodes stall the host filesystem.
     """
-    if not root.exists():
+    if not root.exists() or root.is_symlink():
         return
+    _ensure_mode(str(root), is_dir=True)
     for current, dirs, files in os.walk(root):
-        os.chmod(current, 0o755)
         for dirname in dirs:
-            p = os.path.join(current, dirname)
-            if not os.path.islink(p):
-                os.chmod(p, 0o755)
+            _ensure_mode(os.path.join(current, dirname), is_dir=True)
         for filename in files:
-            p = os.path.join(current, filename)
-            if not os.path.islink(p):
-                mode = os.stat(p).st_mode
-                new_mode = mode | 0o444
-                if mode & 0o100:
-                    new_mode |= 0o111
-                os.chmod(p, new_mode)
+            _ensure_mode(os.path.join(current, filename), is_dir=False)
 
 
 def _strip_file_scheme(spec: str) -> str | None:
@@ -1126,7 +1143,7 @@ def build_calibration_probes(
     lockfile_names: Sequence[str] = (),
     has_deps: bool = False,
     peer_slugs: Sequence[str] = (),
-    probe_timeout: float = 60.0,
+    probe_timeout: float = DEFAULT_PROBE_TIMEOUT,
     sleep_timeout: float = 5.0,
 ) -> list[CalibrationProbeSpec]:
     """Build the 5 OS-enforced calibration probes (`smoke`, `mem`, `pids`, `sleep`, `disk`).
@@ -1237,7 +1254,7 @@ def run_calibration_probes(
     deps_dir: Path | None = None,
     peer_repos: Mapping[str, Path] | None = None,
     lock_dir: Path | None = None,
-    probe_timeout: float = 60.0,
+    probe_timeout: float = DEFAULT_PROBE_TIMEOUT,
     sleep_timeout: float = 5.0,
     sandbox_runner: Callable[..., sa_sandbox.SandboxResult] = sa_sandbox.run_sandbox,
 ) -> list[CalibrationProbeOutcome]:
@@ -1298,7 +1315,7 @@ def prepare_audit_sandbox(
     python_version: str | None = None,
     lock_dir: Path | None = None,
     skip_deps: bool = False,
-    probe_timeout: float = 60.0,
+    probe_timeout: float = DEFAULT_PROBE_TIMEOUT,
     sleep_timeout: float = 5.0,
     staging_runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     sandbox_runner: Callable[..., sa_sandbox.SandboxResult] = sa_sandbox.run_sandbox,
@@ -1538,8 +1555,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--probe-timeout",
         type=float,
-        default=60.0,
-        help="Timeout in seconds for smoke/mem/pids/disk calibration probes (default: 60).",
+        default=DEFAULT_PROBE_TIMEOUT,
+        help=(
+            "Timeout in seconds for smoke/mem/pids/disk calibration probes "
+            f"(default: {DEFAULT_PROBE_TIMEOUT:g})."
+        ),
     )
     parser.add_argument(
         "--sleep-probe-timeout",
