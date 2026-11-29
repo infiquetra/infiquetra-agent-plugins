@@ -1,5 +1,17 @@
 # Decisions - infiquetra-agent-plugins
 
+## 2026-11-28
+
+### Infrastructure skills install in the home-lab checkout
+
+The installation scope in a version 5 port descriptor determines where a package
+belongs. Harness tiers still determine the default selection for each client.
+Keeping these decisions independent lets the nine global packages retain their
+existing descriptors. A new harness tier would require defining which clients use
+it even though the selection depends on the repository. Revisit this model if a
+package needs different skill sets in different target repositories.
+[Installer issue #363](https://github.com/infiquetra/infiquetra-agent-plugins/issues/363)
+
 ## 2026-11-23
 
 ### Mission Control stops naming the six retired plugin repositories

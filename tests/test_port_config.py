@@ -947,6 +947,24 @@ class InstallationTierTest(unittest.TestCase):
             parse(document)
         self.assertIn("full", str(caught.exception))
 
+    def test_repo_scope_is_opt_in_and_targets_are_closed(self) -> None:
+        self.assertEqual(parse(minimal()).installation_scope, "global")
+        self.assertEqual(parse(minimal(installation={"tiers": ["full"]})).installation_scope,
+                         "global")
+        for name in ("home-lab-ops", "unifi"):
+            self.assertEqual(port_config.package_installation_scope(ROOT, name), "repo")
+            self.assertEqual(port_config.package_target_repos(ROOT, name), ("infiquetra/home-lab",))
+        for fields in (
+            {"scope": "other", "target_repos": ["org/repo"]}, {"scope": "repo"}, {"typo": []},
+            {"scope": "global", "target_repos": []},
+            *({"scope": "repo", "target_repos": value} for value in (
+                [], "org/repo", [None], ["repo"], ["org/../repo"], ["org/.."],
+                ["org/repo", "ORG/repo"], [" org/repo"],
+            )),
+        ):
+            with self.subTest(fields=fields), self.assertRaises(port_config.PortConfigError):
+                parse({**minimal(), "installation": {"tiers": ["full"], **fields}})
+
     def test_an_unknown_installation_tier_is_refused(self) -> None:
         document = minimal()
         document["installation"] = {"tiers": ["full", "wide"]}

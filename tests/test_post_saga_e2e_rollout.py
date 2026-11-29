@@ -45,8 +45,6 @@ EXPECTED_FULL_PACKAGES = frozenset(
         "investigate",
         "mission-control",
         "deploy",
-        "home-lab-ops",
-        "unifi",
         "agent-launcher",
     }
 )
@@ -487,7 +485,9 @@ class PostSagaE2ERolloutTest(unittest.TestCase):
         cls._copy_catalog()
         cls._staging = cls.catalog / sync_marketplace.MUSE_STAGING_DEFAULT
         packages = installer.discover_packages(cls.catalog)
-        cls.active = [package.name for package in packages if not installer.is_library_package(package)]
+        cls.active = [p.name for p in installer.selected_packages(
+            "claude", packages, cls.catalog, installer.InstallOptions()
+        ) if not installer.is_library_package(p)]
         cls.library = [package.name for package in packages if installer.is_library_package(package)]
         cls._install_shims()
         cls._seed_legacy_home()
@@ -922,6 +922,9 @@ class PostSagaE2ERolloutTest(unittest.TestCase):
         self.assertEqual(cursor_calls, [["plugin", "marketplace", "add", installer.CATALOG_GIT_URL]])
 
         lines = set(self.check.stdout.splitlines())
+        for client in installer.CLIENTS:
+            for name in ("unifi", "home-lab-ops"):
+                self.assertIn(f"{client} {name} not-applicable (repo-scoped)", lines)
         self.assertTrue(any(line.startswith("cursor marketplace whole-repository") for line in lines))
         for client in FULL_CLIENTS:
             for name in self.active:

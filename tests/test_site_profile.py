@@ -1101,7 +1101,10 @@ class MutationProofBindingTest(unittest.TestCase):
         changes a graded file's bytes. Counting that as a kill made every
         mutation a kill by construction -- see the cycle-12 proof's header.
 
-        The document is cycle 34. Cycle 33 remains the proof of the bytes
+        Cycle 35 re-grades repository installation scope in scripts/port_config.py.
+        Eight mutations were killed. The other four files retain their cycle-34 digests.
+
+        Cycle 34's account follows. Cycle 33 remains the proof of the bytes
         before the root ``CLAUDE.md`` became a required one-line import of
         ``AGENTS.md`` and a root ``GEMINI.md`` became refused. Cycle 34
         re-grades those guards in ``scripts/check_repo.py`` (seven mutations,
@@ -1207,7 +1210,7 @@ class MutationProofBindingTest(unittest.TestCase):
         """
         root = self.EVIDENCE.parent.parent
         recorded = self._recorded(
-            "2026-11-22-cycle34-mutation-proof-root-claude-md-import.txt"
+            "2026-11-28-cycle35-mutation-proof-repository-scope.txt"
         )
         self.assertEqual(set(recorded), set(self.GRADED), recorded)
         for relative in self.GRADED:

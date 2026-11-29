@@ -1,0 +1,28 @@
+# Cycle 35 mutation proof for repository installation scope (issue #363)
+# Previous proof: 2026-11-22-cycle34-mutation-proof-root-claude-md-import.txt
+#
+# Runner: Python 3 with -B. Each trial compiled scripts/port_config.py in memory
+# using the original source with exactly one unique replacement. The runner
+# executed the module in the port_config namespace used by the test suite.
+# Suite: tests.test_port_config.InstallationTierTest (7 tests per trial).
+# Each mutation failed test_repo_scope_is_opt_in_and_targets_are_closed.
+# Baseline and restored source: 7 tests passed, zero errors or failures.
+#
+# Replacement in scripts/port_config.py                           Failed assertions
+# Global branch returns scope "repo" instead of its default        1
+# Skip _closed(raw, INSTALLATION_FIELDS, ...)                      1
+# Replace scope in INSTALLATION_SCOPES with True                   1
+# Replace "target_repos" not in raw with True                      1
+# Drop and bool(targets) from the list check                       1
+# Drop and GITHUB_SLUG.fullmatch(slug) is not None                 3
+# Drop and slug.partition("/")[2] not in (".", "..")              1
+# Use len(set(targets)) for the case-insensitive uniqueness check  1
+#
+# Eight mutations killed, zero survivors. The evidence binding test was
+# excluded from grading. The runner verified the source on disk remained
+# byte-identical. The other four files match their cycle-34 digests.
+scripts/port_config.py sha256: 56fe0f0cb8d35d5c6f5e7528636e9593689525406021eb5499800ffefba6d035
+scripts/check_repo.py sha256: 8d31e6645b1ff84799d9c9c78ac193b51da69a4f41ae2d6ec7984377e01de7a7
+scripts/check_compatibility_matrix.py sha256: 6ecb965db77a89c3c7e7f1029326c665d18b0d69549a901299289ef8e2993389
+scripts/assess_clients.py sha256: 703d0bc6333de7db888b6b05d1db03fdf7ab2493c280b09dcf656019e0eab79b
+plugins/unifi/scripts/site_profile.py sha256: 31c9695fbc2ebdbe3401c7a06b9d40b284991ece5f380f1b0c4413d3427e5b09
