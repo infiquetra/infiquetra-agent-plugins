@@ -33,7 +33,7 @@ compatibility matrices
 [agent-launcher, superseded 2026-10-14](../evidence/2026-10-04-agent-launcher-compatibility-matrix.md)).
 The script does not invent a second way to put a package where a client looks.
 
-`--client` is required. Pass one harness, `all`, or several names. A comma-separated
+For global placement, pass `--client` with one harness, `all`, or several names. A comma-separated
 list (`--client grok,opencode,muse`) and repeated flags
 (`--client grok --client opencode --client muse`) combine, keep the order given,
 and drop a repeated name. `all` cannot be combined with an explicit name, and a
@@ -105,12 +105,47 @@ once the old placement is gone.
 `schemas/harness-installation.json` names each harness. A port descriptor's
 `installation.tiers` (schema version 5) says which tiers install that package.
 The full tier is Claude Code, Codex, OpenCode, Agy, and Hermes, and it installs
-every active package. OpenCode and Hermes stay on the full tier. The lean tier
+every globally scoped active package. OpenCode and Hermes stay on the full tier. The lean tier
 is Cursor Agent, Muse, and Grok. A lean run installs `reviews`, `plan`, and
 `investigate` unless `--package <name>` or `--profile full` is passed.
 
-`--check` on a lean harness reports every other active package as
+`--check` on a lean harness reports other globally scoped active packages as
 `not-applicable (tier)`. That line does not fail the run.
+
+## Repository-scoped installs
+
+`home-lab-ops` and `unifi` declare `infiquetra/home-lab` as their target.
+Global plans and checks report both as `not-applicable (repo-scoped)`, including
+with `--profile full`. An explicit global selection such as
+`--client opencode --package unifi` overrides both scope and tier for that
+package. Cursor registers the whole marketplace and has no per-package install.
+
+Run these commands from the catalog checkout. The installer matches the target
+directory's GitHub `origin` against the descriptors. For a fork or a checkout
+without an origin, name the packages explicitly with
+`--package home-lab-ops --package unifi`.
+
+```bash
+python3 scripts/install_client.py --target-repo ../home-lab
+python3 scripts/install_client.py --target-repo ../home-lab --execute
+python3 scripts/install_client.py --target-repo ../home-lab --check
+```
+
+The target contains a managed copy of each skill under `.agents/skills/`,
+including its scripts and bundled modules. Claude gets relative links under
+`.claude/skills/` and a marketplace registration and plugin enablement in
+`.claude/settings.json`. Rerunning the install syncs managed skill directories
+to the catalog. Check mode reports pending operations and exits 1 for drift.
+The installer validates the settings and existing destinations before writing.
+
+Preview global cleanup with the following command, then add `--execute` to
+remove placements whose source matches the catalog. The same invocation accepts
+`--prune-retired` to also clean retired packages. Shared marketplace registrations
+remain available to other packages.
+
+```bash
+python3 scripts/install_client.py --client all --prune-repo-scoped
+```
 
 ## Retired client targets
 

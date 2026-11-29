@@ -6,6 +6,10 @@
   "installation": {
     "tiers": [
       "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/home-lab"
     ]
   },
   "assessment": {

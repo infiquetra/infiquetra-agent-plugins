@@ -112,6 +112,10 @@ for the focused seat. The harness map, including which clients are retired, is
 `schemas/harness-installation.json`. OpenCode and Hermes are full-tier clients
 in that map. A descriptor that omits `installation` declares no tier.
 
+`installation.scope` defaults to `global`. A package with scope `repo` must
+declare a non-empty `installation.target_repos` list of unique GitHub
+`owner/repo` names. Only repo-scoped packages may declare this field.
+
 ## Derived and authored packages (schema version 4)
 
 A descriptor describes a package in one of two modes, and says which by what it

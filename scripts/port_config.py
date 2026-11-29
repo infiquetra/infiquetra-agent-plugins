@@ -40,9 +40,10 @@ repository's tooling.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 
 #: The directory holding one descriptor per portable package. Deliberately
@@ -129,7 +130,15 @@ TOP_LEVEL_FIELDS = REQUIRED_TOP_LEVEL + DERIVATION_FIELDS + (
 #: on the clients the harness map assigns to that tier).
 INSTALLATION_TIER_NAMES = ("full", "lean")
 
-INSTALLATION_FIELDS = ("tiers",)
+INSTALLATION_FIELDS = ("tiers", "scope", "target_repos")
+INSTALLATION_SCOPES = ("global", "repo")
+GITHUB_SLUG = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/[A-Za-z0-9_.-]{1,100}")
+
+
+class Installation(NamedTuple):
+    tiers: tuple[str, ...] = ()
+    scope: str = "global"
+    target_repos: tuple[str, ...] = ()
 
 #: The declarative harness map. Client names live here, not as a second list
 #: inside `scripts/install_client.py`.
@@ -428,6 +437,8 @@ class PortConfig:
         "notes",
         "dropped_reason",
         "installation_tiers",
+        "installation_scope",
+        "target_repos",
         "root",
         "path",
     )
@@ -443,7 +454,7 @@ class PortConfig:
         assessment: AssessmentConfig,
         notes: tuple[str, ...],
         dropped_reason: str,
-        installation_tiers: tuple[str, ...],
+        installation: Installation,
         root: Path,
         path: Path,
     ) -> None:
@@ -455,7 +466,7 @@ class PortConfig:
         self.assessment = assessment
         self.notes = notes
         self.dropped_reason = dropped_reason
-        self.installation_tiers = installation_tiers
+        self.installation_tiers, self.installation_scope, self.target_repos = installation
         self.root = root
         self.path = path
 
@@ -588,7 +599,6 @@ def _authored(
     name: str,
     package_root: str,
     manifest: str,
-    installation_tiers: tuple[str, ...],
     root: Path,
     path: Path,
 ) -> PortConfig:
@@ -609,21 +619,16 @@ def _authored(
         assessment=_assessment_config(document, where),
         notes=_provenance_fields(document, where, drops_paths=False)[0],
         dropped_reason="",
-        installation_tiers=installation_tiers,
+        installation=_installation(document, where),
         root=root,
         path=path,
     )
 
 
-def _installation_tiers(document: dict[str, Any], where: str) -> tuple[str, ...]:
-    """`installation.tiers`, or empty when the descriptor does not declare one.
-
-    Empty is not the lean tier. The installer treats an undeclared package as
-    outside the lean default, and a missing descriptor file (no call here) as
-    not tier-filtered at all, so a fixture catalog keeps installing what it has.
-    """
+def _installation(document: dict[str, Any], where: str) -> Installation:
+    """Read the package's tiers and optional repository scope together."""
     if "installation" not in document:
-        return ()
+        return Installation()
     raw = document["installation"]
     _require(isinstance(raw, dict), f"{where}.installation must be an object")
     assert isinstance(raw, dict)
@@ -634,22 +639,35 @@ def _installation_tiers(document: dict[str, Any], where: str) -> tuple[str, ...]
         f"{where}.installation.tiers must be a non-empty list",
     )
     assert isinstance(tiers, list)
-    _require(
-        len(tiers) == len(set(tiers)),
-        f"{where}.installation.tiers repeats a tier",
-    )
     for tier in tiers:
         _require(
             isinstance(tier, str) and tier in INSTALLATION_TIER_NAMES,
             f"{where}.installation.tiers has {tier!r}; the tiers are "
             + ", ".join(INSTALLATION_TIER_NAMES),
         )
+    _require(len(tiers) == len(set(tiers)), f"{where}.installation.tiers repeats a tier")
     _require(
         "full" in tiers,
         f"{where}.installation.tiers must include 'full'; the full tier is the "
         "whole active catalog and a package cannot leave it by omission",
     )
-    return tuple(tiers)
+    scope = raw.get("scope", "global")
+    _require(scope in INSTALLATION_SCOPES, f"{where}.installation.scope is invalid: {scope!r}")
+    if scope == "global":
+        _require("target_repos" not in raw, f"{where}: target_repos requires repo scope")
+        return Installation(tuple(tiers))
+    targets = raw.get("target_repos")
+    _require(isinstance(targets, list) and bool(targets),
+             f"{where}.installation.target_repos must be a non-empty list")
+    for slug in targets:
+        _require(
+            isinstance(slug, str) and GITHUB_SLUG.fullmatch(slug) is not None
+            and len(slug.partition("/")[0]) <= 39 and slug.partition("/")[2] not in (".", ".."),
+            f"{where}: invalid target_repos entry {slug!r}; expected owner/repo",
+        )
+    _require(len({slug.lower() for slug in targets}) == len(targets),
+             f"{where}.installation.target_repos repeats a repository")
+    return Installation(tuple(tiers), scope, tuple(targets))
 
 
 def parse(document: object, *, root: Path, path: Path) -> PortConfig:
@@ -735,7 +753,6 @@ def parse(document: object, *, root: Path, path: Path) -> PortConfig:
             name=name,
             package_root=package_root,
             manifest=manifest,
-            installation_tiers=_installation_tiers(document, where),
             root=root,
             path=path,
         )
@@ -844,7 +861,7 @@ def parse(document: object, *, root: Path, path: Path) -> PortConfig:
         assessment=assessment,
         notes=notes,
         dropped_reason=dropped_reason,
-        installation_tiers=_installation_tiers(document, where),
+        installation=_installation(document, where),
         root=root,
         path=path,
     )
@@ -907,6 +924,18 @@ def package_installation_tiers(root: Path, name: str) -> tuple[str, ...] | None:
     if not descriptor_path(name, root).is_file():
         return None
     return load(name, root).installation_tiers
+
+
+def package_installation_scope(root: Path, name: str) -> str:
+    if not descriptor_path(name, root).is_file():
+        return "global"
+    return load(name, root).installation_scope
+
+
+def package_target_repos(root: Path, name: str) -> tuple[str, ...]:
+    if not descriptor_path(name, root).is_file():
+        return ()
+    return load(name, root).target_repos
 
 
 def load_harness_installation(root: Path | None = None) -> dict[str, Any]:

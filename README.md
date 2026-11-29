@@ -41,7 +41,7 @@ What every package looks like now:
   paths-only rule.
 - **Muse installs plugin bundles through a staged marketplace** at
   `build/muse-marketplace/` (`scripts/sync_marketplace.py`). The installer
-  selects the 11 applicable packages, projects their Claude-compatible manifests,
+  selects packages for the requested tier and scope, projects their Claude-compatible manifests,
   and installs via `muse plugins`, registered under this repository's own name,
   `infiquetra-agent-plugins`. `fleet-core` is
   excluded.
@@ -58,6 +58,13 @@ How a harness on a machine installs the catalog is
 [`docs/runbooks/install-clients.md`](docs/runbooks/install-clients.md)
 (`scripts/install_client.py`, with `--check` readback and a legacy uninstall
 for placements that recorded the old repository).
+
+The default global Full tier includes nine packages. The nine skills in
+`home-lab-ops` and `unifi` target the `infiquetra/home-lab` checkout.
+Preview their installation with `python3 scripts/install_client.py --target-repo ../home-lab`.
+Add `--execute` to sync or `--check` to verify the copies, relative Claude
+skill links, and project settings. To preview cleanup of earlier global
+installs, run `python3 scripts/install_client.py --client all --prune-repo-scoped`.
 
 Compatibility evidence binds to a released package version rather than to
 every tree (2026-09-22 decision). The ten-client matrices under
