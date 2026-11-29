@@ -197,3 +197,48 @@ The staffing resolver (`resolve_shape`) honors a recorded `jev_raise` as its `je
 **Labels come from the operator.** Each verdict is written once its label is known, from the hashes kept in the run record: at admission, when question 4 is answered (the label is the direction from the default to the role's final tier); in `/plan`, when `tier_judgment.py label` records the tier the plan finally chose. A dry run logs nothing. These labels are what will let the harness decide whether lowering may ever become automatic.
 
 **The off switch and failing open.** `INFIQUETRA_TYPESAFE_TIERING=off` makes no request: the consult returns before the client is loaded, and every unit keeps its default. With the switch on and no `TYPESAFE_API_KEY`, the client fails open and says so. A slow or failing endpoint costs admission or `/plan` at most twenty seconds and two attempts; then the defaults stand, the reason is recorded under the staffing map's `_tier_judgment`, and any raise an earlier consult recorded is left as it was. The judgment never fails the step that asked it.
+
+---
+
+## 8. Question craft, repeat variance, and the repository question log
+
+Give Jev the situational facts and the applicable rule text in `state`, within
+the data limits in §1. Ask a narrow yes/no (`noul`) question for each fact that
+needs interpretation. For example, suppose a package requires a release note
+when an existing command's default output changes. Supply the rule and the change
+description (“the list command now hides archived items unless requested”).
+Ask “Does this change what users see with the default options?” Code can check
+whether a release note exists and apply the rule to the two answers.
+
+Include inline control cases with known answers in every run. For the example,
+use the changed default as a known yes and a spelling correction to a source
+comment as a known no. Give controls and live decisions separate `decision_id`
+namespaces, such as `control/run-1/default-output` and `live/run-1/change-7`,
+so a control can never supply a label for a live decision. Freeze the questions
+before collecting a baseline. Check the frozen `questions_hash` before comparing
+runs. A changed hash starts a new wording revision. To compare revisions, hold
+the control states and resolved model fixed and sample each revision repeatedly.
+
+The response cache makes a run replayable. Asking the service again draws a
+fresh sample. In 100 pairs of identical control requests to `jev-1.14.0`, 52
+pairs matched exactly. The median absolute change was 0 and the mean was 0.011.
+Five pairs moved by more than 0.05 and two by more than 0.10. The largest move
+was 0.12. One known yes fell from 0.86 to 0.74 across its 0.8 mark. One known
+no rose from 0.14 to 0.25 across its 0.2 mark. Near a hard mark, use repeated
+asks or an explicit margin. A one-off shift of about 0.10 after a wording edit
+would fit within the observed tail. Attribute a difference to wording only when
+repeated samples distinguish it from the controls' own spread.
+[Repeat-sampling results](https://github.com/infiquetra/infiquetra-agent-plugins/issues/273#issuecomment-6379103601)
+
+Keep multi-step decisions in code. Batch independent questions over the same
+facts. Ask a follow-up when an answer changes which facts the next question
+needs. Keep plausible alternatives open when an early answer is uncertain.
+If five successive decisions each have a 0.9 chance of being correct given
+that the preceding decisions were correct, the chance of getting the whole
+path right is only `0.9^5 ≈ 0.59`.
+
+Keep a question history in each consuming repository at
+`docs/research/jev-question-log.md`. For each revision, record the public-safe
+wording, its hash, what prompted the edit, the resolved model, and the control
+results (expected answer, number of fresh samples, observed spread and decision
+margin). This gives the next author a baseline for trying different wording.
