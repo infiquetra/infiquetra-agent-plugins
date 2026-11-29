@@ -1,5 +1,20 @@
 # Learnings - infiquetra-agent-plugins
 
+## 2026-11-29
+
+### A neighboring checkout can hide a broken Markdown link
+
+**Evidence.** The regression test in `tests/test_check_repo.py` for issue #358
+created a real file beside a temporary repository. The original checker accepted
+a link to that file. The same test now reports an escape, and a link from
+`docs/index.md` to the repository's own `README.md` still passes.
+
+**Mechanism.** Checking existence alone let the contents of the parent directory
+decide whether a document passed validation.
+
+**Generalizable rule.** Resolve a local link and check that it stays inside the
+published tree before checking whether the destination exists.
+
 ## 2026-11-28
 
 ### Select the vendored routing registry when verifying the published board census

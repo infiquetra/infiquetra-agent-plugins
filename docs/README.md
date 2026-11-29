@@ -1,5 +1,15 @@
 # Documentation
 
+`infiquetra/infiquetra-agent-plugins` has been the sole source for Infiquetra
+plugins since custody moved on 2026-09-22. Archiving the earlier vendor
+repositories began on 2026-11-22.
+
+The [12-package catalog](../README.md#packages) includes nine global plugins
+(`agent-launcher`, `brainstorm`, `deploy`, `ideate`, `investigate`,
+`mission-control`, `plan`, `reviews`, and `strategy`), the shared
+`fleet-core` library, and two plugins scoped to the `infiquetra/home-lab`
+repository (`home-lab-ops` and `unifi`).
+
 ## Installing skills for one repository
 
 Run `python3 scripts/install_client.py --target-repo ../home-lab` from the catalog
@@ -122,8 +132,8 @@ nothing unless `--execute` is passed, removes the package's declared credential
 variables from every subprocess, refuses any command that would confirm a write,
 and refuses to emit a record if the assessed tree moved while it was being read.
 
-Which package each tool acts on is a [port descriptor](../ports/README.md) under
-`ports/`, one JSON file per package, rather than a constant inside the tool.
+For each installable package, the porting tools read its
+[port descriptor](../ports/README.md) under `ports/`.
 
 ## Repository guidance
 
@@ -131,9 +141,3 @@ Which package each tool acts on is a [port descriptor](../ports/README.md) under
   the local rules needed for this public repository.
 - [Engineering journal](engineering-journal/README.md) stores durable
   repository learnings, decisions, queued work, and archive history.
-
-The architecture is proposed, and the first pilot has now tested it end to end.
-Existing vendor plugin repositories remain authoritative: the pilot moved no
-custody, and the ported packages under `plugins/` are derived artifacts pinned
-to an upstream revision rather than a second writable source; the `voice`
-package is authored in this repository and carries no upstream pin.

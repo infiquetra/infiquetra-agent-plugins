@@ -217,6 +217,7 @@ class PortableReadmeTests(unittest.TestCase):
         to derive either number from."""
         manifest = json.loads((PACKAGE / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["version"], "2.22.0")
+        self.assertIn(f"The package version is {manifest['version']}.", self.text)
         self.assertIn("(upstream plugin version 2.21.0)", self.text)
         self.assertFalse(PROVENANCE.is_file())
 

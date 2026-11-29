@@ -216,6 +216,52 @@ class RepositoryValidationTests(unittest.TestCase):
                 ["broken local link in README.md: docs/missing.md"],
             )
 
+    def test_local_markdown_link_escaping_repository_root_is_rejected_even_when_target_exists(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "repo"
+            root.mkdir()
+            (root.parent / "neighbor.md").touch()
+            (root / "README.md").write_text("[neighbor](../neighbor.md)\n", encoding="utf-8")
+
+            self.assertEqual(
+                check_repo.check_markdown_links(root),
+                ["local link escapes repository root in README.md: ../neighbor.md"],
+            )
+
+    def test_in_repo_relative_parent_markdown_link_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "README.md").touch()
+            docs = root / "docs"
+            docs.mkdir()
+            (docs / "index.md").write_text("[home](../README.md)\n", encoding="utf-8")
+
+            self.assertEqual(check_repo.check_markdown_links(root), [])
+
+    def test_markdown_link_through_symlink_cannot_leave_repository(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "repo"
+            root.mkdir()
+            (root.parent / "note.txt").touch()
+            (root / "alias").symlink_to(root.parent, target_is_directory=True)
+            (root / "README.md").write_text("[note](alias/note.txt)\n", encoding="utf-8")
+
+            self.assertEqual(
+                check_repo.check_markdown_links(root),
+                ["local link escapes repository root in README.md: alias/note.txt"],
+            )
+
+    def test_missing_external_markdown_target_is_reported_as_an_escape(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "repo"
+            root.mkdir()
+            (root / "README.md").write_text("[note](../missing.txt)\n", encoding="utf-8")
+
+            self.assertEqual(
+                check_repo.check_markdown_links(root),
+                ["local link escapes repository root in README.md: ../missing.txt"],
+            )
+
     def test_markdown_links_in_pruned_build_directory_are_ignored(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

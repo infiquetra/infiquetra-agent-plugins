@@ -61,11 +61,15 @@ def test_sdlc_manager_metadata_and_marketplace_entry_match() -> None:
     # (issues 999/1000/942)
     assert entry["version"] == plugin_json["version"]
     assert entry["source"] == "./plugins/mission-control"
-    assert "CAMPPS" in plugin_json["description"]
+    assert plugin_json["description"] == portable_json["description"] == entry["description"]
+    projects = json.loads(_read(PLUGIN_ROOT / "config/project-mappings.json"))["projects"]
+    assert f"{len(projects)} per-project stage_flow boards" in entry["description"]
     assert "Mount Olympus" not in plugin_json["description"]
     assert "campps" in portable_json["keywords"]
     assert "mount-olympus" not in portable_json["keywords"]
-    assert "Operations" in entry["description"]
+    for retired in ("Operations", "Asgard"):
+        assert retired not in entry["description"]
+        assert retired.lower() not in entry["keywords"]
     assert "Beads" not in entry["description"]
     assert "beads" not in entry["keywords"]
 

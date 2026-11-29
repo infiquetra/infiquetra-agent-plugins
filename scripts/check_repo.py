@@ -441,8 +441,10 @@ def _link_target(raw_target: str) -> str:
 
 def check_markdown_links(root: Path) -> list[str]:
     errors: list[str] = []
+    root = root.resolve()
     for document in sorted(root.rglob("*.md")):
-        if any(part in MODULE_SOURCE_PRUNED_DIRECTORY_NAMES for part in document.relative_to(root).parts):
+        relative_document = document.relative_to(root)
+        if any(part in MODULE_SOURCE_PRUNED_DIRECTORY_NAMES for part in relative_document.parts):
             continue
         text = document.read_text(encoding="utf-8")
         for match in MARKDOWN_LINK.finditer(text):
@@ -453,8 +455,9 @@ def check_markdown_links(root: Path) -> list[str]:
             if not target or "{" in target or "}" in target:
                 continue
             destination = (document.parent / target).resolve()
-            if not destination.exists():
-                relative_document = document.relative_to(root)
+            if not destination.is_relative_to(root):
+                errors.append(f"local link escapes repository root in {relative_document}: {raw}")
+            elif not destination.exists():
                 errors.append(f"broken local link in {relative_document}: {raw}")
     return errors
 
