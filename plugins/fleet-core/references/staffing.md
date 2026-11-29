@@ -107,6 +107,27 @@ to translate through. Five work shapes resolve to `haiku` — `purely-mechanical
 `read-only-survey`, `implementation-test-gated` and `offload-test-gated` — and a role pinning a
 non-Claude vendor on any of them fails loud rather than guessing. Giving the vendor palettes a fourth execution class is what closes it.
 
+**Daybreak Blue model-lock exemption for Codex defensive security audits.** `gpt-daybreak-blue-latest`
+is scoped strictly to defensive cybersecurity workflows and is **never** added as a default
+general-purpose coding or ordinary pull request review model under `vendors.codex.models` in
+`staffing.json`. Translating security-audit subagent work shapes (`read-only-survey`, `judgment`,
+`second-opinion`, and other non-Claude-only shapes) through the default Codex palette would drop
+the Daybreak Blue model and send helpers to general Codex models, which triggers OpenAI cyber
+policy blocks on defensive audit prompts. To prevent that without altering default Codex staffing:
+
+- `translate_for_vendor(...)`, `resolve_shape(...)`, and `resolve_role(...)` accept an optional
+  `model_lock: str | None = None` parameter (and `staffing.py resolve` accepts `--model-lock MODEL`
+  alongside `--vendor`).
+- When `model_lock` is `None` and `vendor == "codex"`, the resolver falls back to the
+  `AGENT_MODEL_LOCK` environment variable, or to `gpt-daybreak-blue-latest` when
+  `AGENT_SECURITY_AUDIT=1` is set and `AGENT_MODEL_LOCK` is unset.
+- Whenever `vendor == "codex"` and the resolved lock starts with `gpt-daybreak-` (case-insensitive),
+  `translate_for_vendor` preserves that exact model string across all non-Claude-only subagent work
+  shapes (including `haiku`-backed shapes such as `read-only-survey`) while still validating and
+  resolving reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`) through the Codex vendor row.
+- Non-Daybreak locks, unset locks, and non-Codex vendors leave normal vendor translation completely
+  unchanged.
+
 **Precedence — written here and in `staffing.py`, nowhere else.** For a work shape,
 `resolve_shape` takes the first of these that is present (`staffing.TIER_PRECEDENCE`):
 

@@ -21,6 +21,27 @@ A machine other than this one takes `--app-machine <machine>`.
 
 A crew takes `agents --crew --workspace "<name>"`.
 
+## Security audit sessions
+
+Defensive security audits launch with `agents --security-audit [--audit-run <dir>] [--no-audit-preflight] [--no-herdr] (codex|claude) [--company-account]`.
+
+- **Codex defensive audit seat (`codex`):** defaults to `gpt-daybreak-blue-latest`, forces standard service tier, stages an isolated `CODEX_HOME` overlay, keeps host Docker sandbox tooling reachable, and exports `AGENT_SECURITY_AUDIT=1` plus `AGENT_MODEL_LOCK=gpt-daybreak-blue-latest` so subagent staffing preserves the Daybreak Blue model lock across work shapes.
+- **Claude defensive audit seat (`claude`):** defaults to `claude-opus-5-5`, trims MCP servers with an empty strict MCP config while keeping subagent spawning enabled (never combine `--security-audit` with `--lean`), and exports `AGENT_SECURITY_AUDIT=1`.
+- **Audit pre-flight (`--audit-run <dir>`):** runs the configured audit sandbox pre-flight helper before opening a tab (unless `--no-audit-preflight` is passed) and exports `AGENT_AUDIT_RUN_DIR=<dir>`.
+- **Conflicting flags:** combining `--security-audit` with `--lean`, `--fast`, `--crew`, `--recipe`, or unsupported tool kinds exits non-zero before creating a session.
+
+Single-engine or dual-engine (`gpt-daybreak-blue-latest` + `claude-opus-5-5`) cross-model verification pairing against the same audit run directory:
+
+```bash
+# Codex defensive audit seat (defaults to gpt-daybreak-blue-latest)
+agents --security-audit --audit-run /path/to/audit-run \
+  --workspace "Security Audit" --task audit-codex --cwd /path/to/repo codex
+
+# Claude defensive audit seat (defaults to claude-opus-5-5) for single- or dual-engine verification
+agents --security-audit --audit-run /path/to/audit-run \
+  --workspace "Security Audit" --task audit-claude --cwd /path/to/repo claude
+```
+
 ## Operate the session with hc
 
 - `hc ls` lists terminals.

@@ -9,6 +9,18 @@ describe the derived slice and are left as the record of those releases.
 
 The catalog requires `python>=3.12`.
 
+## [0.35.0] - 2026-11-29
+
+### Added
+
+- Preserve an active Codex `gpt-daybreak-*` model lock across all non-Claude-only subagent work
+  shapes (`read-only-survey`, `judgment`, `second-opinion`, etc.) in `staffing.py` while still
+  resolving reasoning effort normally (#370). `translate_for_vendor`, `resolve_shape`, and
+  `resolve_role` accept an optional `model_lock` parameter (plus `--model-lock` and `--vendor` on
+  `staffing.py resolve`), falling back to `AGENT_MODEL_LOCK` or `AGENT_SECURITY_AUDIT=1`
+  (`gpt-daybreak-blue-latest`). Non-Daybreak Codex resolution and `staffing.json` remain unchanged.
+- Document the Daybreak Blue model-lock exemption rule in `references/staffing.md`.
+
 ## [0.34.0] - 2026-11-16
 
 - Retire the per-lens reviewer staffing role and allow `targeted-reviewer` to resolve

@@ -120,6 +120,16 @@ RATINGS: tuple[str, ...] = ("STRONG", "MODERATE", "WEAK")
 
 DEFAULT_VENDOR = "claude"
 
+#: Environment variables and model prefix governing the Codex Daybreak Blue defensive
+#: security-audit model-lock exemption (issue #370). Daybreak Blue is never a general-purpose
+#: coding model in ``staffing.json``; when an audit session locks Codex to a ``gpt-daybreak-*``
+#: model, subagent work-shape translation preserves that lock instead of downgrading helpers
+#: to general Codex models while still resolving reasoning effort normally.
+MODEL_LOCK_ENV = "AGENT_MODEL_LOCK"
+SECURITY_AUDIT_ENV = "AGENT_SECURITY_AUDIT"
+DAYBREAK_MODEL_PREFIX = "gpt-daybreak-"
+DEFAULT_DAYBREAK_MODEL = "gpt-daybreak-blue-latest"
+
 #: The tier layers :func:`resolve_shape` consults, first match wins. Each name is also the
 #: ``source`` a decision reports. ``operator`` is the operator's explicit answer (today the tier a
 #: plan unit records after the operator confirmed it; admission's ``staffing_overrides`` answer is
@@ -511,6 +521,7 @@ def resolve_shape(
     vendor: str = DEFAULT_VENDOR,
     answer: Mapping[str, str] | None = None,
     jev_raise: Mapping[str, Any] | None = None,
+    model_lock: str | None = None,
 ) -> StaffingDecision:
     """Resolve a work shape to a tier through every layer of :data:`TIER_PRECEDENCE`.
 
@@ -522,6 +533,11 @@ def resolve_shape(
     A work shape whose row says ``claude_only`` refuses any non-Claude ``vendor`` before any
     layer is read: its tier was chosen for a Claude model, and translating it into another
     vendor's execution class would staff that vendor at a tier nobody decided.
+
+    An optional ``model_lock`` (or ``AGENT_MODEL_LOCK`` / ``AGENT_SECURITY_AUDIT=1`` fallback)
+    passes through to :func:`translate_for_vendor` so Codex defensive security-audit sessions
+    preserve an active ``gpt-daybreak-*`` model across subagent work shapes while still resolving
+    reasoning effort normally.
     """
     registry = work_shapes()
     # Canonicalise first: a role-tier alias is a legal input that maps onto a registry key, and
@@ -560,7 +576,9 @@ def resolve_shape(
     }
     source = next(name for name in TIER_PRECEDENCE if layers[name] is not None)
     tier = layers[source] or default
-    model, effort = translate_for_vendor(vendor, tier["model"], tier["effort"])
+    model, effort = translate_for_vendor(
+        vendor, tier["model"], tier["effort"], model_lock=model_lock
+    )
     return StaffingDecision(
         vendor=vendor,
         model=model,
@@ -571,7 +589,38 @@ def resolve_shape(
     )
 
 
-def translate_for_vendor(vendor: str, model: str, effort: str) -> tuple[str, str]:
+def _resolve_daybreak_lock(vendor: str, model_lock: str | None) -> str | None:
+    """Return the active Codex ``gpt-daybreak-*`` model lock, or ``None`` when inactive.
+
+    When ``vendor == "codex"``, resolves an explicit ``model_lock`` first; when ``model_lock``
+    is ``None``, falls back to ``AGENT_MODEL_LOCK`` or, when ``AGENT_SECURITY_AUDIT == "1"``,
+    to :data:`DEFAULT_DAYBREAK_MODEL`. Only locks starting with ``gpt-daybreak-``
+    (case-insensitive) engage the exemption; non-Daybreak locks and other vendors return ``None``
+    so normal vendor translation remains untouched.
+    """
+    if vendor != "codex":
+        return None
+    if model_lock is not None:
+        candidate = model_lock.strip()
+    else:
+        env_lock = (os.environ.get(MODEL_LOCK_ENV) or "").strip()
+        if env_lock:
+            candidate = env_lock
+        elif (os.environ.get(SECURITY_AUDIT_ENV) or "").strip() == "1":
+            candidate = DEFAULT_DAYBREAK_MODEL
+        else:
+            return None
+    if candidate.lower().startswith(DAYBREAK_MODEL_PREFIX):
+        return candidate
+    return None
+
+
+def translate_for_vendor(
+    vendor: str,
+    model: str,
+    effort: str,
+    model_lock: str | None = None,
+) -> tuple[str, str]:
     """Render a Claude-palette tier as a model and effort the given vendor can actually run.
 
     The route is the portable execution-class vocabulary the vendor palette is already keyed on:
@@ -582,6 +631,12 @@ def translate_for_vendor(vendor: str, model: str, effort: str) -> tuple[str, str
     ``claude`` passes through unchanged. A vendor whose launch arguments are unverified
     (``runtime_supported`` false) is refused rather than answered, because an answer naming it
     would be a tier nobody can launch.
+
+    When ``vendor == "codex"`` and an active Daybreak Blue lock (``gpt-daybreak-*``, supplied via
+    ``model_lock``, ``AGENT_MODEL_LOCK``, or ``AGENT_SECURITY_AUDIT=1``) is present, that exact
+    model string is preserved across all subagent work shapes (including ``haiku`` shapes such as
+    ``read-only-survey``) while reasoning effort is still validated and collapsed through the
+    Codex vendor row.
     """
     palette = vendors()
     if vendor not in palette:
@@ -595,21 +650,25 @@ def translate_for_vendor(vendor: str, model: str, effort: str) -> tuple[str, str
             f"({row.get('unsupported_reason', 'no reason recorded')})"
         )
 
-    claude_models = palette[DEFAULT_VENDOR]["models"]
-    portable = {target: name for name, target in claude_models.items()}
-    if model not in portable:
-        # The portable vocabulary has three rungs and the Claude palette has four, so the
-        # weakest Claude model has no portable equivalent to translate through. Say that, and
-        # say what to do about it, rather than failing with a bare lookup message.
-        raise StaffingError(
-            f"{model!r} has no portable execution-class name, so it cannot be rendered for "
-            f"{vendor!r}: {DEFAULT_VENDOR}'s palette maps {sorted(portable)} and the portable "
-            "vocabulary has no fourth rung. Pin this role to a work shape whose tier is one of "
-            "those, or give the vendor palettes a fourth execution class first."
-        )
-    vendor_model = row["models"].get(portable[model])
-    if not vendor_model:
-        raise StaffingError(f"vendor {vendor!r} has no model for {portable[model]!r}")
+    locked_model = _resolve_daybreak_lock(vendor, model_lock)
+    if locked_model is not None:
+        vendor_model = locked_model
+    else:
+        claude_models = palette[DEFAULT_VENDOR]["models"]
+        portable = {target: name for name, target in claude_models.items()}
+        if model not in portable:
+            # The portable vocabulary has three rungs and the Claude palette has four, so the
+            # weakest Claude model has no portable equivalent to translate through. Say that, and
+            # say what to do about it, rather than failing with a bare lookup message.
+            raise StaffingError(
+                f"{model!r} has no portable execution-class name, so it cannot be rendered for "
+                f"{vendor!r}: {DEFAULT_VENDOR}'s palette maps {sorted(portable)} and the portable "
+                "vocabulary has no fourth rung. Pin this role to a work shape whose tier is one of "
+                "those, or give the vendor palettes a fourth execution class first."
+            )
+        vendor_model = row["models"].get(portable[model])
+        if not vendor_model:
+            raise StaffingError(f"vendor {vendor!r} has no model for {portable[model]!r}")
 
     accepted = row["accepted_efforts"]
     collapsed = row.get("effort_collapse", {}).get(effort, effort)
@@ -692,6 +751,7 @@ def resolve_role(
     require_lens: bool = True,
     answer: Mapping[str, str] | None = None,
     jev_raise: Mapping[str, Any] | None = None,
+    model_lock: str | None = None,
 ) -> StaffingDecision:
     """Resolve a role to a vendor, model and effort, and for a reviewing role its lens status.
 
@@ -718,6 +778,7 @@ def resolve_role(
         vendor=vendor,
         answer=answer,
         jev_raise=jev_raise,
+        model_lock=model_lock,
     )
     model, effort = base.model, base.effort
 
@@ -1609,6 +1670,20 @@ def build_parser() -> argparse.ArgumentParser:
     resolve.add_argument("--role", help="a role from the staffing registry")
     resolve.add_argument("--lens", help="a review lens; only meaningful for a reviewing role")
     resolve.add_argument(
+        "--vendor",
+        help=f"target vendor for --shape resolution (default: {DEFAULT_VENDOR})",
+    )
+    resolve.add_argument(
+        "--model-lock",
+        default=None,
+        metavar="MODEL",
+        help=(
+            "explicit model lock for vendor translation; when vendor is 'codex' and MODEL starts "
+            f"with '{DAYBREAK_MODEL_PREFIX}', preserves MODEL across all subagent work shapes "
+            f"(falls back to {MODEL_LOCK_ENV} or {SECURITY_AUDIT_ENV}=1)"
+        ),
+    )
+    resolve.add_argument(
         "--suggest",
         nargs="?",
         const=CONSULT,
@@ -1669,9 +1744,21 @@ def _cli_resolve(args: argparse.Namespace) -> int:
     if args.shape:
         if args.lens:
             raise StaffingError("a lens applies to a reviewing role, not a work shape")
-        decision = resolve_shape(args.shape, suggestion=suggestion)
+        decision = resolve_shape(
+            args.shape,
+            suggestion=suggestion,
+            vendor=args.vendor or DEFAULT_VENDOR,
+            model_lock=args.model_lock,
+        )
     else:
-        decision = resolve_role(args.role, lens=args.lens, suggestion=suggestion)
+        if args.vendor:
+            raise StaffingError("--vendor applies to --shape, not --role")
+        decision = resolve_role(
+            args.role,
+            lens=args.lens,
+            suggestion=suggestion,
+            model_lock=args.model_lock,
+        )
     if args.json:
         print(json.dumps(decision.as_dict(), indent=2, sort_keys=True))
     else:
@@ -1690,10 +1777,16 @@ def _cli_consult(args: argparse.Namespace) -> int:
     if args.shape:
         if args.lens:
             raise StaffingError("a lens applies to a reviewing role, not a work shape")
-        decision = resolve_shape(args.shape)
+        decision = resolve_shape(
+            args.shape,
+            vendor=args.vendor or DEFAULT_VENDOR,
+            model_lock=args.model_lock,
+        )
         label = decision.work_shape
     else:
-        decision = resolve_role(args.role, lens=args.lens)
+        if args.vendor:
+            raise StaffingError("--vendor applies to --shape, not --role")
+        decision = resolve_role(args.role, lens=args.lens, model_lock=args.model_lock)
         label = decision.role or args.role
     outcome = consult_tier_suggestions(
         {
