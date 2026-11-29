@@ -635,14 +635,41 @@ def _eval_smoke(result: sa_sandbox.SandboxResult) -> tuple[bool, str]:
 def _eval_mem(result: sa_sandbox.SandboxResult) -> tuple[bool, str]:
     if result.timed_out:
         return False, "mem probe timed out before OS memory limit triggered"
+    if result.returncode in (126, 127):
+        return (
+            False,
+            f"mem probe failed to invoke runtime (exit={result.returncode}): {result.stderr.strip()}",
+        )
     if result.returncode == 0 or "MEM_LIMIT_BYPASSED" in result.stdout:
         return False, "mem probe allocated >1 GiB without kernel cgroup OOM enforcement"
+    combined = f"{result.stdout}\n{result.stderr}".lower()
+    oom_signals = (
+        "memoryerror",
+        "out of memory",
+        "outofmemory",
+        "cannot allocate memory",
+        "memory allocation",
+        "allocation failed",
+        "killed",
+    )
+    if result.returncode not in (137, 134, 139, -9, -6, -11) and not any(
+        sig in combined for sig in oom_signals
+    ):
+        return (
+            False,
+            f"mem probe failed without OOM signal (exit={result.returncode}): {result.stderr.strip() or result.stdout.strip()}",
+        )
     return True, f"OS memory limit enforced (exit={result.returncode})"
 
 
 def _eval_pids(result: sa_sandbox.SandboxResult) -> tuple[bool, str]:
     if result.timed_out:
         return False, "pids probe timed out before cgroup pids limit triggered"
+    if result.returncode in (126, 127):
+        return (
+            False,
+            f"pids probe failed to invoke runtime (exit={result.returncode}): {result.stderr.strip()}",
+        )
     if result.returncode == 0 or "PIDS_LIMIT_BYPASSED" in result.stdout:
         return False, "pids probe spawned 96 processes without --pids-limit 64 enforcement"
     return True, f"OS pids limit enforced (exit={result.returncode})"
@@ -660,6 +687,11 @@ def _eval_sleep(result: sa_sandbox.SandboxResult) -> tuple[bool, str]:
 def _eval_disk(result: sa_sandbox.SandboxResult) -> tuple[bool, str]:
     if result.timed_out:
         return False, "disk probe timed out before ulimit fsize triggered"
+    if result.returncode in (126, 127):
+        return (
+            False,
+            f"disk probe failed to invoke runtime (exit={result.returncode}): {result.stderr.strip()}",
+        )
     if result.returncode == 0 or "DISK_LIMIT_BYPASSED" in result.stdout:
         return False, "disk probe wrote 72 MiB without 64 MiB ulimit fsize enforcement"
     return True, f"OS fsize limit enforced (exit={result.returncode})"
@@ -702,6 +734,8 @@ def build_calibration_probes(
     if ecosystem == "rust-cargo":
         smoke_parts.extend(
             [
+                "command -v rustc >/dev/null",
+                "command -v cargo >/dev/null",
                 'printf "#!/bin/sh\\necho WORK_EXEC_OK\\n" > /work-exec/exec_probe.sh',
                 "chmod +x /work-exec/exec_probe.sh",
                 'test "$(/work-exec/exec_probe.sh)" = "WORK_EXEC_OK"',

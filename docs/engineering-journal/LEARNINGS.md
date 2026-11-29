@@ -2,6 +2,14 @@
 
 ## 2026-11-29
 
+### Negative-exit container calibration probes must reject exit 126/127 and include ecosystem toolchain PATHs
+
+**Evidence.** Wave 3 live Docker verification of `plugins/reviews/scripts/prepare_audit_sandbox.py` against `rust:1.85-slim` surfaced two coupled bugs: `sa_sandbox.DUMMY_ENV["PATH"]` (`/usr/local/bin:/usr/bin:/bin`) omitted `/usr/local/cargo/bin`, causing `rustc` to exit `127`, and `_eval_mem()` accepted any non-zero exit code—silently writing `SANDBOX_READY` without ever allocating memory.
+
+**Mechanism.** `env -i` strips the image's default `PATH` (where official Rust images place `rustc` and `cargo` under `/usr/local/cargo/bin`), and a calibration evaluator that checks only `returncode != 0` treats missing-binary exits (`126`/`127`) or compiler errors as successful kernel limit enforcement.
+
+**Generalizable rule.** Include each ecosystem's container toolchain `PATH` explicitly under `env -i`, assert toolchain presence in the `smoke` probe, and reject exit `126`/`127` (requiring a genuine OOM signal for `mem`) in every negative-exit calibration evaluator.
+
 ### A neighboring checkout can hide a broken Markdown link
 
 **Evidence.** The regression test in `tests/test_check_repo.py` for issue #358

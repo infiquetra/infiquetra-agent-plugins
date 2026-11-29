@@ -1429,8 +1429,28 @@
           "name": "Objective",
           "options": [
             {
+              "id": "bc549f34",
+              "name": "alife-probing-and-asal"
+            },
+            {
               "id": "6d82553d",
               "name": "cognitive-lab-builder"
+            },
+            {
+              "id": "15dff045",
+              "name": "hybrid-compute-fabric"
+            },
+            {
+              "id": "0c4aed94",
+              "name": "lab-consolidation-and-hygiene"
+            },
+            {
+              "id": "6e0ebce9",
+              "name": "living-bench-rerun-marimo"
+            },
+            {
+              "id": "6effb9e0",
+              "name": "scientific-kernel-and-vault"
             },
             {
               "id": "3a9230dd",
@@ -1636,7 +1656,7 @@
       },
       "id": "PVT_kwDODdfJoc4BrC-5",
       "number": 17,
-      "title": "Cognitive AI Research"
+      "title": "AI Research Lab"
     },
     "company": {
       "fields": {
