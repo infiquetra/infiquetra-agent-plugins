@@ -1,0 +1,499 @@
+"""Unit and real offline Docker tests for plugins/reviews/scripts/sa_sandbox.py."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[3]
+SCRIPTS_DIR = ROOT / "plugins" / "reviews" / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import sa_sandbox  # noqa: E402
+
+
+def _docker_python_image_available() -> bool:
+    if shutil.which("docker") is None:
+        return False
+    probe = subprocess.run(
+        ["docker", "image", "inspect", "python:3.13-slim"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+    return probe.returncode == 0
+
+
+class ArtifactPromotionTests(unittest.TestCase):
+    """Verify all 11 descriptor-relative O_NOFOLLOW promotion invariants."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.run_dir = self.base / "audit-run"
+        self.run_dir.mkdir(mode=0o755)
+        self.source_dir = self.run_dir / "scratch" / "inv-1" / "out"
+        self.source_dir.mkdir(parents=True, mode=0o755)
+
+    def test_promote_regular_file_and_reject_symlinks_hardlinks_duplicates_and_traversal(
+        self,
+    ) -> None:
+        # 1. Valid regular file promotes cleanly with exact bytes and mode 0600.
+        valid = self.source_dir / "finding-01.json"
+        valid.write_bytes(b'{"org": "example-org", "verdict": "confirmed"}\n')
+        promoted = sa_sandbox.promote_artifact(
+            self.run_dir, "verifier-1", self.source_dir, "finding-01.json"
+        )
+        self.assertTrue(promoted.is_file())
+        self.assertEqual(
+            promoted.read_bytes(),
+            b'{"org": "example-org", "verdict": "confirmed"}\n',
+        )
+        self.assertEqual(stat.S_IMODE(promoted.stat().st_mode), 0o600)
+
+        # 2. Reject duplicate destination filename (O_CREAT | O_EXCL) without clobbering.
+        valid.write_bytes(b'{"tampered": true}\n')
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.promote_artifact(
+                self.run_dir, "verifier-1", self.source_dir, "finding-01.json"
+            )
+        self.assertEqual(
+            promoted.read_bytes(),
+            b'{"org": "example-org", "verdict": "confirmed"}\n',
+        )
+
+        # 3. Reject path traversal, separators, hidden names, and empty names.
+        for bad_name in ("../escape.txt", "sub/nested.txt", "/etc/passwd", ".hidden", "", ".."):
+            with self.subTest(bad_name=bad_name):
+                with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+                    sa_sandbox.promote_artifact(
+                        self.run_dir, "verifier-1", self.source_dir, bad_name
+                    )
+
+        # 4. Reject symlinked source file (O_NOFOLLOW).
+        secret_file = self.base / "outside-secret.txt"
+        secret_file.write_text("inert-example-outside-data\n", encoding="utf-8")
+        symlink_file = self.source_dir / "symlink-artifact.txt"
+        symlink_file.symlink_to(secret_file)
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.promote_artifact(
+                self.run_dir, "verifier-1", self.source_dir, "symlink-artifact.txt"
+            )
+
+        # 5. Reject hardlinked source file (st_nlink > 1).
+        hardlink_file = self.source_dir / "hardlink-artifact.txt"
+        os.link(secret_file, hardlink_file)
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.promote_artifact(
+                self.run_dir, "verifier-1", self.source_dir, "hardlink-artifact.txt"
+            )
+
+        # 6. Reject non-regular files (subdirectory and FIFO).
+        subdir = self.source_dir / "not-a-file"
+        subdir.mkdir()
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.promote_artifact(
+                self.run_dir, "verifier-1", self.source_dir, "not-a-file"
+            )
+        fifo = self.source_dir / "fifo-entry"
+        os.mkfifo(fifo)
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.promote_artifact(
+                self.run_dir, "verifier-1", self.source_dir, "fifo-entry"
+            )
+
+        # 7. Reject symlinked agents/<id> directory under run_dir.
+        outside_agent_dir = self.base / "outside-agent"
+        outside_agent_dir.mkdir()
+        (self.run_dir / "agents" / "symlinked-agent").symlink_to(outside_agent_dir)
+        plain = self.source_dir / "plain.txt"
+        plain.write_text("example\n", encoding="utf-8")
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.promote_artifact(
+                self.run_dir, "symlinked-agent", self.source_dir, "plain.txt"
+            )
+        self.assertEqual(list(outside_agent_dir.iterdir()), [])
+
+        # 8. Reject symlinked artifacts/ leaf directory under agents/<id>.
+        bad_artifacts_agent = self.run_dir / "agents" / "bad-leaf"
+        bad_artifacts_agent.mkdir(parents=True)
+        (bad_artifacts_agent / "artifacts").symlink_to(outside_agent_dir)
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.promote_artifact(
+                self.run_dir, "bad-leaf", self.source_dir, "plain.txt"
+            )
+
+        # 9. Reject symlinked intermediate scratch directory inside run_dir.
+        symlink_run = self.base / "run-with-symlink-scratch"
+        symlink_run.mkdir()
+        external_out = self.base / "external-out"
+        external_out.mkdir()
+        (external_out / "ok.txt").write_text("hi\n", encoding="utf-8")
+        (symlink_run / "scratch").symlink_to(external_out)
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.promote_artifact(
+                symlink_run, "verifier-1", symlink_run / "scratch", "ok.txt"
+            )
+
+        # 10. Reject single file exceeding 256 KiB cap.
+        oversized = self.source_dir / "too-big.bin"
+        oversized.write_bytes(b"A" * (sa_sandbox.MAX_ARTIFACT_FILE_BYTES + 1))
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.promote_artifact(
+                self.run_dir, "verifier-1", self.source_dir, "too-big.bin"
+            )
+
+        # 11. Reject cumulative per-agent artifacts exceeding 4 MiB cap.
+        # Use max_file_bytes=256 KiB and max_agent_bytes=512 KiB to prove exact cumulative check,
+        # and also confirm defaults match 256 KiB / 4 MiB.
+        self.assertEqual(sa_sandbox.MAX_ARTIFACT_FILE_BYTES, 256 * 1024)
+        self.assertEqual(sa_sandbox.MAX_AGENT_ARTIFACTS_BYTES, 4 * 1024 * 1024)
+        chunk = b"B" * (256 * 1024)
+        for idx in range(16):
+            name = f"chunk-{idx:02d}.bin"
+            (self.source_dir / name).write_bytes(chunk)
+            sa_sandbox.promote_artifact(self.run_dir, "cap-agent", self.source_dir, name)
+        overflow = self.source_dir / "chunk-16.bin"
+        overflow.write_bytes(b"X")
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.promote_artifact(
+                self.run_dir, "cap-agent", self.source_dir, "chunk-16.bin"
+            )
+
+    def test_macos_var_firmlink_anchor_normalization(self) -> None:
+        # Both /var/... and /private/var/... normalize consistently on Darwin.
+        self.assertEqual(
+            sa_sandbox.normalize_firmlink_anchor(
+                Path("/var/folders/ab/audit-run"), platform_name="darwin"
+            ),
+            Path("/private/var/folders/ab/audit-run"),
+        )
+        self.assertEqual(
+            sa_sandbox.normalize_firmlink_anchor(
+                Path("/private/var/folders/ab/audit-run"), platform_name="darwin"
+            ),
+            Path("/private/var/folders/ab/audit-run"),
+        )
+        self.assertEqual(
+            sa_sandbox.normalize_firmlink_anchor(
+                Path("/tmp/audit-run"), platform_name="darwin"
+            ),
+            Path("/private/tmp/audit-run"),
+        )
+        # Non-Darwin platforms preserve /var and /tmp unchanged.
+        self.assertEqual(
+            sa_sandbox.normalize_firmlink_anchor(
+                Path("/var/tmp/audit-run"), platform_name="linux"
+            ),
+            Path("/var/tmp/audit-run"),
+        )
+        # Traversal segments in anchor paths are refused.
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.normalize_firmlink_anchor(
+                Path("/var/folders/../etc"), platform_name="darwin"
+            )
+
+
+class SlotLockTests(unittest.TestCase):
+    """Verify 6 host-wide slot locks and exit 75 with zero writes when exhausted."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.run_dir_a = self.base / "audit-run-a"
+        self.run_dir_a.mkdir()
+        self.run_dir_b = self.base / "audit-run-b"
+        self.run_dir_b.mkdir()
+        self.repo_dir = self.base / "example-org-repo"
+        self.repo_dir.mkdir()
+
+    def test_default_lock_dir_is_host_wide_per_uid_and_env_overridable(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(sa_sandbox.LOCK_DIR_ENV_VAR, None)
+            default_path = sa_sandbox.default_lock_dir()
+            self.assertEqual(default_path.name, f"sa-sandbox-slots-{os.getuid()}")
+
+        custom_lock_dir = self.base / "custom-host-slots"
+        with mock.patch.dict(
+            os.environ, {sa_sandbox.LOCK_DIR_ENV_VAR: str(custom_lock_dir)}, clear=False
+        ):
+            self.assertEqual(sa_sandbox.default_lock_dir(), custom_lock_dir)
+
+    def test_six_slot_lock_contention_returns_exit_75_without_writing_artifacts(self) -> None:
+        shared_host_locks = self.base / "host-wide-slots"
+        held: list[tuple[int, int]] = []
+        try:
+            with mock.patch.dict(
+                os.environ, {sa_sandbox.LOCK_DIR_ENV_VAR: str(shared_host_locks)}, clear=False
+            ):
+                # Hold all 6 host-wide slots (simulating 6 active sandboxes under run_dir_a).
+                for expected_slot in range(sa_sandbox.SLOT_COUNT):
+                    slot_idx, fd = sa_sandbox.acquire_slot_lock(sa_sandbox.default_lock_dir())
+                    self.assertEqual(slot_idx, expected_slot)
+                    held.append((slot_idx, fd))
+
+                self.assertEqual(stat.S_IMODE(shared_host_locks.stat().st_mode), 0o700)
+
+                # A 7th invocation on a DIFFERENT run_dir (run_dir_b) must contend on the
+                # same host-wide 6-slot pool and exit 75 with zero writes to scratch/ or artifacts/.
+                with mock.patch.object(sa_sandbox.subprocess, "Popen") as popen_mock:
+                    result = sa_sandbox.run_sandbox(
+                        run_dir=self.run_dir_b,
+                        repo_path=self.repo_dir,
+                        ecosystem="python-uv",
+                        command=["python3", "-c", "print('never')"],
+                        agent_id="verifier-7",
+                    )
+                self.assertEqual(result.returncode, sa_sandbox.EXIT_SANDBOX_BUSY)
+                self.assertEqual(result.returncode, 75)
+                self.assertIn("sandbox busy", result.stderr.lower())
+                self.assertIsNone(result.slot_index)
+                popen_mock.assert_not_called()
+                # Zero files or directories written to scratch/ or agents/artifacts/ in either run dir.
+                for rd in (self.run_dir_a, self.run_dir_b):
+                    self.assertFalse((rd / "scratch").exists())
+                    self.assertFalse((rd / "agents").exists())
+                    self.assertFalse((rd / "artifacts").exists())
+
+                # Releasing one slot allows run_dir_b to acquire that freed host slot cleanly.
+                freed_slot, freed_fd = held.pop()
+                sa_sandbox.release_slot_lock(freed_fd)
+
+                fake_proc = mock.MagicMock()
+                fake_proc.communicate.return_value = ("ok\n", "")
+                fake_proc.returncode = 0
+                fake_proc.poll.return_value = 0
+                with mock.patch.object(sa_sandbox.subprocess, "Popen", return_value=fake_proc):
+                    ok_result = sa_sandbox.run_sandbox(
+                        run_dir=self.run_dir_b,
+                        repo_path=self.repo_dir,
+                        ecosystem="python-uv",
+                        command=["python3", "-c", "print('ok')"],
+                        agent_id="verifier-7",
+                    )
+                self.assertEqual(ok_result.returncode, 0)
+                self.assertEqual(ok_result.slot_index, freed_slot)
+
+                # Symlinked lock directory is refused.
+                real_dir = self.base / "real-lock-target"
+                real_dir.mkdir()
+                symlink_locks = self.base / "symlink-locks"
+                symlink_locks.symlink_to(real_dir)
+                with self.assertRaises(sa_sandbox.SandboxError):
+                    sa_sandbox.acquire_slot_lock(symlink_locks)
+        finally:
+            for _, fd in held:
+                sa_sandbox.release_slot_lock(fd)
+
+
+class DockerCommandHardeningTests(unittest.TestCase):
+    """Verify unconditional Docker flags, ecosystem mounts, and timeout cleanup."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.run_dir = self.base / "audit-run"
+        self.run_dir.mkdir()
+        self.repo_dir = self.base / "example-org-service"
+        self.repo_dir.mkdir()
+        self.deps_dir = self.base / "deps"
+        self.deps_dir.mkdir()
+        self.peer_dir = self.base / "example-org-contracts"
+        self.peer_dir.mkdir()
+
+    def test_docker_command_enforces_hardened_flags_per_ecosystem(self) -> None:
+        for ecosystem in sa_sandbox.SUPPORTED_ECOSYSTEMS:
+            with self.subTest(ecosystem=ecosystem):
+                cmd, cname = sa_sandbox.build_docker_command(
+                    ecosystem=ecosystem,
+                    repo_path=self.repo_dir,
+                    command=["sh", "-c", "true"],
+                    deps_dir=self.deps_dir,
+                    peer_repos={"contracts": self.peer_dir},
+                )
+                self.assertEqual(cmd[:3], ["docker", "run", "--rm"])
+                self.assertIn(cname, cmd)
+                # Unconditional hardening flags
+                for flag, value in (
+                    ("--network", "none"),
+                    ("--cap-drop", "ALL"),
+                    ("--security-opt", "no-new-privileges"),
+                    ("--user", "65534:65534"),
+                    ("--memory", "1g"),
+                    ("--memory-swap", "1g"),
+                    ("--cpus", "1"),
+                    ("--pids-limit", "64"),
+                    ("--ulimit", "fsize=67108864:67108864"),
+                    ("--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=128m"),
+                ):
+                    idx = cmd.index(flag)
+                    self.assertEqual(cmd[idx + 1], value, f"{flag} mismatch for {ecosystem}")
+                self.assertIn("--read-only", cmd)
+                self.assertIn(f"{self.repo_dir.resolve()}:/src:ro", cmd)
+                self.assertIn(f"{self.peer_dir.resolve()}:/peers/contracts:ro", cmd)
+
+                # Separate /work-exec tmpfs strictly for rust-cargo
+                if ecosystem == "rust-cargo":
+                    self.assertIn("/work-exec:rw,exec,nosuid,nodev,size=512m", cmd)
+                    self.assertIn(f"{self.deps_dir.resolve()}:/cargo-vendor:ro", cmd)
+                    self.assertIn("CARGO_TARGET_DIR=/work-exec/target", cmd)
+                    self.assertIn("CARGO_NET_OFFLINE=true", cmd)
+                else:
+                    self.assertNotIn("/work-exec:rw,exec,nosuid,nodev,size=512m", cmd)
+                    self.assertIn(f"{self.deps_dir.resolve()}:/deps:ro", cmd)
+
+                # env -i inert allowlist
+                env_idx = cmd.index("env")
+                self.assertEqual(cmd[env_idx + 1], "-i")
+                self.assertIn("AWS_EC2_METADATA_DISABLED=true", cmd[env_idx + 2 :])
+                self.assertIn("AWS_ACCESS_KEY_ID=example-inert-access-key", cmd[env_idx + 2 :])
+
+        # Mock Popen TimeoutExpired -> docker rm -f cleanup in finally + exit 124.
+        fake_proc = mock.MagicMock()
+        fake_proc.communicate.side_effect = [
+            subprocess.TimeoutExpired(cmd=["docker", "run"], timeout=1.0),
+            ("", "timed out"),
+        ]
+        fake_proc.poll.return_value = None
+
+        def _mark_killed() -> None:
+            fake_proc.poll.return_value = -9
+
+        fake_proc.kill.side_effect = _mark_killed
+        rm_calls: list[list[str]] = []
+
+        def _fake_run(argv, **kwargs):
+            rm_calls.append(list(argv))
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        with (
+            mock.patch.object(sa_sandbox.subprocess, "Popen", return_value=fake_proc) as popen_mock,
+            mock.patch.object(sa_sandbox.subprocess, "run", side_effect=_fake_run),
+        ):
+            result = sa_sandbox.run_sandbox(
+                run_dir=self.run_dir,
+                repo_path=self.repo_dir,
+                ecosystem="python-uv",
+                command=["sleep", "120"],
+                agent_id="verifier-timeout",
+                timeout=1.0,
+                peer_repos={"contracts": self.peer_dir},
+                lock_dir=self.base / "timeout-test-locks",
+            )
+        popen_mock.assert_called_once()
+        self.assertTrue(result.timed_out)
+        self.assertEqual(result.returncode, sa_sandbox.EXIT_TIMEOUT)
+        self.assertTrue(
+            any(call[:3] == ["docker", "rm", "-f"] and call[3] == result.container_name for call in rm_calls),
+            f"expected docker rm -f {result.container_name!r}, got {rm_calls!r}",
+        )
+        fake_proc.kill.assert_called()
+
+    def test_cli_help_succeeds_without_credentials(self) -> None:
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("AWS_", "GH_", "GITHUB_", "TYPESAFE_", "SAGA_LANGFUSE_"))
+        }
+        completed = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "sa_sandbox.py"), "--help"],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+            timeout=30,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("usage:", completed.stdout.lower())
+        self.assertNotIn("Traceback", completed.stderr)
+
+
+@unittest.skipUnless(
+    _docker_python_image_available(),
+    "Docker daemon or python:3.13-slim image not available in this environment",
+)
+class RealOfflineDockerSandboxTests(unittest.TestCase):
+    """Live --network none Docker container verification against inert fixtures."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.run_dir = self.base / "audit-run"
+        self.run_dir.mkdir(mode=0o755)
+        self.repo_dir = self.base / "example-org-app"
+        self.repo_dir.mkdir(mode=0o755)
+        (self.repo_dir / "app.py").write_text("VALUE = 42\n", encoding="utf-8")
+        os.chmod(self.repo_dir / "app.py", 0o644)
+        self.peer_dir = self.base / "example-org-contracts"
+        self.peer_dir.mkdir(mode=0o755)
+        (self.peer_dir / "policy.json").write_text('{"org": "example-org"}\n', encoding="utf-8")
+        os.chmod(self.peer_dir / "policy.json", 0o644)
+
+    def test_real_offline_docker_smoke_and_artifact_promotion(self) -> None:
+        script = (
+            "import json, os, pathlib, socket; "
+            "assert os.getuid() == 65534 and os.getgid() == 65534; "
+            "assert 'VALUE = 42' in pathlib.Path('/src/app.py').read_text(); "
+            "assert 'example-org' in pathlib.Path('/peers/contracts/policy.json').read_text(); "
+            "s = socket.socket(); s.settimeout(1); "
+            "net_blocked = False\n"
+            "try:\n"
+            "    s.connect(('192.0.2.1', 80))\n"
+            "except OSError:\n"
+            "    net_blocked = True\n"
+            "assert net_blocked, 'network was not blocked'\n"
+            "ro_ok = False\n"
+            "try:\n"
+            "    pathlib.Path('/src/ro.txt').write_text('x')\n"
+            "except OSError:\n"
+            "    ro_ok = True\n"
+            "assert ro_ok, '/src was writable'\n"
+            "pathlib.Path('/out/proof.json').write_text(json.dumps({'ok': True, 'org': 'example-org'})); "
+            "print('REAL_DOCKER_OK')"
+        )
+        result = sa_sandbox.run_sandbox(
+            run_dir=self.run_dir,
+            repo_path=self.repo_dir,
+            ecosystem="python-uv",
+            command=["python3", "-c", script],
+            agent_id="verifier-live",
+            peer_repos={"contracts": self.peer_dir},
+            timeout=60.0,
+        )
+        self.assertEqual(result.returncode, 0, f"stderr={result.stderr}\nstdout={result.stdout}")
+        self.assertIn("REAL_DOCKER_OK", result.stdout)
+        self.assertEqual(len(result.promoted_artifacts), 1)
+        promoted = result.promoted_artifacts[0]
+        self.assertEqual(promoted.name, "proof.json")
+        self.assertIn('"example-org"', promoted.read_text(encoding="utf-8"))
+
+        # Container trying to stage a symlink in /out must fail promotion cleanly.
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.run_sandbox(
+                run_dir=self.run_dir,
+                repo_path=self.repo_dir,
+                ecosystem="python-uv",
+                command=["sh", "-c", "ln -s /etc/passwd /out/evil-link"],
+                agent_id="verifier-live",
+                timeout=60.0,
+            )
+        self.assertFalse(
+            (self.run_dir / "agents" / "verifier-live" / "artifacts" / "evil-link").exists()
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

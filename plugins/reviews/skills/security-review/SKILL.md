@@ -5,9 +5,9 @@ description: Audit one committed repository tree for security issues, keeping sc
 
 # Security Review
 
-Two sections, kept apart.
+Two sections, kept apart, with an optional Stage 2 offline Docker sandbox for deep multi-agent security audits.
 
-## Deterministic Scanner Results
+## Stage 1: Deterministic Scanner Results
 
 Run the committed-tree scanner. It reads the selected commit through Git, builds a disposable snapshot, and leaves the target untouched.
 
@@ -33,5 +33,55 @@ Optional flags: `--commit`, `--profile`, `--include-synthesized cdk-nag`, `--inc
 ## Reasoned Security Findings
 
 After the scanner result is recorded, reason about the same committed tree under the heading **Reasoned Security Findings**. Cover trust boundaries, authentication, authorization, injection, secret handling, and data-flow exposure. Label each item as reasoned. A reasoned item does not change the scanner exit code and does not appear inside Deterministic Scanner Results.
+
+## Stage 2: Deep Multi-Agent Security Audit (Offline Docker Sandbox)
+
+When a repository needs deeper multi-agent security auditing and local runtime verification of candidate findings (for example, invoking an external `security-audit` skill), run Stage 2 only after pre-flight calibration produces `<run-dir>/env/SANDBOX_READY`.
+
+### 1. Pre-Phase-1 calibration (`scripts/prepare_audit_sandbox.py`)
+
+`prepare_audit_sandbox.py` auto-detects the ecosystem from the committed lockfile (`uv.lock` -> `python-uv`, `Cargo.lock` -> `rust-cargo`, `pnpm-lock.yaml` -> `node-pnpm`, `package-lock.json` -> `node-npm`), stages offline dependencies with zero host package install/build hooks (`--only-binary :all: --require-hashes` for Python, `cargo fetch --locked` + `cargo vendor --locked` for Rust, `--ignore-scripts` for Node), and runs 5 OS-enforced calibration probes inside Docker (`smoke`, `mem`, `pids`, `sleep`, `disk`).
+
+`<run-dir>/env/SANDBOX_READY` is written **only** when all 5 probes pass. Do not execute untrusted target code before `SANDBOX_READY` exists.
+
+```bash
+if [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; then
+  PREP="$CLAUDE_PLUGIN_ROOT/scripts/prepare_audit_sandbox.py"
+  SANDBOX="$CLAUDE_PLUGIN_ROOT/scripts/sa_sandbox.py"
+else
+  PREP="$SKILL_DIR/../../scripts/prepare_audit_sandbox.py"
+  SANDBOX="$SKILL_DIR/../../scripts/sa_sandbox.py"
+fi
+
+# Pre-flight calibration (add --peer-repo <slug>=<path> for read-only sibling repos)
+python3 "$PREP" --run-dir <run-dir> --repo <repository> \
+  --peer-repo contracts=/path/to/example-org-contracts
+```
+
+Optional public-safe staging flags for private package indexes: `--aws-profile`, `--codeartifact-domain`, `--codeartifact-domain-owner`, `--codeartifact-repository`, `--aws-region`. For `python-uv` targets, the Linux wheel platform (`manylinux2014_aarch64` vs `manylinux2014_x86_64`) and CPython ABI version are auto-detected from the container image architecture/tag (overridable via `--wheel-platform` and `--python-version`). Ephemeral tokens are used only during host staging and are never written to disk or passed into containers.
+
+When launching an isolated multi-agent audit session through the workstation launcher, use the matching contract:
+
+```bash
+agents --security-audit [--audit-run <run-dir>] [--no-audit-preflight] [--no-herdr] (codex|claude) [--company-account]
+```
+
+### 2. Zero-egress runtime verification (`scripts/sa_sandbox.py`)
+
+Every verification harness or target test runs through `sa_sandbox.py` with unconditional container hardening:
+
+- `--network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534`
+- `--memory 1g --memory-swap 1g --cpus 1 --pids-limit 64 --ulimit fsize=67108864:67108864`
+- Bounded `/tmp` tmpfs (`rw,noexec,nosuid,nodev,size=128m`), plus a separate bounded `/work-exec` tmpfs (`rw,exec,nosuid,nodev,size=512m`) strictly for `rust-cargo` so `cargo test --offline` executes while `/tmp` remains `noexec` and `/src` + `/cargo-vendor` stay read-only
+- `env -i` inert allowlist (zero host credentials)
+- Read-only `/src:ro` and optional `/peers/<slug>:ro` mounts via `--peer-repo <slug>=<path>`
+- 6 host-wide per-user concurrency slot locks (defaulting to a mode `0700` per-UID lock directory under the system temp root, overridable via `--lock-dir` or `SA_SANDBOX_LOCK_DIR`, so concurrent audit runs contend on the same 6 host slots and a 7th exits `75` without writing to `scratch/` or `artifacts/`)
+- Hard timeout enforcement with `docker rm -f` cleanup in `finally`
+- 11-step descriptor-relative `O_NOFOLLOW` artifact promotion from `/out` into `<run-dir>/agents/<agent-id>/artifacts/` (rejecting symlinks, symlinked `agents/<id>` directories, hardlinks, duplicates, path traversal, files over 256 KiB, and cumulative per-agent outputs over 4 MiB)
+
+```bash
+python3 "$SANDBOX" --run-dir <run-dir> --agent-id verifier-1 --timeout 60 -- \
+  python3 -m pytest -q
+```
 
 Suggest `code-review` for a change range, `doc-review` for a plan, spec, or issue, and `review-setup` when a pin or the Semgrep rule-pack digest is missing.

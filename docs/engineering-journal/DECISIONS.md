@@ -1,5 +1,19 @@
 # Decisions - infiquetra-agent-plugins
 
+## 2026-11-29
+
+### Polyglot offline Docker audit sandbox with calibrated OS limits and O_NOFOLLOW artifact promotion
+
+**Decision.** Ship `plugins/reviews/scripts/sa_sandbox.py` and `plugins/reviews/scripts/prepare_audit_sandbox.py` (bumping `reviews` from `0.2.0` to `0.3.0`) as the Stage 2 execution layer behind `plugins/reviews/skills/security-review/SKILL.md`. Target code and verification harnesses run inside ephemeral Docker containers with unconditional `--network none`, `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--user 65534:65534`, `--memory 1g --memory-swap 1g`, `--cpus 1`, `--pids-limit 64`, `--ulimit fsize=67108864:67108864`, bounded `/tmp` tmpfs (`rw,noexec,nosuid,nodev,size=128m`), an inert `env -i` allowlist, and optional read-only `--peer-repo <slug>=<path>` mounts at `/peers/<slug>:ro`. For `rust-cargo` only, mount a separate bounded `/work-exec` tmpfs (`rw,exec,nosuid,nodev,size=512m`) for `CARGO_TARGET_DIR` while keeping `/tmp` `noexec` and `/src` + `/cargo-vendor` read-only. Enforce 6 host-wide `fcntl.flock` concurrency slots (7th concurrent invocation exits `75` with zero writes to `scratch/` or `artifacts/`), `docker rm -f` cleanup on timeout, 5 OS-enforced calibration probes (`smoke`, `mem`, `pids`, `sleep`, `disk`) gating `<run-dir>/env/SANDBOX_READY`, and 11-step descriptor-relative `O_NOFOLLOW` artifact promotion (normalizing macOS `/var -> /private/var` root firmlinks on the anchor while rejecting any symlink inside `run_dir`, hardlinks, duplicates, path traversal, files over 256 KiB, and cumulative per-agent outputs over 4 MiB). Keep host dependency staging free of untrusted build/install hooks (`--only-binary :all: --require-hashes` for Python, `cargo fetch --locked` + `cargo vendor --locked` for Rust, `--ignore-scripts` for Node).
+
+**Rationale.** Multi-agent security audits on macOS cannot rely on `RLIMIT_AS` (unenforced on Darwin), which forces uncalibrated runs to skip target code execution and emit unverified `needs_validation` hypotheses instead of runtime-confirmed defects. Staging hash-locked dependencies offline before Phase 1 and calibrating Linux cgroup limits via Docker probes guarantees kernel enforcement across macOS and Linux workstations while keeping sibling policy/contract repos readable via `/peers/<slug>:ro`. Separating `/work-exec` strictly for `rust-cargo` lets `cargo test --offline` run compiled test binaries without weakening `/tmp` `noexec` for Python or Node targets.
+
+**Rejected alternatives.** Running the top-level coding agent inside Docker (breaks host workstation integration and unnecessarily complicates credential boundaries); allowing network egress inside verification containers (violates zero-egress containment); executing `pip install` or `npm install` lifecycle scripts on the host during staging (runs untrusted package code outside the container); making `/tmp` executable for all ecosystems (unnecessarily widens writable-and-executable surface for Python and Node); vendoring upstream `cloudflare/security-audit-skill` prompts into `infiquetra-agent-plugins` (keeps upstream prompts pinned separately via workstation provisioning).
+
+**Revisit when.** A fifth repository ecosystem (for example Go or Dart) becomes a regular security-audit target, or container runtimes gain rootless per-bind-mount `noexec` flags portable across Docker Desktop and Linux Docker Engine.
+
+**Refs.** `infiquetra/infiquetra-agent-plugins#368`, `plugins/reviews/scripts/sa_sandbox.py`, `plugins/reviews/scripts/prepare_audit_sandbox.py`, `plugins/reviews/skills/security-review/SKILL.md`.
+
 ## 2026-11-28
 
 ### Infrastructure skills install in the home-lab checkout
