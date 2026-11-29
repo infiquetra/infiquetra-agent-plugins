@@ -27,9 +27,8 @@ What every package looks like now:
 
 - **Vendor-neutral core at the package root** (`plugin.json`, `skills/`,
   `scripts/`, `references/`, `tests/`). A package whose upstream shipped only
-  Claude commands now also carries a portable skill over its scripts, so the
-  three skill-scoped harnesses (OpenCode, Gemini CLI, Hermes) can reach
-  them.
+  Claude commands now also carries a portable skill over its scripts, so
+  OpenCode and Hermes can reach them.
 - **Claude-only behaviour under `com.infiquetra.claude/`** (commands, agents,
   hooks, MCP registration, output styles, Claude Code mods: TypeScript hooks
   modules under `mods/` and a `types/index.d.ts` state contract). The root `.claude-plugin/plugin.json`
@@ -92,27 +91,25 @@ The record of the work, in the order a new reader should take it:
 
 | Package | Version | Description | Installable surfaces |
 |---|---|---|---|
-| [`plugins/agent-launcher/`](plugins/agent-launcher/README.md) | `3.0.1` | Headless sandboxed review, the SDLC roles library, and the herdr-app plus hc session workflow | Claude, Codex, Muse, 1 skill |
+| [`plugins/agent-launcher/`](plugins/agent-launcher/README.md) | `3.1.0` | Headless sandboxed review, the SDLC roles library, and the herdr-app plus hc session workflow | Claude, Codex, Muse, 1 skill |
 | [`plugins/brainstorm/`](plugins/brainstorm/README.md) | `0.1.0` | Pressure-tests one chosen idea into a right-sized requirements document | Claude, Codex, Muse, 1 skill |
 | [`plugins/deploy/`](plugins/deploy/README.md) | `0.2.5` | Tag-promotion deployment operations for Infiquetra repositories | Claude, Codex, Muse, 1 skill |
-| [`plugins/fleet-core/`](plugins/fleet-core/README.md) | `0.34.0` | Authored Fleet Core library: staffing (work shape, role, and lens to model and… | Codex |
+| [`plugins/fleet-core/`](plugins/fleet-core/README.md) | `0.35.0` | Shared staffing, tier resolution, retries, run intent, TypeSafe judgments, and Langfuse | Build-time library |
 | [`plugins/home-lab-ops/`](plugins/home-lab-ops/README.md) | `1.3.0` | Proxmox VE cluster operations, Ansible pre-flight validation, Ceph management,… | Claude, Codex, Muse, 7 skills |
 | [`plugins/ideate/`](plugins/ideate/README.md) | `0.1.0` | Generates and critically evaluates grounded product, architecture, and workflow ideas | Claude, Codex, Muse, 1 skill |
 | [`plugins/investigate/`](plugins/investigate/README.md) | `0.1.0` | Finds the root cause of a bug or failure before any fix | Claude, Codex, Muse, 1 skill |
-| [`plugins/mission-control/`](plugins/mission-control/README.md) | `2.22.0` | SDLC management for Operations, Asgard, and CAMPPS: prepared issue drafts, live schema… | Claude, Codex, Muse, 8 skills |
+| [`plugins/mission-control/`](plugins/mission-control/README.md) | `2.22.0` | Issues, labels, fields, and metrics for 16 per-project `stage_flow` boards (#4 and #10–#24) | Claude, Codex, Muse, 8 skills |
 | [`plugins/plan/`](plugins/plan/README.md) | `0.1.0` | Lightweight planning package: guidelines for breaking work into verifiable units | Claude, Codex, Muse, 1 skill |
-| [`plugins/reviews/`](plugins/reviews/README.md) | `0.2.0` | Standalone code review, security review, document rubrics, and review-tool setup | Claude, Codex, Muse, 4 skills |
+| [`plugins/reviews/`](plugins/reviews/README.md) | `0.3.0` | Standalone code review, security review, document rubrics, and review-tool setup | Claude, Codex, Muse, 4 skills |
 | [`plugins/strategy/`](plugins/strategy/README.md) | `0.1.0` | Maintains the repository root STRATEGY.md | Claude, Codex, Muse, 1 skill |
 | [`plugins/unifi/`](plugins/unifi/README.md) | `2.0.7` | Portable UniFi Network and Protect package: two Agent Skills with their bundled Python… | Claude, Codex, Muse, 2 skills |
 
 ### Portable Fleet Core scope
 
-The full Fleet Core module set at the import commit is here
-(`plugins/fleet-core/scripts/fleet_commons/`, plus `scripts/jev.py` and
-`references/`). What is deliberately absent is stated in
-[`plugins/fleet-core/DEFERRED.md`](plugins/fleet-core/DEFERRED.md): the
-Claude-specific discovery shim, and one residual data file kept only while a
-consumer still declares it.
+Fleet Core ships its shared modules in `plugins/fleet-core/scripts/fleet_commons/`
+alongside the Jev command-line tool and references. Its [module inventory](plugins/fleet-core/README.md#library-modules)
+describes the shipped code. [DEFERRED.md](plugins/fleet-core/DEFERRED.md) records
+the exclusions from the import and the later catalog cutover.
 
 ### Operator site profile
 

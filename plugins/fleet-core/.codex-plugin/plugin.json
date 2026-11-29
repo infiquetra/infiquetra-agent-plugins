@@ -1,7 +1,7 @@
 {
   "name": "fleet-core",
   "version": "0.35.0",
-  "description": "Authored Fleet Core library: staffing (work shape, role, and lens to model and effort), the tier palette and resolver, shared retry and backoff, the run-start intent envelope, the TypeSafe judgment client, and the delegation audit. Consumers receive the modules they declare as build-time bundles.",
+  "description": "Shared library for staffing, tier resolution, retry and backoff, run intent, TypeSafe judgments, and Langfuse. Plugins bundle the modules they use at build time.",
   "author": {
     "name": "Infiquetra",
     "email": "hello@infiquetra.com"
@@ -16,6 +16,6 @@
   ],
   "interface": {
     "displayName": "Fleet Core",
-    "shortDescription": "Authored Fleet Core library: staffing (work shape, role, and lens to model and effort), the tier palette and resolver, shared retry and backoff, the run-start intent envelope, the TypeSafe judgment client, and the delegation audit. Consumers receive the modules they declare as build-time bundles."
+    "shortDescription": "Shared library for staffing, tier resolution, retry and backoff, run intent, TypeSafe judgments, and Langfuse. Plugins bundle the modules they use at build time."
   }
 }

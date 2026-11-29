@@ -1,5 +1,488 @@
 # Archive - shipped, rejected, and superseded items
 
+## 2026-11-29
+
+### Follow-ups from the 2026-09-22 custody-move run
+
+**Archived in issue #358.** The September assessment ran for the assessable imports.
+House Style and Saga retired in the catalog cutover, Fleet Core ships through consumer
+bundles, and the vendor catalog is archived. The installer runbook now governs client
+placement. The retired merge pipeline no longer ships here. Remaining assessment, test,
+site-profile, and external cleanup follow-ups stay in the queue.
+
+Activation trigger for all of these: the cutover (every harness on the Mac
+Studio reads back as installed from this repository) has completed.
+
+- **Ten-client assessments for the authored versions (U6).** Done on
+  2026-09-22 for every package the harness could assess. Each carries
+  `docs/evidence/2026-09-22-<package>-compatibility-matrix.md`, bound to the
+  version it ships. Two packages are still outstanding and are blocked on the
+  harness rather than on themselves; the next three items are those blocks.
+- **Let the harness assess a package with no declared entrypoint.**
+  `scripts/assess_clients.py` refuses `house-style` although
+  `ports/house-style.json` already names `entrypoints` in `declared_none`,
+  which is the exemption the script's own error message asks for. Until that is
+  closed, house-style can carry no matrix.
+- **Let the harness assess a package with no declared skill unit.** The same
+  script raises `IndexError` in `run_stage` when a per-skill stage has no units
+  to fan out over, which is any package shipping no skill unit. This is why
+  `ports/fleet-core.json` was removed rather than committed.
+- **Read Grok's install id from a stage that prints it.** The capture rule is
+  declared on the placement stage. Grok 1.0.40 prints the generated id at
+  `plugin list` and at `plugin details`, not at install, so every package in
+  the 2026-09-22 run records Grok's invocation blocked on an unresolved
+  `<plugin-id>` placeholder.
+- **Repoint the OpenCode plan at a subcommand that exists.** `opencode debug
+  skill` is gone in OpenCode 2.0.13, so the discovery and load stages exit 1
+  for every package. The skill unit is still placed; it is no longer
+  observed.
+- **Site-neutralize `home-lab-ops`.** Move host addresses and team-scaffold
+  host specs into an operator site profile as UniFi did; the package today
+  carries what the public upstream carried.
+- **Retire or refit the derived-only repository tests.** Twenty-six
+  repository-level tests skip with "authored here, no provenance manifest";
+  delete them or move them onto a synthetic derived fixture so the skip count
+  returns to environment-dependent cases only.
+- **Fixture-rooted plugin resolution in tests.** Give Fleet Core's
+  `plugin_resolution` an explicit fixture root for tests so sibling imports
+  stop depending on each other at CI.
+- **Archive `infiquetra-claude-plugins`** on GitHub after cutover, and update
+  the home-lab repository's `scripts/vendor_blueprint_rubrics.sh` default and
+  the `hermes_orchestrator` watched-repo list, which still name it.
+- **Antigravity still places six packages from infiquetra-antigravity-plugins.**
+  `deploy`, `hermes-profile-evolution`, `home-lab-ops`, `mission-control`,
+  `saga` and `unifi` under `~/.gemini/config/plugins` are byte-identical to that
+  repository at 87caa36 and carry no source manifest, so
+  `install_client.py --uninstall-legacy` refuses them by design. Decide whether
+  Antigravity moves to this catalog for those six or keeps its dedicated
+  repository.
+- **OpenCode still places saga's skills from infiquetra-opencode-plugins.**
+  `~/.config/opencode/skills/*` link to that repository's saga skills. Same
+  decision as above, for OpenCode.
+- **Archive infiquetra-claude-plugins on GitHub.** Every harness reads back
+  from this repository (closure paragraph in DECISIONS.md, entry "The
+  custody-move run: decisions taken while it ran"); the archive is an outward
+  step and waits for the operator's confirmation. The claude.ai account
+  marketplace listing "infiquetra-claude-plugins (available, not added)" is an
+  organisation-level listing, not a local registration.
+- **Grok's cache of the removed marketplace remains.**
+  `~/.grok/marketplace-cache/a27130f557770874` is Grok's own cache of the
+  removed `infiquetra-plugins` source; nothing in the registry references it.
+  Leave it to Grok or remove it by hand.
+- **Conventional squash-merge subjects.** `merge_pipeline.sh` uses the pull
+  request title as the squash commit subject, so main carries "Ten-client
+  compatibility assessment for the imported packages (#87)" without a type
+  prefix. Have the pipeline refuse a title that is not a conventional-commit
+  subject.
+
+### Consume the eight open upstream mission-control filings via a deliberate repin + resync
+
+**Archived in issue #358.** The 2.15.2 resynchronization consumed all eight filings in
+issue #50.
+
+**Consumed by the 2.15.2 resynchronization (issue #50, landed 2026-08-30).**
+All eight filings landed upstream (#818–#822, #828–#830) and reached this
+repository through the recorded resync policy: repin at `3b2b7083`,
+`sync_vendor_source.py --check` round-trip, re-run suites, and re-run of the
+fingerprint-bound evidence (fresh ten-client matrix and readback,
+`docs/evidence/2026-08-30-mission-control-*.md`). The entry stays as the
+worked example of the policy; nothing in it remains open.
+
+### Upstream filings raised by the integrated code review of the 2.15.2 resync
+
+**Archived in issue #358.** The September custody transfer superseded the upstream
+filing and resynchronization procedure. The queue carries the remaining work against the
+authored Mission Control package.
+
+The integrated review (cycle 1, reviewed revision `853411d`) attributed seven
+defects to upstream bytes this repository may not patch. Six of the seven are
+upstream-owned outright and reach the portable catalog only through a future
+repin, per the recorded resync policy; item 7 is split, and its downstream
+half is gated only on accepting a fingerprint move (the six sibling skills'
+path rewrite is a downstream transform over already-transformed bytes):
+
+1. **Schema-resolution ladder puts the network first.** `sdlc_manager.py`
+   `_resolve_sdlc_schema` resolves `sdlc-schema.json` as GitHub main →
+   vendored → local, swallowing every exception before falling back, so on a
+   machine with an authenticated `gh` the ported suite grades itself against
+   whatever `infiquetra-sdlc` main holds at that moment. File the
+   inversion upstream: vendored first, the network read opt-in. What was
+   actually measured, in the three grades: with `gh` absent the carried suite
+   fails 58 tests (`_gh`'s FileNotFoundError handler raises SystemExit past
+   the ladder's `except Exception`, so the binary-absent path is not caught
+   alongside the other gh errors — and the 2.12.2 package under the same
+   condition failed only 1 test, so the 58-failure delta is a regression this
+   resync introduced); with a non-network `gh` stub that exits 1 the suite
+   passes all 391 tests with the stub invoked exactly 180 times, 179 of them
+   the same infiquetra-sdlc schema read. The fallback therefore works when a
+   `gh` binary exists and fails; the gap is the binary-absent path, and the
+   suite's verdicts are only hermetic in the unauthenticated middle.
+2. **Five agent surfaces instruct option creation via a no-op verb.**
+   `labels/SKILL.md`, `labels/references/labels-reference.md`,
+   `milestones/references/objective-workflow.md`, and the `sdlc-operator`
+   agent route "create a missing option" onto `fields create-option`, which
+   this run reclassified read-only (it only discovers and prints). Route the
+   instruction onto `fields set-options --options-file` or the Projects UI,
+   and have the replacement wording carry the constraint `fields create-option`
+   already prints: the option-set mutation overwrites the whole set, so a
+   one-option write deletes every other option and clears each item value.
+3. **`--format json` silently ignored by twelve subcommands.** Ten handlers
+   take the `fmt` parameter and never reference it, and two more — `fields
+   set-options` (dispatched without a fmt argument) and
+   `issue intent-envelope` (renderer `issue_render_intent_envelope`, which
+   prints markdown unconditionally) — accept
+   the top-level `--format` without honouring it, so an agent's `json.loads`
+   raises with no hint the flag was unsupported. File the parser-level
+   refusal first — reject json/markdown for subcommands that cannot honour
+   them, closing all twelve at once — and JSON records per handler only where
+   a subcommand genuinely needs machine-readable inspection output.
+4. **`fields create-option` exits 0 after doing nothing.** Only the
+   field-not-found arm exits non-zero; the documented no-op path falls off the
+   end, so an exit-code gate records success for a mutation never attempted.
+   File an exit code or a structured `{"mutated": false, ...}` record.
+5. **`_open_mapping_pr` leaves orphan remote branches.** `gh pr create`
+   failure removes only the local worktree; the pushed branch (name embeds a
+   second-precision timestamp) is never deleted and a retry mints another.
+   File the cleanup: delete the pushed branch on failure and name it in the
+   raised error.
+6. **Board skill ships knowingly wrong Operations/Asgard ladders.** The
+   project table gives two of three boards the retired `intent_flow` ladder
+   names that the shipped `sdlc-schema.json` `stage_flow` does not carry; the
+   corrective note sits eight lines below the table. File the correction.
+7. **Flow skill examples are not runnable as written.** Split across two
+   owners. *Upstream*: `skills/flow/SKILL.md` has no Script Location section
+   and no `python3` instruction, and every fenced example begins with a bare
+   `sdlc_manager.py` that nothing installs on PATH. *Downstream transform*:
+   the six sibling skills each carry a Script Location path pointing inside
+   the upstream repository — all seven skills are already
+   `normalize-skill-frontmatter` transforms, so the path rewrite belongs to a
+   downstream transform (a portable-path rewrite of the fenced script path),
+   never to a filing against upstream, whose layout that path correctly
+   describes.
+8. **Degraded label catalog makes gap-analysis report false compliance (F72).**
+   `rollout gap-analysis` prints "All labels present" against a repository
+   carrying zero SDLC labels whenever the label catalog degrades to `{}`
+   (`labels.json` is a remote-only input from a private repository, and the
+   loader's failure paths leave the key empty). File upstream a refusal: gap-
+   analysis and the labels audit must refuse an empty catalog, matching the
+   guard `_validate_label_taxonomy` already carries. This file is a
+   deterministic-transform output, so the runbook forbids repairing it here.
+
+No client-specific remediation follows from any of these.
+
+Repair-round red-window record, for the auditor: `a1e84e0` (round 2's
+fingerprint-moving commit) declared its six expected-red binding tests in its
+commit message; `f4da07e` and `0ff932e` (round 1) each introduced the
+superseded-link guard ahead of the `docs/README.md` repoint without declaring
+that one-red window in their messages. Both windows were real and both are
+recorded here rather than rewritten.
+
+The #9 migration filed eight defects/enhancements against
+`infiquetra/infiquetra-claude-plugins`, all open as of 2026-08-25: #818–#822
+(during the run: stale 2.1.0 paths, `/issue` self-alias, README `flow`
+omission, `beads-config.json` help text, `sync_template_docs.py` `parents[3]`)
+and #828–#830 (at the retrospective: module-scope `yaml` import deferral, the
+two tests' `parents[3]` assumptions, an upstream card-validator
+verdict-agreement test). When upstream lands any of them, the fix reaches this
+repository only through the resync policy — repin, `sync_vendor_source.py
+--check`, re-run the suites, and re-run exactly the fingerprint-bound evidence
+whose binding moved — never an in-place edit. One related proposal was
+deliberately **declined**, not deferred (restructuring
+`test_prompt_alignment.py`'s repository-structural premises); the
+[retrospective](../retros/issue-9-2026-08-25.md) records all dispositions.
+
+### The link checker validates against the filesystem, not against the repository
+
+**Archived in issue #358.** The validator now enforces repository containment. The tests
+cover both an existing external target and an in-repository parent link.
+
+`check_repo.py` resolves each local markdown link with `(document.parent /
+target).resolve()` and accepts it if `.exists()` returns true. Nothing requires
+the target to stay inside the repository, so a link that escapes the root passes
+on any machine where the neighbouring path happens to exist and fails everywhere
+else.
+
+That is not hypothetical. A journal entry in this repository linked
+`../../../infiquetra-claude-plugins`, which resolves in a working tree that has
+the upstream repository checked out beside it. The gate passed locally, every
+time, and failed in CI where only this repository exists. The link was replaced
+with a plain name; the gate that let it through was not changed, because that is
+outside the repair authorized for this cycle.
+
+**Why it matters.** A gate whose verdict depends on what else is on the disk is
+not a gate — it reports the environment, not the repository. This is the same
+shape as the defects the credential rule went through: a check that passes for a
+reason unrelated to what it claims to establish.
+
+**Suggested fix.** Reject any local link whose resolved target falls outside the
+repository root, with the message naming the escape rather than the missing file.
+Pin it with a test that adds an escaping link and expects a finding.
+
+### Declare the catalog's Python floor in the UniFi skills' frontmatter, upstream
+
+**Archived in issue #358.** The September custody transfer retired the byte-copy
+restriction. The frontmatter follow-up remains actionable here if a client needs the
+declaration.
+
+**Author.** Jeff Cox and Claude
+
+**Priority.** P2
+
+**Effort.** One upstream change in `infiquetra-claude-plugins`: add
+`metadata.compatibility: python>=3.12` to both UniFi `SKILL.md` documents, release it, and
+take it here by re-synchronization. Downstream, nothing but a re-sync and a matrix
+re-run.
+
+**Worth it when.** Whenever the next UniFi re-synchronization happens for another reason.
+It is not worth a re-synchronization of its own, because the floor is already declared and
+checked in five other places and a consuming client that reads only frontmatter is a
+hypothetical, not an observed one.
+
+**Context.** The pilot plan's KTD7 claimed the floor is declared in the skills'
+compatibility field (now `metadata.compatibility`). It never was. Both
+[`plugins/unifi/skills/unifi-network/SKILL.md`](../../plugins/unifi/skills/unifi-network/SKILL.md)
+and
+[`plugins/unifi/skills/unifi-protect/SKILL.md`](../../plugins/unifi/skills/unifi-protect/SKILL.md)
+carry only `name` and `description`, and both are classified `upstream-byte-copy` in
+`plugins/unifi/PROVENANCE.json` (removed 2026-09-22; see [CHANGELOG.md](../../plugins/unifi/CHANGELOG.md)).
+
+**Why it cannot be fixed downstream.** Two independent reasons, either one sufficient.
+Adding a field would break digest equality with the source, which is the byte-copy rule the
+whole port rests on. And any byte change under `plugins/unifi/` moves the assessed package's
+tree fingerprint, which retires the ten-client matrix and the post-activation readback bound
+to it — the same eight-test failure the 0.25.1 re-synchronization caused, and one that can
+only be cleared honestly by re-running an operator-run ten-client assessment.
+
+**What is enforced meanwhile.** [`tests/test_python_floor.py`](../../tests/test_python_floor.py)
+does not require a portable skill to declare `metadata.compatibility`, but it does require
+that one which declares it declares the catalog floor. So the upstream change can land
+without a downstream edit, and it cannot land at the wrong value.
+
+**Refs.** [The floor decision](DECISIONS.md#the-portable-catalogs-minimum-supported-python-is-python312),
+[pilot plan KTD7](../plans/2026-08-21-unifi-fleet-core-portability-pilot-plan.md)
+
+### Decide, per client, what follows the compatibility matrix
+
+**Archived in issue #358.** The pilot pause was superseded by the later custody
+decision, client-specific packaging, and install runbook. The recorded matrix still
+describes its original run.
+
+**Author.** Jeff Cox and Claude
+
+**Priority.** P1
+
+**Effort.** One operator decision session; any resulting repair is separately scoped work.
+
+**Worth it when.** After the operator has read the matrix and before any remediation is
+attempted. The pilot is paused here on purpose.
+
+**Context.** Ten clients were assessed identically across placement, discovery, load, and
+invocation. Nine consumed the portable package or its skill units directly. OpenAI Codex is
+the one client that did not: it is recorded as works through an adapter, because it needs a
+marketplace manifest to be reachable at all, and building that adapter is remediation. It
+needs its own decision among repair, an adapter, a different distribution path, or an
+explicitly unsupported status.
+
+Cursor Agent was recorded as failed in a superseded publication of the matrix and is now
+recorded as works directly. The package did not change to earn that. The earlier run
+exported an empty scratch home for isolation, which stripped that client's existing
+authentication and measured an unauthenticated client rather than a first-run one; the
+recorded failure was an artifact of the harness. Reassessed against the operator's real
+home under the same read-only, credential-free rules, its session-scoped local-plugin path
+places, discovers, and loads the package and runs its entrypoints. Its marketplace still
+accepts only a git repository URL, which is a distribution limitation rather than a
+compatibility result, and it is covered by the separate distribution-gap entry below.
+
+**Guardrail.** Coverage was mandatory and passing was not. No failing client blocks the
+pilot, and no client-specific remediation has begun or may begin without a separate
+operator decision.
+
+**Refs.** [Compatibility matrix (superseded)](../evidence/2026-08-22-unifi-compatibility-matrix.md),
+[operator pause decision](DECISIONS.md#pause-the-pilot-at-the-compatibility-matrix-and-take-no-client-specific-remediation),
+[pilot plan](../plans/2026-08-21-unifi-fleet-core-portability-pilot-plan.md)
+
+### The repository carries no marketplace manifest, so it cannot be registered as a catalog
+
+**Archived in issue #358.** The repository now publishes generated Claude and Codex
+marketplaces. The original decision and its distribution scope are retained below.
+
+**Consumed by the 2026-09-22 custody decision (custody moves here;
+`infiquetra-claude-plugins` is retired).** The gap this entry recorded was that
+catalog registration of *this repository* had never been assessed, and its
+guardrail withheld any widening of distribution scope until an operator decided.
+That is the decision. Every package becomes Claude-installable from this
+repository: each package root carries `.claude-plugin/plugin.json`, and the root
+`.claude-plugin/marketplace.json` lists exactly the set of packages that do.
+`tests/test_claude_plugin_packaging.py` derives that set from the tree and checks
+the agreement in both directions, and the agent-launcher assertion that the
+marketplace lists voice only was retired in the same change, the operator
+decision it was withholding on having been taken.
+
+What remains open is narrower than what this entry recorded, and is carried by
+the plan's own units rather than here: per-harness placement is unit U5
+(`scripts/install_client.py`), and reading each harness back as installed from
+this repository is unit U7 (cutover). Neither is a missing manifest.
+
+**Author.** Jeff Cox and Claude
+
+**Priority.** P1
+
+**Effort.** Unknown until scoped. Writing a manifest is the obvious move and is explicitly
+NOT authorized here; what the format must be, which clients it has to satisfy, and whether
+one manifest can serve several are open questions.
+
+**Worth it when.** Before anyone is told this repository can be added to a client as a
+catalog. The operator's intended distribution path is catalog registration, and nothing in
+the pilot has tested it.
+
+**What it is.** The compatibility matrix proves that the individual `plugins/unifi/` package
+installs from a local path. It says nothing about registering *this repository* as a client
+marketplace or catalog, which is a different surface and was never assessed for any client.
+
+For Qwen specifically, the two are distinct commands. `qwen extensions install <path>` takes
+a package and is what the matrix exercises. `qwen extensions sources add <source>` is the
+catalog command, and its own help declares it "Adds a marketplace source (Claude format)".
+The repository does ship a Claude marketplace manifest (`.claude-plugin/marketplace.json`,
+carrying the voice package), but catalog registration of this repository has never been
+assessed for any client — the matrix records only package-scoped commands, and whether the
+shipped manifest registers cleanly per client remains open. The related
+`marketplace-url:plugin-name` form of `extensions install` presupposes a registered source
+and is likewise unassessed.
+
+What remains open is the assessment, not a missing manifest. Nothing published claims
+otherwise: the matrix's scope section says in as many words that catalog registration was
+not assessed.
+
+**Guardrail.** No manifest may be written and no distribution scope may be widened without a
+separate operator decision. This entry records a gap; it does not authorize closing it.
+
+**Refs.** [Compatibility matrix (superseded)](../evidence/2026-08-22-unifi-compatibility-matrix.md),
+[per-client decision entry](#decide-per-client-what-follows-the-compatibility-matrix)
+
+### The ported Fleet Core test still pins the pre-2.0.1 caller shape
+
+**Archived in issue #358.** The Fleet Core 0.25.2 resynchronization updated the caller
+test. The entry already recorded its resolution.
+
+**Author.** Jeff Cox and Claude
+
+**Priority.** P2
+
+**Effort.** None remaining. The custody question this entry framed as open was answered by
+re-synchronization rather than by decision: the Fleet Core pin moved to `3b5faa6c` for
+release 0.25.2, and the ported test was re-derived at that revision by re-applying the
+`guard-pytest-import` transform, so it no longer pins a pre-2.0.1 caller shape.
+
+**Status.** Resolved. Retained here only until the next curation pass moves it to
+[ARCHIVE.md](ARCHIVE.md); the entry is kept rather than deleted because this journal's
+convention is that shipped work is archived, not silently removed.
+
+**What it is.** [`tests/test_retry_backoff.py`](../../tests/test_retry_backoff.py) is a
+`guard-pytest-import` version 2 transform of the upstream test at `ed72f439`, the revision
+`plugins/fleet-core/PROVENANCE.json` (removed 2026-09-22; see [CHANGELOG.md](../../plugins/fleet-core/CHANGELOG.md)) pins. Its
+recorded source digest `7d80f735…` still matches the upstream bytes at that revision
+exactly, so the port is faithful and the suite passes.
+
+Upstream changed that file at `0d81dd9a`. It inverted
+`test_a_caller_that_pre_parses_with_int_still_loses_the_retry` into
+`test_a_caller_that_pre_parses_with_parse_retry_after_keeps_the_retry`, because the UniFi
+clients that test characterized were repaired in `2.0.1`. The ported copy therefore still
+asserts what happens to a caller shape this repository no longer ships.
+
+**Why this is not a defect today.** The assertion is still true of the primitive, which is
+what the test exercises; nothing here is failing or lying about the primitive's behaviour.
+What is stale is the *scenario* it pins, not the result.
+
+**The custody question.** Re-deriving it means reading the file at `0d81dd9a`, which is
+not the revision the Fleet Core slice pins. That slice's own rule is that its pin names the
+revision at which the upstream `plugins/fleet-core` subtree last changed — and that subtree
+did not change at `0d81dd9a`. So either the derived-test entry gets a pin of its own,
+separate from the package pin, or the test waits for the next Fleet Core release. Deciding
+that is the work; it should not be settled by whoever next touches the file.
+
+**Refs.** `plugins/fleet-core/PROVENANCE.json` (removed 2026-09-22; see [CHANGELOG.md](../../plugins/fleet-core/CHANGELOG.md))
+`derived_files`, [learning](LEARNINGS.md#two-portable-slices-of-one-upstream-repository-can-legitimately-pin-two-revisions)
+
+### Give the synchronization script a Fleet Core target
+
+**Archived in issue #358.** Fleet Core is authored here. The proposal to generate a
+provenance manifest and resynchronize the upstream byte copy no longer applies.
+
+**Author.** Jeff Cox and Claude
+
+**Priority.** P2
+
+**Status.** Half done. The generalization shipped on 2026-08-23: package identity and the
+custody table are now data in [`ports/`](../../ports/README.md), and
+`scripts/sync_vendor_source.py` takes `--package NAME`. What remains is the Fleet Core
+descriptor itself.
+
+**Effort.** One implementation unit: write `ports/fleet-core.json` with its one byte copy
+and its one derived test, and extend
+[`tests/test_sync_vendor_source.py`](../../tests/test_sync_vendor_source.py) to cover it.
+
+**Worth it when.** Before the next Fleet Core release has to be re-synchronized, so the
+second package goes through the same contract as the first rather than beside it.
+
+**Context.** `plugins/fleet-core/PROVENANCE.json` is currently generated by a different
+route than `plugins/unifi/`'s, so writing the descriptor rewrites that manifest. Doing it
+in the readiness change would have moved the Fleet Core tree, and a package tree that
+moves invalidates evidence bound to its fingerprint — which is why it was left here rather
+than folded in. The plan's requirement R32 says the Fleet Core slice is derived "under the
+same synchronization rule as UniFi", and today that rule is still enforced by the
+provenance digest check rather than by a shared code path.
+
+The remaining blocker named in the entry above still applies: the derived-test pin and the
+package pin may legitimately differ, and that has to be decided rather than settled by
+whoever next touches the file.
+
+**How the 0.25.1 resync worked around it.** The module was extracted with
+`git show <commit>:<source_path>` and the ported test was re-derived by applying the recorded
+`guard-pytest-import` rule to the same source bytes — the same primitive the script itself
+uses internally to read a source byte, so the copy was a mechanical extraction from the
+pinned revision rather than a hand edit. `scripts/check_repo.py` then recomputed and matched
+every digest. That is sound but unshared: the next person has to know to do it the same way.
+
+**Refs.** `plugins/fleet-core/PROVENANCE.json` (removed 2026-09-22; see [CHANGELOG.md](../../plugins/fleet-core/CHANGELOG.md)),
+[the pilot plan's requirement R32](../plans/2026-08-21-unifi-fleet-core-portability-pilot-plan.md)
+
+### Make code-review lens selection an operator-approved planning contract
+
+**Archived in issue #358.** Saga retired in the catalog cutover. Its proposed planning
+contract is archived with the original scope.
+
+**Author.** Jeff Cox and Codex
+
+**Priority.** P2
+
+**Effort.** One focused design and implementation unit during the future Saga
+port, followed by cross-vendor compatibility proof.
+
+**Worth it when.** Before Saga Plan and Saga Code Review become authoritative
+from this repository.
+
+**Context.** The current Claude Saga Plan does not select the later code-review
+lenses. Saga Code Review instead loads the canonical roster, runs its four
+always-on lenses, and judgment-selects conditional lenses from the completed
+diff. Preserve that diff check, but move the operator decision earlier: Saga
+Plan should recommend applicable conditional lenses with reasons and ask the
+operator once. The approved roster, roster version, and reasons become part of
+the plan contract. The review Arbiter (the Code Review coordinator) compares
+the final diff with that contract and asks again only when implementation adds
+material scope. Any later roster change must be an operator-approved, versioned
+addendum created before findings influence lens selection; the Arbiter must not
+silently add or remove lenses after seeing review results. Do not add a ritual
+operator question when the approved contract still matches the diff.
+
+**Guardrail.** This entry defers implementation. Do not change the current
+vendor Saga plugins or transfer their custody until the relevant portability
+pilot and custody decision authorize that work.
+
+**Refs.** [Architecture brief](../cross-vendor-plugin-architecture-brief.md),
+[archived pilot decision](ARCHIVE.md#choose-the-first-portability-pilot-and-custody-gate),
+[current Saga Plan](https://github.com/infiquetra/infiquetra-claude-plugins/blob/main/plugins/saga/skills/plan/SKILL.md),
+[current Saga Code Review](https://github.com/infiquetra/infiquetra-claude-plugins/blob/main/plugins/saga/skills/code-review/SKILL.md).
+
 ## 2026-11-19
 
 ### SHIPPED - Retire hermes-profile-evolution with the saga-family catalog
@@ -258,7 +741,7 @@ is actually exercised. Recorded as
 
 **Not closed by this.** The `compatibility` frontmatter declaration KTD7 claimed, which
 cannot be authored downstream and is
-[queued as upstream work](QUEUED.md#declare-the-catalogs-python-floor-in-the-unifi-skills-frontmatter-upstream).
+[queued as upstream work](#declare-the-catalogs-python-floor-in-the-unifi-skills-frontmatter-upstream).
 
 **Original text.** Preserved as written:
 

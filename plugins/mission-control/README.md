@@ -1,7 +1,8 @@
 # mission-control portable package
 
-Portable Agent Plugins 1.0 package for SDLC management on Infiquetra's 16
-active GitHub project boards (upstream plugin version 2.21.0).
+Portable Agent Plugins 1.0 package for managing the software development
+lifecycle on Infiquetra's 16 active per-project `stage_flow` boards,
+#4 and #10–#24 (upstream plugin version 2.21.0).
 This tree is authored in this repository from the import of
 `infiquetra-claude-plugins` (a retired, archived repository; this one is the only
 plugin source) at `acc99fe7`. The package version is 2.22.0.
@@ -53,7 +54,7 @@ From this package root, the directory that contains `scripts/` and `skills/`:
 python3 scripts/sdlc_manager.py --help
 ```
 
-A skill-scoped harness (OpenCode, Gemini CLI, Muse, Hermes) installs a skill
+A skill-scoped harness (OpenCode or Hermes) installs a skill
 directory and follows that skill's commands. Those commands use the same
 package-root invocation.
 

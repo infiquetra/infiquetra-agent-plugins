@@ -6364,7 +6364,7 @@ entrypoint defect is separately authorized for repair.
 
 **Refs.** [Compatibility matrix (superseded)](../evidence/2026-08-22-unifi-compatibility-matrix.md),
 [pilot plan](../plans/2026-08-21-unifi-fleet-core-portability-pilot-plan.md),
-[per-client queued decision](QUEUED.md#decide-per-client-what-follows-the-compatibility-matrix),
+[archived per-client decision](ARCHIVE.md#decide-per-client-what-follows-the-compatibility-matrix),
 [queued entrypoint repair](QUEUED.md#emit-the-declared-fleet-core-bundle-so-the-package-has-a-working-entrypoint)
 
 ---

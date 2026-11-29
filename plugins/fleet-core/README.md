@@ -1,23 +1,22 @@
 # Fleet Core
 
 The shared library Infiquetra plugins use for staffing, tier vocabulary,
-rate-limit retry, the run-start intent envelope, TypeSafe judgments, and the
-delegation audit. It is authored in this repository. The import that moved
+rate-limit retry, the run-start intent envelope, TypeSafe judgments, and
+Langfuse tracing. It is authored in this repository. The import that moved
 authorship here took the full module set from `infiquetra-claude-plugins` at
 commit `acc99fe7`, which is upstream Fleet Core 0.32.0. There is no provenance
 manifest and no upstream pin after that commit.
 
-[`DEFERRED.md`](DEFERRED.md) names the one module this package deliberately
-does not carry, and the one data file kept only because a consumer still
-declares it.
+[`DEFERRED.md`](DEFERRED.md) records the modules excluded from the library
+and the retirement of the former model registry.
 
 ## What is in the package
 
 | Path | What it is |
 |---|---|
-| [`plugin.json`](plugin.json) | Agent Plugins manifest. Version `0.32.0`. |
+| [`plugin.json`](plugin.json) | Agent Plugins manifest. Version `0.35.0`. |
 | [`CHANGELOG.md`](CHANGELOG.md) | Version history |
-| [`DEFERRED.md`](DEFERRED.md) | What is deliberately absent, and the residual data file |
+| [`DEFERRED.md`](DEFERRED.md) | Excluded modules and retired data files |
 | [`scripts/jev.py`](scripts/jev.py) | Command-line tool for the judgment verbs |
 | [`references/staffing.md`](references/staffing.md) | How the staffing registry is shaped |
 | [`references/typesafe.md`](references/typesafe.md) | Data rules the TypeSafe client enforces |
@@ -35,9 +34,10 @@ declares it.
 | `retry_backoff.py` | Shared 429 retry, backoff, and circuit breaker. |
 | `plugin_resolution.py` | Finds a sibling plugin root. It is not the retired discovery shim. |
 | `typesafe_client.py` | Client for the TypeSafe System One endpoint. Standard library transport, with an optional vendor SDK. |
-| `langfuse_client.py` | Client for saga's Langfuse project. Standard library only; redacts every payload, refuses private code over plain HTTP, and cannot delete. |
+| `langfuse_client.py` | Langfuse client bundled by `reviews`. Redacts trace payloads before sending them. |
 | `jev_verbs.py` | Named judgment verbs: questions, criteria, confidence floor. |
 | `jev_log.py` | Verdict log and answer cache. |
+| `jev_sweep.py` | Applies a question bank to a set of inputs to identify which need review. |
 | `jev_eval.py` | Scores recorded answers against labels, by confidence band. |
 | `jev_widen.py` | Widen-only union: a pattern floor a model may raise and may not lower. |
 
@@ -61,8 +61,10 @@ Not by installing this package. A consuming plugin lists the modules it needs
 in `fleet-bundle.json`. The build step copies each one into that plugin as a
 generated, read-only, digest-stamped file. The installable artifact is already
 complete when a user receives it. Agent Plugins has no dependency field, so
-there is nothing to declare at install time. Saga declares `jev_sweep`, and the
-bundler writes `scripts/_bundled/jev_sweep.py`.
+there is nothing to declare at install time. For example, [the reviews bundle
+declaration](../reviews/fleet-bundle.json) places `jev_sweep` at
+`runtime/_bundled/jev_sweep.py`. Brainstorm, Ideate, Mission Control, and
+UniFi each declare their own selection of modules.
 
 A module that needs another module loads it from the same directory. That is
 what lets one file work in `scripts/fleet_commons/` and in any generated
