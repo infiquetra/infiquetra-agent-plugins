@@ -507,5 +507,92 @@ class RustContainerEnvTests(unittest.TestCase):
         self.assertEqual(env_entries["CARGO_TARGET_DIR"], "/work-exec/target")
 
 
+
+class NestedNodePathTests(unittest.TestCase):
+    """Verify NODE_PATH covers root and nested /deps/<rel>/node_modules trees."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.repo = self.base / "example-org-repo"
+        self.repo.mkdir()
+        self.deps = self.base / "deps"
+        self.deps.mkdir()
+
+    @staticmethod
+    def _env_map(argv: list[str]) -> dict[str, str]:
+        start = argv.index("-i") + 1
+        out: dict[str, str] = {}
+        for item in argv[start:]:
+            if "=" not in item:
+                break
+            key, value = item.split("=", 1)
+            out[key] = value
+        return out
+
+    def test_build_container_env_is_backward_compatible(self) -> None:
+        for ecosystem in ("node-npm", "node-pnpm"):
+            with self.subTest(ecosystem=ecosystem):
+                env = dict(
+                    item.split("=", 1)
+                    for item in sa_sandbox.build_container_env(ecosystem, has_deps=True)
+                )
+                self.assertEqual(env["NODE_PATH"], "/deps/node_modules")
+                no_deps = dict(
+                    item.split("=", 1) for item in sa_sandbox.build_container_env(ecosystem)
+                )
+                self.assertNotIn("NODE_PATH", no_deps)
+
+    def test_nested_node_modules_are_all_on_node_path(self) -> None:
+        for rel in ("infra/node_modules", "app/node_modules", "packages/web/node_modules"):
+            (self.deps / rel / "pkg").mkdir(parents=True)
+        # Ignored: staging scratch dirs, nested node_modules inside node_modules, symlinks.
+        (self.deps / "stage" / "app" / "node_modules").mkdir(parents=True)
+        (self.deps / "npm-cache" / "node_modules").mkdir(parents=True)
+        (self.deps / "app" / "node_modules" / "dep" / "node_modules").mkdir(parents=True)
+        outside = self.base / "outside"
+        (outside / "node_modules").mkdir(parents=True)
+        (self.deps / "linked").symlink_to(outside, target_is_directory=True)
+
+        expected = [
+            "/deps/app/node_modules",
+            "/deps/infra/node_modules",
+            "/deps/packages/web/node_modules",
+        ]
+        self.assertEqual(sa_sandbox.discover_node_module_paths(self.deps), expected)
+        for ecosystem in ("node-npm", "node-pnpm"):
+            with self.subTest(ecosystem=ecosystem):
+                argv, _ = sa_sandbox.build_docker_command(
+                    ecosystem=ecosystem,
+                    repo_path=self.repo,
+                    command=["node", "-e", "1"],
+                    deps_dir=self.deps,
+                )
+                self.assertEqual(self._env_map(argv)["NODE_PATH"], ":".join(expected))
+
+    def test_root_node_modules_comes_first(self) -> None:
+        (self.deps / "node_modules").mkdir()
+        (self.deps / "app" / "node_modules").mkdir(parents=True)
+        self.assertEqual(
+            sa_sandbox.discover_node_module_paths(self.deps),
+            ["/deps/node_modules", "/deps/app/node_modules"],
+        )
+
+    def test_empty_deps_dir_keeps_default_node_path(self) -> None:
+        argv, _ = sa_sandbox.build_docker_command(
+            ecosystem="node-npm",
+            repo_path=self.repo,
+            command=["node", "-e", "1"],
+            deps_dir=self.deps,
+        )
+        self.assertEqual(self._env_map(argv)["NODE_PATH"], "/deps/node_modules")
+
+    def test_invalid_node_path_entries_are_rejected(self) -> None:
+        for bad in ("/deps/a:b/node_modules", "/etc/node_modules", "/deps/../x"):
+            with self.subTest(bad=bad), self.assertRaises(sa_sandbox.SandboxError):
+                sa_sandbox.build_container_env("node-npm", has_deps=True, node_paths=[bad])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -528,13 +528,68 @@ def release_slot_lock(fd: int) -> None:
             pass
 
 
+NODE_DEPS_RESERVED_DIRS: frozenset[str] = frozenset({"stage", "npm-cache", "pnpm-store"})
+_SAFE_NODE_PATH_COMPONENT_RE = re.compile(r"^[A-Za-z0-9._@+-]+$")
+
+
+def discover_node_module_paths(deps_dir: Path, *, max_depth: int = 2) -> list[str]:
+    """Return container `/deps/.../node_modules` paths staged under `deps_dir`.
+
+    The root `/deps/node_modules` comes first when present, then nested
+    `<rel>/node_modules` directories (depth 1..`max_depth`) sorted by path.
+    Symlinks, staging scratch directories, and unsafe names are skipped.
+    """
+    root = Path(deps_dir)
+    if not root.is_dir():
+        return []
+    paths: list[str] = []
+    root_modules = root / "node_modules"
+    if root_modules.is_dir() and not root_modules.is_symlink():
+        paths.append("/deps/node_modules")
+    nested: list[str] = []
+    frontier: list[tuple[Path, tuple[str, ...]]] = [(root, ())]
+    for _depth in range(1, max_depth + 1):
+        next_frontier: list[tuple[Path, tuple[str, ...]]] = []
+        for directory, rel in frontier:
+            try:
+                entries = sorted(os.scandir(directory), key=lambda e: e.name)
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.name == "node_modules" or not _SAFE_NODE_PATH_COMPONENT_RE.fullmatch(
+                    entry.name
+                ):
+                    continue
+                if not rel and entry.name in NODE_DEPS_RESERVED_DIRS:
+                    continue
+                try:
+                    if not entry.is_dir(follow_symlinks=False):
+                        continue
+                except OSError:
+                    continue
+                child_rel = rel + (entry.name,)
+                candidate = Path(entry.path) / "node_modules"
+                if candidate.is_dir() and not candidate.is_symlink():
+                    nested.append("/deps/" + "/".join(child_rel) + "/node_modules")
+                next_frontier.append((Path(entry.path), child_rel))
+        frontier = next_frontier
+    paths.extend(sorted(nested))
+    return paths
+
+
 def build_container_env(
     ecosystem: str,
     *,
     has_deps: bool = False,
     extra_env: Mapping[str, str] | None = None,
+    node_paths: Sequence[str] | None = None,
 ) -> list[str]:
-    """Build the inert `env -i` key=value assignments for the target ecosystem."""
+    """Build the inert `env -i` key=value assignments for the target ecosystem.
+
+    For node ecosystems with staged deps, `node_paths` (from
+    `discover_node_module_paths`) sets a multi-entry NODE_PATH; it defaults to the
+    single root `/deps/node_modules`.
+    """
     if ecosystem not in SUPPORTED_ECOSYSTEMS:
         raise SandboxError(
             f"unsupported ecosystem {ecosystem!r}; expected one of {', '.join(SUPPORTED_ECOSYSTEMS)}"
@@ -557,12 +612,12 @@ def build_container_env(
         env["COREPACK_ENABLE_NETWORK"] = "0"
         env["PNPM_HOME"] = "/tmp/pnpm-home"
         if has_deps:
-            env["NODE_PATH"] = "/deps/node_modules"
+            env["NODE_PATH"] = _node_path_value(node_paths)
     elif ecosystem == "node-npm":
         env["NPM_CONFIG_OFFLINE"] = "true"
         env["NPM_CONFIG_CACHE"] = "/tmp/npm-cache"
         if has_deps:
-            env["NODE_PATH"] = "/deps/node_modules"
+            env["NODE_PATH"] = _node_path_value(node_paths)
 
     if extra_env:
         for key, value in sorted(extra_env.items()):
@@ -571,6 +626,15 @@ def build_container_env(
             env[key] = str(value)
 
     return [f"{key}={env[key]}" for key in sorted(env)]
+
+
+def _node_path_value(node_paths: Sequence[str] | None) -> str:
+    if not node_paths:
+        return "/deps/node_modules"
+    for entry in node_paths:
+        if ":" in entry or not entry.startswith("/deps/") or ".." in entry.split("/"):
+            raise SandboxError(f"invalid NODE_PATH entry {entry!r}")
+    return ":".join(node_paths)
 
 
 def build_docker_command(
@@ -636,12 +700,15 @@ def build_docker_command(
     argv.extend(["-v", f"{resolved_repo}:/src:ro"])
 
     has_deps = False
+    node_paths: list[str] | None = None
     if deps_dir is not None:
         resolved_deps = Path(deps_dir).expanduser().resolve()
         if resolved_deps.is_dir():
             has_deps = True
             mount_target = "/cargo-vendor" if ecosystem == "rust-cargo" else "/deps"
             argv.extend(["-v", f"{resolved_deps}:{mount_target}:ro"])
+            if ecosystem in ("node-npm", "node-pnpm"):
+                node_paths = discover_node_module_paths(resolved_deps) or None
 
     for slug, host_path in sorted((peer_repos or {}).items()):
         validate_safe_identifier(slug, label="peer-repo slug")
@@ -657,7 +724,11 @@ def build_docker_command(
         argv.extend(["-v", f"{resolved_out}:/out:rw"])
 
     argv.extend(["-w", "/src", chosen_image, "env", "-i"])
-    argv.extend(build_container_env(ecosystem, has_deps=has_deps, extra_env=extra_env))
+    argv.extend(
+        build_container_env(
+            ecosystem, has_deps=has_deps, extra_env=extra_env, node_paths=node_paths
+        )
+    )
     argv.extend(list(command))
     return argv, cname
 

@@ -2,6 +2,14 @@
 
 ## 2026-11-29
 
+### Root-only lockfile detection fails multi-package repos, and isolated npm staging drops `file:` dependencies
+
+**Evidence.** The security-audit preflight on campps-web-app (commit c851fd9f) exited 2 with `no supported lockfile found` because the repo has no root lockfile, only `app/package-lock.json` and `infra/package-lock.json`. `app/package.json` also depends on `file:vendor/campps-contracts-4.3.0.tgz`, which the old stager would not have copied into its isolated stage directory. Fixed in `plugins/reviews/scripts/prepare_audit_sandbox.py` (`discover_lockfiles`, `copy_local_file_dependencies`, `_stage_node_package`) and `plugins/reviews/scripts/sa_sandbox.py` (`discover_node_module_paths`).
+
+**Mechanism.** Staging copies only `package.json` and the lockfile into a scratch directory before `npm ci --ignore-scripts`, so every relative `file:` reference resolves against a directory that does not contain its target. Nested packages also need their own `node_modules` on `NODE_PATH`, and `.bin` targets need world-execute because the container runs as UID 65534.
+
+**Generalizable rule.** When staging a package away from its source tree, mirror the repository layout for every local `file:` reference, validate both the lexical and the symlink-resolved path stay inside the repository, and treat nested packages as separate install roots.
+
 ### A fixture that fails for two reasons proves neither rule
 
 **Evidence.** While writing `plugins/reviews/tests/test_visual_review_evaluate.py` for #383, the

@@ -515,5 +515,390 @@ class NegativeExitProbeGuardTests(unittest.TestCase):
         self.assertTrue(prepare_audit_sandbox._eval_mem(py_oom)[0])
 
 
+
+def _write_npm_package(
+    package_dir: Path,
+    *,
+    dependencies: dict[str, str] | None = None,
+    lock_packages: dict[str, dict[str, object]] | None = None,
+) -> Path:
+    package_dir.mkdir(parents=True, exist_ok=True)
+    deps = dependencies or {}
+    (package_dir / "package.json").write_text(
+        json.dumps({"name": f"example-org-{package_dir.name}", "dependencies": deps}),
+        encoding="utf-8",
+    )
+    packages: dict[str, dict[str, object]] = {"": {"dependencies": deps}}
+    packages.update(lock_packages or {})
+    lockfile = package_dir / "package-lock.json"
+    lockfile.write_text(
+        json.dumps({"name": f"example-org-{package_dir.name}", "lockfileVersion": 3, "packages": packages}),
+        encoding="utf-8",
+    )
+    return lockfile
+
+
+class _RecordingNodeRunner:
+    """Fake npm/pnpm runner: records calls and fabricates a staged node_modules tree."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[str], Path]] = []
+        self.seen_vendor_files: list[Path] = []
+
+    def __call__(self, cmd, **kwargs):  # type: ignore[no-untyped-def]
+        cwd = Path(kwargs["cwd"])
+        self.calls.append((list(cmd), cwd))
+        self.seen_vendor_files.extend(sorted((cwd / "vendor").glob("*")) if (cwd / "vendor").is_dir() else [])
+        bin_target = cwd / "node_modules" / "example-tool" / "bin" / "cli.js"
+        bin_target.parent.mkdir(parents=True, exist_ok=True)
+        bin_target.write_text("#!/usr/bin/env node\n", encoding="utf-8")
+        os.chmod(bin_target, 0o700)
+        bin_dir = cwd / "node_modules" / ".bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        link = bin_dir / "example-tool"
+        if not link.exists():
+            link.symlink_to("../example-tool/bin/cli.js")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+
+class NestedLockfileDiscoveryTests(unittest.TestCase):
+    """Verify bounded nested multi-package lockfile discovery with root priority."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.repo = self.base / "example-org-multi"
+        self.repo.mkdir()
+
+    def test_nested_multi_package_discovery_returns_all_lockfiles_sorted(self) -> None:
+        _write_npm_package(self.repo / "infra")
+        _write_npm_package(self.repo / "app")
+        # Skipped: vendored, node_modules, depth 3, and symlinked directories.
+        _write_npm_package(self.repo / "vendor" / "lib")
+        _write_npm_package(self.repo / "node_modules" / "dep")
+        _write_npm_package(self.repo / "tools" / "deep" / "deeper")
+        outside = self.base / "outside-pkg"
+        _write_npm_package(outside)
+        (self.repo / "linked").symlink_to(outside, target_is_directory=True)
+
+        ecosystem, lockfiles = prepare_audit_sandbox.discover_lockfiles(self.repo)
+        self.assertEqual(ecosystem, "node-npm")
+        rels = [prepare_audit_sandbox.lockfile_relpath(self.repo, lf) for lf in lockfiles]
+        self.assertEqual(rels, ["app/package-lock.json", "infra/package-lock.json"])
+
+        detected, primary = prepare_audit_sandbox.detect_ecosystem(self.repo)
+        self.assertEqual(detected, "node-npm")
+        self.assertEqual(primary, self.repo.resolve() / "app" / "package-lock.json")
+
+    def test_depth_two_lockfile_is_discovered(self) -> None:
+        _write_npm_package(self.repo / "packages" / "web")
+        _, lockfiles = prepare_audit_sandbox.discover_lockfiles(self.repo)
+        self.assertEqual(
+            [prepare_audit_sandbox.lockfile_relpath(self.repo, lf) for lf in lockfiles],
+            ["packages/web/package-lock.json"],
+        )
+
+    def test_root_lockfile_keeps_priority_over_nested(self) -> None:
+        _write_npm_package(self.repo)
+        _write_npm_package(self.repo / "app")
+        ecosystem, lockfiles = prepare_audit_sandbox.discover_lockfiles(self.repo)
+        self.assertEqual(ecosystem, "node-npm")
+        self.assertEqual(lockfiles, [self.repo.resolve() / "package-lock.json"])
+        # A root lockfile of a later ecosystem still beats a nested earlier ecosystem.
+        (self.repo / "tools").mkdir()
+        (self.repo / "tools" / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        self.assertEqual(prepare_audit_sandbox.discover_lockfiles(self.repo)[0], "node-npm")
+
+    def test_nested_detection_follows_ecosystem_order_and_explicit_override(self) -> None:
+        _write_npm_package(self.repo / "app")
+        (self.repo / "tools").mkdir()
+        (self.repo / "tools" / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        ecosystem, lockfiles = prepare_audit_sandbox.discover_lockfiles(self.repo)
+        self.assertEqual(ecosystem, "python-uv")
+        self.assertEqual(lockfiles, [self.repo.resolve() / "tools" / "uv.lock"])
+
+        ecosystem, lockfiles = prepare_audit_sandbox.discover_lockfiles(self.repo, explicit="node-npm")
+        self.assertEqual(ecosystem, "node-npm")
+        self.assertEqual(lockfiles, [self.repo.resolve() / "app" / "package-lock.json"])
+
+        with self.assertRaisesRegex(prepare_audit_sandbox.PrepareSandboxError, "required for ecosystem"):
+            prepare_audit_sandbox.discover_lockfiles(self.repo, explicit="rust-cargo")
+
+    def test_no_lockfile_anywhere_fails_closed(self) -> None:
+        (self.repo / "docs").mkdir()
+        with self.assertRaisesRegex(
+            prepare_audit_sandbox.PrepareSandboxError, "no supported lockfile found"
+        ):
+            prepare_audit_sandbox.detect_ecosystem(self.repo)
+
+
+class NestedNodeStagingTests(unittest.TestCase):
+    """Verify per-package node staging, safe local file: copying, and chmod propagation."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.repo = self.base / "example-org-multi"
+        self.repo.mkdir()
+        self.deps = self.base / "run" / "env" / "deps"
+
+    def _campps_like_layout(self) -> list[Path]:
+        app_lock = _write_npm_package(
+            self.repo / "app",
+            dependencies={"@example-org/contracts": "file:vendor/example-contracts-1.0.0.tgz"},
+            lock_packages={
+                "node_modules/@example-org/contracts": {
+                    "version": "1.0.0",
+                    "resolved": "file:vendor/example-contracts-1.0.0.tgz",
+                }
+            },
+        )
+        (self.repo / "app" / "vendor").mkdir()
+        (self.repo / "app" / "vendor" / "example-contracts-1.0.0.tgz").write_bytes(b"\x1f\x8bfake")
+        infra_lock = _write_npm_package(self.repo / "infra")
+        return [app_lock, infra_lock]
+
+    def test_nested_packages_stage_separately_with_local_tarball_copied(self) -> None:
+        lockfiles = self._campps_like_layout()
+        runner = _RecordingNodeRunner()
+        prepare_audit_sandbox.stage_dependencies(
+            ecosystem="node-npm",
+            repo_path=self.repo,
+            deps_dir=self.deps,
+            runner=runner,
+            lockfiles=lockfiles,
+        )
+        resolved_deps = self.deps.resolve()
+        self.assertEqual(
+            [cwd for _cmd, cwd in runner.calls],
+            [resolved_deps / "stage" / "app", resolved_deps / "stage" / "infra"],
+        )
+        for cmd, _cwd in runner.calls:
+            self.assertIn("--ignore-scripts", cmd)
+        # The vendored tarball was present in the isolated stage dir before npm ci ran.
+        self.assertEqual(
+            [p.name for p in runner.seen_vendor_files], ["example-contracts-1.0.0.tgz"]
+        )
+        self.assertTrue((resolved_deps / "app" / "node_modules" / "example-tool").is_dir())
+        self.assertTrue((resolved_deps / "infra" / "node_modules" / "example-tool").is_dir())
+        self.assertFalse((resolved_deps / "node_modules").exists())
+        cli = resolved_deps / "app" / "node_modules" / "example-tool" / "bin" / "cli.js"
+        self.assertEqual(os.stat(cli).st_mode & 0o555, 0o555)
+        self.assertTrue((resolved_deps / "app" / "node_modules" / ".bin" / "example-tool").is_symlink())
+
+    def test_root_package_layout_is_preserved(self) -> None:
+        lockfile = _write_npm_package(self.repo)
+        runner = _RecordingNodeRunner()
+        prepare_audit_sandbox.stage_dependencies(
+            ecosystem="node-npm",
+            repo_path=self.repo,
+            deps_dir=self.deps,
+            runner=runner,
+            lockfiles=[lockfile],
+        )
+        resolved_deps = self.deps.resolve()
+        self.assertEqual([cwd for _cmd, cwd in runner.calls], [resolved_deps / "stage"])
+        self.assertTrue((resolved_deps / "node_modules" / "example-tool").is_dir())
+        self.assertTrue((resolved_deps / "stage" / "package-lock.json").is_file())
+
+        # Default lockfiles=None keeps the original root-only behaviour.
+        runner2 = _RecordingNodeRunner()
+        prepare_audit_sandbox.stage_dependencies(
+            ecosystem="node-npm", repo_path=self.repo, deps_dir=self.deps, runner=runner2
+        )
+        self.assertEqual([cwd for _cmd, cwd in runner2.calls], [resolved_deps / "stage"])
+
+    def test_local_file_reference_escaping_repo_is_rejected_before_any_install(self) -> None:
+        outside = self.base / "outside.tgz"
+        outside.write_bytes(b"secret")
+        cases = {
+            "traversal-spec": {"dependencies": {"evil": "file:../../outside.tgz"}},
+            "absolute-spec": {"dependencies": {"evil": f"file:{outside}"}},
+            "lockfile-resolved": {
+                "lock_packages": {"node_modules/evil": {"resolved": "file:../../outside.tgz"}}
+            },
+            "overrides": {},
+        }
+        for name, kwargs in cases.items():
+            with self.subTest(case=name):
+                repo = self.base / f"repo-{name}"
+                repo.mkdir()
+                lockfile = _write_npm_package(repo / "app", **kwargs)  # type: ignore[arg-type]
+                if name == "overrides":
+                    pkg = json.loads((repo / "app" / "package.json").read_text(encoding="utf-8"))
+                    pkg["overrides"] = {"dep": {".": "file:../../outside.tgz"}}
+                    (repo / "app" / "package.json").write_text(json.dumps(pkg), encoding="utf-8")
+                runner = _RecordingNodeRunner()
+                with self.assertRaisesRegex(prepare_audit_sandbox.PrepareSandboxError, "escapes"):
+                    prepare_audit_sandbox.stage_dependencies(
+                        ecosystem="node-npm",
+                        repo_path=repo,
+                        deps_dir=self.base / f"deps-{name}",
+                        runner=runner,
+                        lockfiles=[lockfile],
+                    )
+                self.assertEqual(runner.calls, [])
+
+    def test_symlinked_local_file_escaping_repo_is_rejected(self) -> None:
+        outside = self.base / "outside.tgz"
+        outside.write_bytes(b"secret")
+        lockfile = _write_npm_package(
+            self.repo / "app", dependencies={"evil": "file:vendor/evil.tgz"}
+        )
+        (self.repo / "app" / "vendor").mkdir()
+        (self.repo / "app" / "vendor" / "evil.tgz").symlink_to(outside)
+        runner = _RecordingNodeRunner()
+        with self.assertRaisesRegex(prepare_audit_sandbox.PrepareSandboxError, "symlink"):
+            prepare_audit_sandbox.stage_dependencies(
+                ecosystem="node-npm",
+                repo_path=self.repo,
+                deps_dir=self.deps,
+                runner=runner,
+                lockfiles=[lockfile],
+            )
+        self.assertEqual(runner.calls, [])
+
+    def test_local_directory_dependency_is_copied_without_node_modules(self) -> None:
+        lockfile = _write_npm_package(
+            self.repo / "app", dependencies={"shared": "file:../shared"}
+        )
+        shared = self.repo / "shared"
+        (shared / "node_modules" / "junk").mkdir(parents=True)
+        (shared / "package.json").write_text('{"name":"shared"}', encoding="utf-8")
+        (shared / "index.js").write_text("module.exports = 1;\n", encoding="utf-8")
+        copied = prepare_audit_sandbox.copy_local_file_dependencies(
+            repo_path=self.repo,
+            package_dir=lockfile.parent,
+            stage_base=self.deps / "stage",
+            ecosystem="node-npm",
+        )
+        self.assertEqual(copied, ["shared"])
+        staged_shared = self.deps / "stage" / "shared"
+        self.assertTrue((staged_shared / "index.js").is_file())
+        self.assertFalse((staged_shared / "node_modules").exists())
+
+    def test_pnpm_lockfile_file_references_are_copied(self) -> None:
+        pkg_dir = self.repo / "app"
+        pkg_dir.mkdir()
+        (pkg_dir / "package.json").write_text('{"name":"app"}', encoding="utf-8")
+        (pkg_dir / "pnpm-lock.yaml").write_text(
+            "lockfileVersion: '9.0'\n"
+            "importers:\n  .:\n    dependencies:\n      '@example-org/contracts':\n"
+            "        specifier: file:vendor/c.tgz\n        version: file:vendor/c.tgz\n",
+            encoding="utf-8",
+        )
+        (pkg_dir / "vendor").mkdir()
+        (pkg_dir / "vendor" / "c.tgz").write_bytes(b"tgz")
+        copied = prepare_audit_sandbox.copy_local_file_dependencies(
+            repo_path=self.repo,
+            package_dir=pkg_dir,
+            stage_base=self.deps / "stage",
+            ecosystem="node-pnpm",
+        )
+        self.assertEqual(copied, ["app/vendor/c.tgz"])
+
+    def test_chmod_propagates_owner_execute_to_world(self) -> None:
+        root = self.base / "tree"
+        (root / "bin").mkdir(parents=True)
+        exe = root / "bin" / "tool"
+        exe.write_text("#!/bin/sh\n", encoding="utf-8")
+        os.chmod(exe, 0o700)
+        data = root / "data.json"
+        data.write_text("{}", encoding="utf-8")
+        os.chmod(data, 0o600)
+        prepare_audit_sandbox._chmod_world_readable(root)
+        self.assertEqual(os.stat(exe).st_mode & 0o777, 0o755)
+        self.assertEqual(os.stat(data).st_mode & 0o777, 0o644)
+
+    def test_multiple_python_lockfiles_fail_closed(self) -> None:
+        locks = []
+        for name in ("a", "b"):
+            (self.repo / name).mkdir()
+            lock = self.repo / name / "uv.lock"
+            lock.write_text("version = 1\n", encoding="utf-8")
+            locks.append(lock)
+        with self.assertRaisesRegex(prepare_audit_sandbox.PrepareSandboxError, "exactly one lockfile"):
+            prepare_audit_sandbox.stage_dependencies(
+                ecosystem="python-uv",
+                repo_path=self.repo,
+                deps_dir=self.deps,
+                runner=_RecordingNodeRunner(),
+                lockfiles=locks,
+            )
+
+
+class NestedCalibrationMetadataTests(unittest.TestCase):
+    """Verify the smoke probe and metadata use repo-relative nested lockfile paths."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.repo = self.base / "example-org-multi"
+        self.repo.mkdir()
+        _write_npm_package(self.repo / "app")
+        _write_npm_package(self.repo / "infra")
+
+    def test_smoke_probe_checks_each_nested_lockfile(self) -> None:
+        probes = prepare_audit_sandbox.build_calibration_probes(
+            "node-npm",
+            lockfile_name="app/package-lock.json",
+            lockfile_names=["app/package-lock.json", "infra/package-lock.json"],
+            has_deps=True,
+        )
+        smoke_cmd = " ".join(probes[0].command)
+        self.assertIn("/src/app/package-lock.json", smoke_cmd)
+        self.assertIn("/src/infra/package-lock.json", smoke_cmd)
+        self.assertNotIn("/src/package-lock.json", smoke_cmd)
+        self.assertEqual(smoke_cmd.count("/src/app/package-lock.json"), 2)  # test -r + head
+        with self.assertRaises(prepare_audit_sandbox.PrepareSandboxError):
+            prepare_audit_sandbox.build_calibration_probes("node-npm", lockfile_name="../x.json")
+
+    def test_prepare_records_nested_lockfiles_and_packages(self) -> None:
+        seen_smoke: list[str] = []
+
+        def _runner(**kwargs):  # type: ignore[no-untyped-def]
+            cmd_text = " ".join(kwargs["command"])
+            if "SMOKE_OK" in cmd_text:
+                seen_smoke.append(cmd_text)
+            return _passing_sandbox_runner(**kwargs)
+
+        run_dir = self.base / "run"
+        report = prepare_audit_sandbox.prepare_audit_sandbox(
+            run_dir=run_dir,
+            repo_path=self.repo,
+            staging_runner=_RecordingNodeRunner(),
+            sandbox_runner=_runner,
+        )
+        self.assertTrue(report["ready"])
+        self.assertEqual(report["lockfile"], "app/package-lock.json")
+        self.assertEqual(report["lockfiles"], ["app/package-lock.json", "infra/package-lock.json"])
+        self.assertEqual(report["packages"], ["app", "infra"])
+        config = json.loads((run_dir / "env" / "sandbox-config.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["lockfiles"], report["lockfiles"])
+        self.assertEqual(config["packages"], ["app", "infra"])
+        self.assertEqual(config["lockfile"], "app/package-lock.json")
+        self.assertIn("/src/infra/package-lock.json", seen_smoke[0])
+        deps = run_dir.resolve() / "env" / "deps"
+        self.assertTrue((deps / "app" / "node_modules").is_dir())
+        self.assertTrue((deps / "infra" / "node_modules").is_dir())
+
+    def test_root_metadata_stays_bare_lockfile_name(self) -> None:
+        root_repo = self.base / "example-org-root"
+        root_repo.mkdir()
+        (root_repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        report = prepare_audit_sandbox.prepare_audit_sandbox(
+            run_dir=self.base / "run-root",
+            repo_path=root_repo,
+            skip_deps=True,
+            sandbox_runner=_passing_sandbox_runner,
+        )
+        self.assertEqual(report["lockfile"], "uv.lock")
+        self.assertEqual(report["lockfiles"], ["uv.lock"])
+        self.assertEqual(report["packages"], ["."])
+
+
 if __name__ == "__main__":
     unittest.main()

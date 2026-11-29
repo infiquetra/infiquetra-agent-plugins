@@ -2,7 +2,8 @@
 """Pre-Phase-1 bootstrapper and OS-limit calibrator for offline security-audit sandboxes.
 
 Detects the repository ecosystem from its lockfile (`uv.lock`, `Cargo.lock`,
-`pnpm-lock.yaml`, `package-lock.json`), stages offline dependencies with zero
+`pnpm-lock.yaml`, `package-lock.json`) at the root or, failing that, in bounded
+subdirectories (multi-package repos such as `app/` + `infra/`), stages offline dependencies with zero
 host package build/install hook execution, runs 5 OS-enforced calibration probes
 inside `sa_sandbox.py` (`smoke`, `mem`, `pids`, `sleep`, `disk`), and writes
 `<run-dir>/env/SANDBOX_READY` ONLY when every probe passes.
@@ -65,6 +66,46 @@ WHEEL_PLATFORM_BY_ARCH: dict[str, str] = {
 
 DEFAULT_PYTHON_VERSION: str = "3.13"
 
+# Directories never searched for nested lockfiles (vendored, build, cache, VCS).
+LOCKFILE_DISCOVERY_SKIP_DIRS: frozenset[str] = frozenset(
+    {
+        ".git",
+        "node_modules",
+        ".venv",
+        "venv",
+        "target",
+        "dist",
+        "build",
+        ".next",
+        ".nuxt",
+        ".turbo",
+        ".cache",
+        "vendor",
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".saga",
+    }
+)
+
+# Package directory names are joined into NODE_PATH (`:`-separated) and shell probes,
+# so nested discovery only accepts conservative path components.
+SAFE_PACKAGE_DIR_COMPONENT_RE = re.compile(r"^[A-Za-z0-9._@+-]+$")
+
+# Top-level names inside deps_dir used by staging itself; nested packages may not use them.
+RESERVED_DEPS_DIR_NAMES: frozenset[str] = frozenset(
+    {"stage", "npm-cache", "pnpm-store", "node_modules", "site-packages", "wheels"}
+)
+
+NODE_DEPENDENCY_FIELDS: tuple[str, ...] = (
+    "dependencies",
+    "devDependencies",
+    "optionalDependencies",
+    "peerDependencies",
+)
+
+_PNPM_FILE_REF_RE = re.compile(r"file:([^\s'\"(),}\]]+)")
+
 
 class PrepareSandboxError(RuntimeError):
     """Raised when pre-flight detection, staging, or calibration cannot proceed."""
@@ -105,33 +146,114 @@ class CalibrationProbeOutcome:
 def detect_ecosystem(repo_path: Path, *, explicit: str | None = None) -> tuple[str, Path]:
     """Detect or validate target ecosystem and verify its lockfile is readable.
 
+    Root-level lockfiles win. When the root has none, bounded subdirectories are
+    searched (see `discover_lockfiles`) and the first nested lockfile is returned.
     Fails closed with a clear diagnostic when the expected lockfile is missing
     or unreadable.
+    """
+    ecosystem, lockfiles = discover_lockfiles(repo_path, explicit=explicit)
+    return ecosystem, lockfiles[0]
+
+
+def _safe_dir_component(name: str) -> bool:
+    return bool(SAFE_PACKAGE_DIR_COMPONENT_RE.fullmatch(name)) and name not in (".", "..")
+
+
+def _scan_nested_lockfiles(resolved_repo: Path, *, max_depth: int) -> list[Path]:
+    """Find supported lockfiles at depth 1..`max_depth` without following symlinks."""
+    lock_names = set(LOCKFILE_BY_ECOSYSTEM.values())
+    found: list[Path] = []
+    frontier: list[Path] = [resolved_repo]
+    for _depth in range(1, max_depth + 1):
+        next_frontier: list[Path] = []
+        for directory in frontier:
+            try:
+                entries = sorted(os.scandir(directory), key=lambda e: e.name)
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.name in LOCKFILE_DISCOVERY_SKIP_DIRS:
+                    continue
+                if not _safe_dir_component(entry.name):
+                    continue
+                try:
+                    if not entry.is_dir(follow_symlinks=False):
+                        continue
+                except OSError:
+                    continue
+                subdir = Path(entry.path)
+                next_frontier.append(subdir)
+                for lock_name in sorted(lock_names):
+                    candidate = subdir / lock_name
+                    try:
+                        if candidate.is_symlink() or not candidate.is_file():
+                            continue
+                    except OSError:
+                        continue
+                    found.append(candidate)
+        frontier = next_frontier
+    return sorted(found, key=lambda p: p.relative_to(resolved_repo).as_posix())
+
+
+def discover_lockfiles(
+    repo_path: Path,
+    *,
+    explicit: str | None = None,
+    max_depth: int = 2,
+) -> tuple[str, list[Path]]:
+    """Discover the target ecosystem and every lockfile that belongs to it.
+
+    Root-level lockfiles keep priority and return a single-element list. Without a
+    root lockfile, subdirectories at depth 1..`max_depth` are searched (skipping
+    vendored/build/cache directories and never following symlinks). The first
+    ecosystem in `ECOSYSTEM_DETECTION_ORDER` (or `explicit`) with any nested match
+    wins, and ALL of its lockfiles are returned sorted by repo-relative POSIX path.
     """
     resolved_repo = Path(repo_path).expanduser().resolve()
     if not resolved_repo.is_dir():
         raise PrepareSandboxError(f"target repository is not an existing directory: {resolved_repo}")
 
-    if explicit is not None:
-        if explicit not in LOCKFILE_BY_ECOSYSTEM:
-            raise PrepareSandboxError(
-                f"unsupported ecosystem {explicit!r}; expected one of "
-                f"{', '.join(ECOSYSTEM_DETECTION_ORDER)}"
-            )
-        lockfile = resolved_repo / LOCKFILE_BY_ECOSYSTEM[explicit]
-        _verify_readable_lockfile(lockfile, explicit)
-        return explicit, lockfile
+    if explicit is not None and explicit not in LOCKFILE_BY_ECOSYSTEM:
+        raise PrepareSandboxError(
+            f"unsupported ecosystem {explicit!r}; expected one of "
+            f"{', '.join(ECOSYSTEM_DETECTION_ORDER)}"
+        )
+    candidates = (explicit,) if explicit is not None else ECOSYSTEM_DETECTION_ORDER
 
-    for ecosystem in ECOSYSTEM_DETECTION_ORDER:
+    for ecosystem in candidates:
         lockfile = resolved_repo / LOCKFILE_BY_ECOSYSTEM[ecosystem]
         if lockfile.exists():
             _verify_readable_lockfile(lockfile, ecosystem)
-            return ecosystem, lockfile
+            return ecosystem, [lockfile]
 
+    nested = _scan_nested_lockfiles(resolved_repo, max_depth=max_depth)
+    for ecosystem in candidates:
+        lock_name = LOCKFILE_BY_ECOSYSTEM[ecosystem]
+        matches = [p for p in nested if p.name == lock_name]
+        if matches:
+            for match in matches:
+                _verify_readable_lockfile(match, ecosystem)
+            return ecosystem, matches
+
+    if explicit is not None:
+        _verify_readable_lockfile(resolved_repo / LOCKFILE_BY_ECOSYSTEM[explicit], explicit)
     expected = ", ".join(LOCKFILE_BY_ECOSYSTEM[e] for e in ECOSYSTEM_DETECTION_ORDER)
     raise PrepareSandboxError(
-        f"no supported lockfile found in {resolved_repo}; expected one of: {expected}"
+        f"no supported lockfile found in {resolved_repo} or its subdirectories "
+        f"(depth <= {max_depth}); expected one of: {expected}"
     )
+
+
+def lockfile_relpath(repo_path: Path, lockfile: Path) -> str:
+    """Return the repo-relative POSIX path of `lockfile` (e.g. `app/package-lock.json`)."""
+    resolved_repo = Path(repo_path).expanduser().resolve()
+    return Path(lockfile).relative_to(resolved_repo).as_posix()
+
+
+def package_reldir(repo_path: Path, lockfile: Path) -> str:
+    """Return the repo-relative POSIX directory holding `lockfile` (`.` for the root)."""
+    rel_parent = Path(lockfile_relpath(repo_path, lockfile)).parent.as_posix()
+    return rel_parent or "."
 
 
 def _verify_readable_lockfile(lockfile: Path, ecosystem: str) -> None:
@@ -330,10 +452,18 @@ def build_staging_commands(
     *,
     python_version: str = DEFAULT_PYTHON_VERSION,
     platform_tag: str = "manylinux2014_x86_64",
+    stage_dir: Path | None = None,
 ) -> list[list[str]]:
-    """Build zero-host-hook offline dependency staging commands for `ecosystem`."""
+    """Build zero-host-hook offline dependency staging commands for `ecosystem`.
+
+    `stage_dir` overrides the node staging directory (default `<deps_dir>/stage`),
+    which nested multi-package staging uses to isolate each package.
+    """
     resolved_repo = Path(repo_path).expanduser().resolve()
     resolved_deps = Path(deps_dir).expanduser().resolve()
+    node_stage_dir = (
+        Path(stage_dir).expanduser().resolve() if stage_dir is not None else resolved_deps / "stage"
+    )
 
     if ecosystem == "python-uv":
         req_file = resolved_deps / "requirements.txt"
@@ -393,12 +523,11 @@ def build_staging_commands(
 
     if ecosystem == "node-pnpm":
         store_dir = resolved_deps / "pnpm-store"
-        stage_dir = resolved_deps / "stage"
         return [
             [
                 "pnpm",
                 "--dir",
-                str(stage_dir),
+                str(node_stage_dir),
                 "fetch",
                 "--frozen-lockfile",
                 "--ignore-scripts",
@@ -408,7 +537,7 @@ def build_staging_commands(
             [
                 "pnpm",
                 "--dir",
-                str(stage_dir),
+                str(node_stage_dir),
                 "install",
                 "--offline",
                 "--frozen-lockfile",
@@ -420,14 +549,13 @@ def build_staging_commands(
 
     if ecosystem == "node-npm":
         cache_dir = resolved_deps / "npm-cache"
-        stage_dir = resolved_deps / "stage"
         return [
             [
                 "npm",
                 "ci",
                 "--ignore-scripts",
                 "--prefix",
-                str(stage_dir),
+                str(node_stage_dir),
                 "--cache",
                 str(cache_dir),
                 "--no-audit",
@@ -478,7 +606,11 @@ def _unpack_wheels_safely(wheels_dir: Path, site_packages: Path) -> int:
 
 
 def _chmod_world_readable(root: Path) -> None:
-    """Ensure staged read-only dependency trees are readable by container UID 65534."""
+    """Ensure staged read-only dependency trees are usable by container UID 65534.
+
+    Every file becomes world-readable; files the owner can execute (for example
+    `node_modules/.bin` targets) also become world-executable.
+    """
     if not root.exists():
         return
     for current, dirs, files in os.walk(root):
@@ -491,7 +623,277 @@ def _chmod_world_readable(root: Path) -> None:
             p = os.path.join(current, filename)
             if not os.path.islink(p):
                 mode = os.stat(p).st_mode
-                os.chmod(p, mode | 0o444)
+                new_mode = mode | 0o444
+                if mode & 0o100:
+                    new_mode |= 0o111
+                os.chmod(p, new_mode)
+
+
+def _strip_file_scheme(spec: str) -> str | None:
+    if not spec.startswith("file:"):
+        return None
+    value = spec[len("file:") :]
+    if value.startswith("//"):
+        value = value[2:]
+    return value
+
+
+def _collect_file_specs(value: object, out: list[str]) -> None:
+    """Recursively collect `file:` specifier strings from a package.json-style mapping."""
+    if isinstance(value, str):
+        stripped = _strip_file_scheme(value)
+        if stripped is not None:
+            out.append(stripped)
+    elif isinstance(value, Mapping):
+        for nested in value.values():
+            _collect_file_specs(nested, out)
+
+
+def _load_json_mapping(path: Path) -> Mapping[str, object]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise PrepareSandboxError(f"cannot parse {path}: {exc}") from exc
+    if not isinstance(data, Mapping):
+        raise PrepareSandboxError(f"{path} must contain a JSON object")
+    return data
+
+
+def collect_local_file_references(
+    package_dir: Path,
+    *,
+    ecosystem: str,
+) -> list[tuple[Path, str]]:
+    """List local `file:` dependency references for one node package.
+
+    Returns `(base_dir, raw_relative_path)` pairs: each raw path is interpreted
+    relative to `base_dir`. Sources are package.json dependency fields and
+    `overrides`, plus the lockfile (`package-lock.json` resolved/link entries and
+    workspace specifiers, or `file:` tokens in `pnpm-lock.yaml`).
+    """
+    refs: list[tuple[Path, str]] = []
+
+    def _add_specs(base: Path, manifest: Mapping[str, object]) -> None:
+        specs: list[str] = []
+        for field in NODE_DEPENDENCY_FIELDS:
+            _collect_file_specs(manifest.get(field), specs)
+        _collect_file_specs(manifest.get("overrides"), specs)
+        refs.extend((base, spec) for spec in specs)
+
+    pkg_json = package_dir / "package.json"
+    if pkg_json.is_file():
+        _add_specs(package_dir, _load_json_mapping(pkg_json))
+
+    lockfile = package_dir / LOCKFILE_BY_ECOSYSTEM[ecosystem]
+    if ecosystem == "node-npm" and lockfile.is_file():
+        lock = _load_json_mapping(lockfile)
+        packages = lock.get("packages")
+        if isinstance(packages, Mapping):
+            for key, entry in packages.items():
+                if not isinstance(entry, Mapping):
+                    continue
+                resolved = entry.get("resolved")
+                if isinstance(resolved, str):
+                    stripped = _strip_file_scheme(resolved)
+                    if stripped is not None:
+                        refs.append((package_dir, stripped))
+                    elif entry.get("link") is True:
+                        refs.append((package_dir, resolved))
+                if not isinstance(key, str) or "node_modules" in key.split("/"):
+                    continue
+                if key:
+                    refs.append((package_dir, key))
+                _add_specs(package_dir / key if key else package_dir, entry)
+
+        def _walk_v1(deps: object) -> None:
+            if not isinstance(deps, Mapping):
+                return
+            for entry in deps.values():
+                if not isinstance(entry, Mapping):
+                    continue
+                for field in ("version", "resolved"):
+                    raw = entry.get(field)
+                    if isinstance(raw, str):
+                        stripped = _strip_file_scheme(raw)
+                        if stripped is not None:
+                            refs.append((package_dir, stripped))
+                _walk_v1(entry.get("dependencies"))
+
+        _walk_v1(lock.get("dependencies"))
+    elif ecosystem == "node-pnpm" and lockfile.is_file():
+        text = lockfile.read_text(encoding="utf-8")
+        refs.extend((package_dir, m.group(1)) for m in _PNPM_FILE_REF_RE.finditer(text))
+
+    deduped: list[tuple[Path, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for base, raw in refs:
+        marker = (str(base), raw)
+        if marker not in seen:
+            seen.add(marker)
+            deduped.append((base, raw))
+    return deduped
+
+
+def _validate_local_reference(
+    resolved_repo: Path,
+    package_dir: Path,
+    base_dir: Path,
+    raw: str,
+) -> tuple[Path, Path]:
+    """Validate one `file:` reference and return `(source_path, repo_relative_path)`.
+
+    The lexical path and the symlink-resolved path must both stay inside
+    `resolved_repo`; the reference may not be the repo root or an ancestor of the
+    package directory.
+    """
+    if not raw or "\x00" in raw:
+        raise PrepareSandboxError(f"refused empty or invalid local file reference {raw!r}")
+    raw_path = Path(raw)
+    lexical = Path(os.path.normpath(raw_path if raw_path.is_absolute() else base_dir / raw_path))
+    if lexical != resolved_repo and not lexical.is_relative_to(resolved_repo):
+        raise PrepareSandboxError(
+            f"refused local file reference {raw!r} from {package_dir}: escapes repository "
+            f"{resolved_repo}"
+        )
+    try:
+        real = lexical.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise PrepareSandboxError(
+            f"local file reference {raw!r} from {package_dir} does not exist: {exc}"
+        ) from exc
+    if real != resolved_repo and not real.is_relative_to(resolved_repo):
+        raise PrepareSandboxError(
+            f"refused local file reference {raw!r} from {package_dir}: symlink resolves outside "
+            f"repository {resolved_repo}"
+        )
+    if lexical == resolved_repo or package_dir.is_relative_to(lexical) or real == resolved_repo:
+        raise PrepareSandboxError(
+            f"refused local file reference {raw!r} from {package_dir}: points at the repository "
+            "root or an ancestor of the package"
+        )
+    return real, lexical.relative_to(resolved_repo)
+
+
+def _copy_local_tree(resolved_repo: Path, source: Path, dest: Path) -> None:
+    """Copy a local directory dependency without executing code or following escapes."""
+    dest.mkdir(parents=True, exist_ok=True)
+    for current, dirs, files in os.walk(source):
+        current_path = Path(current)
+        rel = current_path.relative_to(source)
+        dirs[:] = sorted(d for d in dirs if d not in ("node_modules", ".git"))
+        for dirname in list(dirs):
+            if (current_path / dirname).is_symlink():
+                raise PrepareSandboxError(
+                    f"refused symlinked directory {current_path / dirname} inside local file "
+                    "dependency"
+                )
+            (dest / rel / dirname).mkdir(parents=True, exist_ok=True)
+        for filename in sorted(files):
+            src_file = current_path / filename
+            real = src_file.resolve()
+            if real != resolved_repo and not real.is_relative_to(resolved_repo):
+                raise PrepareSandboxError(
+                    f"refused symlink {src_file} inside local file dependency: resolves outside "
+                    f"repository {resolved_repo}"
+                )
+            if not real.is_file():
+                continue
+            shutil.copyfile(real, dest / rel / filename)
+
+
+def copy_local_file_dependencies(
+    *,
+    repo_path: Path,
+    package_dir: Path,
+    stage_base: Path,
+    ecosystem: str,
+) -> list[str]:
+    """Copy validated local `file:` dependencies of one package into `stage_base`.
+
+    `stage_base` mirrors the repository layout: a reference to `<repo>/app/vendor/x.tgz`
+    lands at `<stage_base>/app/vendor/x.tgz`, so relative specifiers keep working
+    from the staged package directory. Returns the repo-relative POSIX paths copied.
+    """
+    resolved_repo = Path(repo_path).expanduser().resolve()
+    resolved_pkg = Path(package_dir).expanduser().resolve()
+    resolved_stage = Path(stage_base).expanduser().resolve()
+    copied: list[str] = []
+    for base_dir, raw in collect_local_file_references(resolved_pkg, ecosystem=ecosystem):
+        source, rel = _validate_local_reference(resolved_repo, resolved_pkg, base_dir, raw)
+        dest = resolved_stage / rel
+        if source.is_dir():
+            _copy_local_tree(resolved_repo, source, dest)
+        else:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, dest)
+        rel_posix = rel.as_posix()
+        if rel_posix not in copied:
+            copied.append(rel_posix)
+    return copied
+
+
+def _stage_node_package(
+    *,
+    ecosystem: str,
+    repo_path: Path,
+    lockfile: Path,
+    deps_dir: Path,
+    proc_env: Mapping[str, str],
+    runner: Callable[..., subprocess.CompletedProcess[str]],
+) -> Path:
+    """Stage one node package in isolation and return its final node_modules location."""
+    rel_dir = package_reldir(repo_path, lockfile)
+    package_dir = lockfile.parent
+    stage_base = deps_dir / "stage"
+    if rel_dir == ".":
+        stage_dir = stage_base
+        dest_modules = deps_dir / "node_modules"
+    else:
+        parts = Path(rel_dir).parts
+        if parts[0] in RESERVED_DEPS_DIR_NAMES or not all(_safe_dir_component(p) for p in parts):
+            raise PrepareSandboxError(
+                f"nested package directory {rel_dir!r} collides with a reserved staging name "
+                "or contains unsafe characters"
+            )
+        stage_dir = stage_base / rel_dir
+        dest_modules = deps_dir / rel_dir / "node_modules"
+    stage_dir.mkdir(parents=True, exist_ok=True)
+
+    pkg_json = package_dir / "package.json"
+    if not pkg_json.is_file():
+        raise PrepareSandboxError(f"missing package.json in {package_dir}")
+    shutil.copy2(pkg_json, stage_dir / "package.json")
+    shutil.copy2(lockfile, stage_dir / lockfile.name)
+    copy_local_file_dependencies(
+        repo_path=repo_path,
+        package_dir=package_dir,
+        stage_base=stage_base,
+        ecosystem=ecosystem,
+    )
+
+    commands = build_staging_commands(ecosystem, repo_path, deps_dir, stage_dir=stage_dir)
+    for cmd in commands:
+        res = runner(
+            cmd,
+            cwd=stage_dir,
+            env=dict(proc_env),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=600,
+        )
+        if res.returncode != 0:
+            raise PrepareSandboxError(
+                f"node staging command {' '.join(cmd[:2])} failed for package {rel_dir!r} "
+                f"(exit {res.returncode}): {res.stderr.strip()}"
+            )
+    staged_modules = stage_dir / "node_modules"
+    if staged_modules.is_dir():
+        if dest_modules.exists():
+            shutil.rmtree(dest_modules)
+        dest_modules.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(staged_modules), str(dest_modules))
+    return dest_modules
 
 
 def stage_dependencies(
@@ -503,11 +905,43 @@ def stage_dependencies(
     platform_tag: str = "manylinux2014_x86_64",
     extra_env: Mapping[str, str] | None = None,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    lockfiles: Sequence[Path] | None = None,
 ) -> Path:
-    """Stage offline dependencies into `deps_dir` without running host install hooks."""
+    """Stage offline dependencies into `deps_dir` without running host install hooks.
+
+    `lockfiles` (from `discover_lockfiles`) defaults to the root lockfile. A root
+    node package stages into `<deps_dir>/node_modules`; nested node packages stage
+    separately into `<deps_dir>/<rel_dir>/node_modules`. python-uv and rust-cargo
+    support exactly one (root or nested) lockfile.
+    """
+    if ecosystem not in LOCKFILE_BY_ECOSYSTEM:
+        raise PrepareSandboxError(f"unsupported ecosystem {ecosystem!r}")
     resolved_repo = Path(repo_path).expanduser().resolve()
     resolved_deps = Path(deps_dir).expanduser().resolve()
     resolved_deps.mkdir(parents=True, exist_ok=True)
+
+    if lockfiles is None:
+        resolved_locks = [resolved_repo / LOCKFILE_BY_ECOSYSTEM[ecosystem]]
+    else:
+        resolved_locks = [Path(lf).expanduser().resolve() for lf in lockfiles]
+    if not resolved_locks:
+        raise PrepareSandboxError("no lockfiles supplied for dependency staging")
+    for lf in resolved_locks:
+        if not lf.is_relative_to(resolved_repo):
+            raise PrepareSandboxError(f"lockfile {lf} is outside repository {resolved_repo}")
+
+    proc_env = dict(os.environ)
+    if extra_env:
+        proc_env.update(extra_env)
+
+    if ecosystem in ("python-uv", "rust-cargo"):
+        if len(resolved_locks) != 1:
+            rels = ", ".join(lockfile_relpath(resolved_repo, lf) for lf in resolved_locks)
+            raise PrepareSandboxError(
+                f"{ecosystem} staging supports exactly one lockfile; found {rels}"
+            )
+        # A nested single package stages from its own directory.
+        resolved_repo = resolved_locks[0].parent
 
     commands = build_staging_commands(
         ecosystem,
@@ -516,9 +950,6 @@ def stage_dependencies(
         python_version=python_version,
         platform_tag=platform_tag,
     )
-    proc_env = dict(os.environ)
-    if extra_env:
-        proc_env.update(extra_env)
 
     if ecosystem == "python-uv":
         wheels_dir = resolved_deps / "wheels"
@@ -586,36 +1017,15 @@ def stage_dependencies(
         (resolved_deps / "config.toml").write_text(cargo_config, encoding="utf-8")
 
     elif ecosystem in ("node-pnpm", "node-npm"):
-        stage_dir = resolved_deps / "stage"
-        stage_dir.mkdir(parents=True, exist_ok=True)
-        pkg_json = resolved_repo / "package.json"
-        if not pkg_json.is_file():
-            raise PrepareSandboxError(f"missing package.json in {resolved_repo}")
-        shutil.copy2(pkg_json, stage_dir / "package.json")
-        lock_name = LOCKFILE_BY_ECOSYSTEM[ecosystem]
-        shutil.copy2(resolved_repo / lock_name, stage_dir / lock_name)
-        for cmd in commands:
-            cwd = stage_dir if cmd[0] in ("pnpm", "npm") else resolved_repo
-            res = runner(
-                cmd,
-                cwd=cwd,
-                env=proc_env,
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=600,
+        for lf in sorted(resolved_locks, key=lambda p: lockfile_relpath(resolved_repo, p)):
+            _stage_node_package(
+                ecosystem=ecosystem,
+                repo_path=resolved_repo,
+                lockfile=lf,
+                deps_dir=resolved_deps,
+                proc_env=proc_env,
+                runner=runner,
             )
-            if res.returncode != 0:
-                raise PrepareSandboxError(
-                    f"node staging command {' '.join(cmd[:2])} failed "
-                    f"(exit {res.returncode}): {res.stderr.strip()}"
-                )
-        staged_modules = stage_dir / "node_modules"
-        dest_modules = resolved_deps / "node_modules"
-        if staged_modules.is_dir():
-            if dest_modules.exists():
-                shutil.rmtree(dest_modules)
-            shutil.move(str(staged_modules), str(dest_modules))
 
     _chmod_world_readable(resolved_deps)
     return resolved_deps
@@ -697,16 +1107,34 @@ def _eval_disk(result: sa_sandbox.SandboxResult) -> tuple[bool, str]:
     return True, f"OS fsize limit enforced (exit={result.returncode})"
 
 
+def _ordered_lockfile_names(primary: str | None, others: Sequence[str]) -> list[str]:
+    """Merge and validate repo-relative lockfile paths, primary first, without duplicates."""
+    ordered: list[str] = []
+    for name in ([primary] if primary else []) + list(others):
+        posix = Path(name).as_posix()
+        if Path(posix).is_absolute() or ".." in Path(posix).parts:
+            raise PrepareSandboxError(f"lockfile path {name!r} must be repo-relative")
+        if posix not in ordered:
+            ordered.append(posix)
+    return ordered
+
+
 def build_calibration_probes(
     ecosystem: str,
     *,
     lockfile_name: str | None = None,
+    lockfile_names: Sequence[str] = (),
     has_deps: bool = False,
     peer_slugs: Sequence[str] = (),
     probe_timeout: float = 60.0,
     sleep_timeout: float = 5.0,
 ) -> list[CalibrationProbeSpec]:
-    """Build the 5 OS-enforced calibration probes (`smoke`, `mem`, `pids`, `sleep`, `disk`)."""
+    """Build the 5 OS-enforced calibration probes (`smoke`, `mem`, `pids`, `sleep`, `disk`).
+
+    `lockfile_name` and `lockfile_names` are repo-relative POSIX paths (for example
+    `package-lock.json` or `app/package-lock.json`); the smoke probe verifies each
+    one is readable at `/src/<path>`.
+    """
     if ecosystem not in sa_sandbox.SUPPORTED_ECOSYSTEMS:
         raise PrepareSandboxError(f"unsupported ecosystem {ecosystem!r}")
 
@@ -721,8 +1149,8 @@ def build_calibration_probes(
         'net="$(ls /sys/class/net | tr "\\n" ",")"',
         'test "$net" = "lo,"',
     ]
-    if lockfile_name:
-        quoted_lock = shlex.quote(f"/src/{lockfile_name}")
+    for rel_lock in _ordered_lockfile_names(lockfile_name, lockfile_names):
+        quoted_lock = shlex.quote(f"/src/{rel_lock}")
         smoke_parts.append(f"test -r {quoted_lock} && head -c 1 {quoted_lock} >/dev/null")
     if has_deps:
         deps_mount = "/cargo-vendor" if ecosystem == "rust-cargo" else "/deps"
@@ -804,6 +1232,7 @@ def run_calibration_probes(
     repo_path: Path,
     ecosystem: str,
     lockfile_name: str | None = None,
+    lockfile_names: Sequence[str] = (),
     image: str | None = None,
     deps_dir: Path | None = None,
     peer_repos: Mapping[str, Path] | None = None,
@@ -816,6 +1245,7 @@ def run_calibration_probes(
     probes = build_calibration_probes(
         ecosystem,
         lockfile_name=lockfile_name,
+        lockfile_names=lockfile_names,
         has_deps=deps_dir is not None and deps_dir.is_dir(),
         peer_slugs=tuple(sorted((peer_repos or {}).keys())),
         probe_timeout=probe_timeout,
@@ -882,7 +1312,10 @@ def prepare_audit_sandbox(
     if ready_file.exists():
         ready_file.unlink()
 
-    detected_ecosystem, lockfile = detect_ecosystem(resolved_repo, explicit=ecosystem)
+    detected_ecosystem, lockfiles = discover_lockfiles(resolved_repo, explicit=ecosystem)
+    lockfile_rels = [lockfile_relpath(resolved_repo, lf) for lf in lockfiles]
+    package_rels = [package_reldir(resolved_repo, lf) for lf in lockfiles]
+    primary_lockfile = lockfile_rels[0]
     chosen_image = image or sa_sandbox.DEFAULT_IMAGES[detected_ecosystem]
     deps_dir = env_dir / "deps"
 
@@ -921,6 +1354,7 @@ def prepare_audit_sandbox(
             platform_tag=resolved_wheel_platform or "manylinux2014_x86_64",
             extra_env=extra_stage_env,
             runner=staging_runner,
+            lockfiles=lockfiles,
         )
     else:
         deps_dir.mkdir(parents=True, exist_ok=True)
@@ -930,7 +1364,8 @@ def prepare_audit_sandbox(
         run_dir=resolved_run,
         repo_path=resolved_repo,
         ecosystem=detected_ecosystem,
-        lockfile_name=lockfile.name,
+        lockfile_name=primary_lockfile,
+        lockfile_names=lockfile_rels,
         image=chosen_image,
         deps_dir=deps_dir if deps_dir.is_dir() else None,
         peer_repos=peer_repos,
@@ -946,7 +1381,9 @@ def prepare_audit_sandbox(
     calibration_payload: dict[str, object] = {
         "calibrated_at": timestamp,
         "ecosystem": detected_ecosystem,
-        "lockfile": lockfile.name,
+        "lockfile": primary_lockfile,
+        "lockfiles": lockfile_rels,
+        "packages": package_rels,
         "image": chosen_image,
         "ready": all_passed,
         "probes": [o.to_dict() for o in outcomes],
@@ -964,6 +1401,9 @@ def prepare_audit_sandbox(
         "ecosystem": detected_ecosystem,
         "image": chosen_image,
         "repo_path": str(resolved_repo),
+        "lockfile": primary_lockfile,
+        "lockfiles": lockfile_rels,
+        "packages": package_rels,
         "deps_dir": str(deps_dir),
         "peer_repos": {slug: str(path) for slug, path in sorted((peer_repos or {}).items())},
         "ready": all_passed,

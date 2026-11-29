@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `scripts/prepare_audit_sandbox.py`: when the repo root has no lockfile, discover nested lockfiles at depth 1–2 (skipping vendored, build, and cache directories, never following symlinks) and stage each node package separately into `<deps>/<rel_dir>/node_modules`. Local `file:` dependencies from `package.json` and the lockfile are copied into the stage after a repository-containment check, the smoke probe checks each `/src/<rel_lockfile>`, and `calibration.json` / `sandbox-config.json` record `lockfile`, `lockfiles`, and `packages`. Owner-executable staged files now also get world-execute so UID 65534 can run `node_modules/.bin` tools.
+- `scripts/sa_sandbox.py`: `NODE_PATH` lists every staged `/deps/.../node_modules` directory (root first, then nested sorted by path).
+
 ## [0.4.0] - 2026-11-29
 
 ### Added
