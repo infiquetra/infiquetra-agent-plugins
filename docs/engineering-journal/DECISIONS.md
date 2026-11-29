@@ -2,6 +2,37 @@
 
 ## 2026-11-29
 
+### Multimodal System One is one client over two vendors, with TypeSafe images opt-in
+
+**Decision.** Add `plugins/fleet-core/scripts/fleet_commons/systemone_client.py` as a separate
+standard library client rather than extending `typesafe_client.py`. Liquid (`d1.2-ultra` by
+default, `d1.2` fast) is the default provider for image judgments. TypeSafe stays available, but
+a request that carries an image or asks a `box` question is refused unless the caller passes
+`allow_typesafe_retained_images=True`. The client applies Liquid's one-image rule for box
+questions to both providers, refuses question types a provider does not document instead of
+sending them, and keeps retry sets per provider (Liquid 429, 502, 503 and 504; TypeSafe 429 and
+529). Visual verdicts go to their own ledger, `visual_verdict_log.py`, which stores image
+digests, dimensions and patch counts and refuses image data.
+
+**Rationale.** Liquid keeps no data and returns box and boxes answers in one forward pass, while
+TypeSafe retains images, so sending one there has to be a decision a caller makes in code. A
+separate module leaves the existing text-only client, and the generated copies of it in five
+packages, byte-for-byte unchanged. Checking every documented limit before a socket opens turns an
+HTTP 413 or 422 into an error that names the images to shrink.
+
+**Rejected alternatives.** Extending `typesafe_client.py` (rewrites every bundled copy and mixes
+two vendors' retry and image rules in one transport); the `typesafe-sdk` package (third-party,
+and it omits box and boxes answers); accepting several box coordinate forms (neither vendor
+documents any form but `{top, bottom, left, right}`, and a lenient parser would hide a contract
+change); retrying 529 on Liquid (Liquid does not document it).
+
+**Revisit when.** A live call shows either vendor's answers differ from the documented examples,
+TypeSafe documents boxes, number, spans or multiple choice, or a consumer needs more than one
+image per box question.
+
+**Refs.** `infiquetra/infiquetra-agent-plugins#382`,
+`plugins/fleet-core/references/systemone-multimodal.md`.
+
 ### Polyglot offline Docker audit sandbox with calibrated OS limits and O_NOFOLLOW artifact promotion
 
 **Decision.** Ship `plugins/reviews/scripts/sa_sandbox.py` and `plugins/reviews/scripts/prepare_audit_sandbox.py` (bumping `reviews` from `0.2.0` to `0.3.0`) as the Stage 2 execution layer behind `plugins/reviews/skills/security-review/SKILL.md`. Target code and verification harnesses run inside ephemeral Docker containers with unconditional `--network none`, `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--user 65534:65534`, `--memory 1g --memory-swap 1g`, `--cpus 1`, `--pids-limit 64`, `--ulimit fsize=67108864:67108864`, bounded `/tmp` tmpfs (`rw,noexec,nosuid,nodev,size=128m`), an inert `env -i` allowlist, and optional read-only `--peer-repo <slug>=<path>` mounts at `/peers/<slug>:ro`. For `rust-cargo` only, mount a separate bounded `/work-exec` tmpfs (`rw,exec,nosuid,nodev,size=512m`) for `CARGO_TARGET_DIR` while keeping `/tmp` `noexec` and `/src` + `/cargo-vendor` read-only. Enforce 6 host-wide `fcntl.flock` concurrency slots (7th concurrent invocation exits `75` with zero writes to `scratch/` or `artifacts/`), `docker rm -f` cleanup on timeout, 5 OS-enforced calibration probes (`smoke`, `mem`, `pids`, `sleep`, `disk`) gating `<run-dir>/env/SANDBOX_READY`, and 11-step descriptor-relative `O_NOFOLLOW` artifact promotion (normalizing macOS `/var -> /private/var` root firmlinks on the anchor while rejecting any symlink inside `run_dir`, hardlinks, duplicates, path traversal, files over 256 KiB, and cumulative per-agent outputs over 4 MiB). Keep host dependency staging free of untrusted build/install hooks (`--only-binary :all: --require-hashes` for Python, `cargo fetch --locked` + `cargo vendor --locked` for Rust, `--ignore-scripts` for Node).
