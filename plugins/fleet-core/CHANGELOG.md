@@ -9,6 +9,39 @@ describe the derived slice and are left as the record of those releases.
 
 The catalog requires `python>=3.12`.
 
+## [0.36.0] - 2026-11-29
+
+### Added
+
+- `systemone_client.py`: a standard library System One client that sends images (#382).
+  `provider="liquid"` posts to Liquid's Decisions endpoint with `LIQUID_API_KEY`, defaults to
+  `d1.2-ultra`, offers `d1.2` as the fast model, and refuses the deprecated `d1`, `d1.1` and
+  `d1-ultra`. `provider="typesafe"` posts to TypeSafe's System One endpoint and sends images as
+  `assets` entries only when the caller passes `allow_typesafe_retained_images=True`, which sets
+  `TypeSafe-Danger-Zone-Images: true`. Before any socket opens, the client identifies each image
+  from its magic bytes and enforces the count, per-image size, 100:1 aspect ratio, 10,000-patch
+  budget at 1.5 tokens per 32x32 patch, the one-image rule for box questions and the serialized
+  body cap, raising `ImageBudgetExceededError` with each image's numbers. It parses `noul`,
+  `choice` (single and multiple), `score`, `number`, `spans`, `box` and `boxes` answers, turns
+  boxes into `NormalizedBox`, and raises `SystemOneProtocolError` on any schema the vendors do not
+  document. Retry is per provider: 429, 502, 503 and 504 for Liquid, 429 and 529 for TypeSafe.
+- `visual_verdict_log.py`: an append-only `visual-verdicts.jsonl` ledger of `visual_verdict` and
+  `visual_override` records keyed by reference and candidate image digests and a question hash,
+  under `INFIQUETRA_VISUAL_VERDICT_LOG_DIR` or `~/.config/infiquetra/reviews/`. It refuses
+  records that carry image bytes or base64 data, tolerates a truncated final line, and drops an
+  alias's cached answers when the alias resolves to a different model.
+- `references/systemone-multimodal.md`, the vendor contracts behind both modules.
+- When `ask()` is given `cache_dir` and the answer cannot be cached, the answer is still returned.
+  The reason goes in `SystemOneResult.cache_write_error` and is also raised as a `RuntimeWarning`.
+  A `Retry-After` longer than the time left in the retry deadline ends the request at once with its
+  HTTP status, and backoff never sleeps past the deadline.
+
+### Notes
+
+- No consumer bundles the new modules yet, and this release does not regenerate the bundled
+  copies in other packages. Their content is unchanged, so `bundle_fleet_module.py --check`
+  passes. The reviews wiring (#383) adds the bundle declarations and regenerates the bundles.
+
 ## [0.35.0] - 2026-11-29
 
 ### Added
