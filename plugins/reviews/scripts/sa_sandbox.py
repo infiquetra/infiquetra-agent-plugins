@@ -547,6 +547,7 @@ def build_container_env(
         env["UV_OFFLINE"] = "1"
         env["PYTHONPATH"] = "/deps/site-packages:/src" if has_deps else "/src"
     elif ecosystem == "rust-cargo":
+        env["PATH"] = f"/usr/local/cargo/bin:{env['PATH']}"
         env["CARGO_TARGET_DIR"] = "/work-exec/target"
         env["CARGO_HOME"] = "/cargo-vendor" if has_deps else "/tmp/cargo-home"
         env["CARGO_NET_OFFLINE"] = "true"

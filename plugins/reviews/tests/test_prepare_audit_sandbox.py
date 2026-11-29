@@ -485,5 +485,35 @@ class RealOfflineDockerCalibrationTests(unittest.TestCase):
         self.assertFalse(probe_map["smoke"])
 
 
+class NegativeExitProbeGuardTests(unittest.TestCase):
+    """Ensure command-not-found / exec errors never masquerade as OS limit enforcement."""
+
+    def test_eval_probes_reject_exit_126_and_127(self) -> None:
+        for code in (126, 127):
+            res = sa_sandbox.SandboxResult(
+                code, "", "sh: 1: rustc: not found\n", "c-missing", ["sh", "-c", "rustc"]
+            )
+            for evaluator in (
+                prepare_audit_sandbox._eval_mem,
+                prepare_audit_sandbox._eval_pids,
+                prepare_audit_sandbox._eval_disk,
+            ):
+                passed, detail = evaluator(res)
+                self.assertFalse(passed, f"{evaluator.__name__} falsely accepted exit {code}")
+                self.assertIn(str(code), detail)
+
+    def test_eval_mem_rejects_generic_non_oom_failure(self) -> None:
+        res = sa_sandbox.SandboxResult(1, "", "error: compilation failed\n", "c-err", ["rustc"])
+        passed, detail = prepare_audit_sandbox._eval_mem(res)
+        self.assertFalse(passed)
+        self.assertIn("without OOM signal", detail)
+
+    def test_eval_mem_accepts_oom_kill_137_and_memory_error(self) -> None:
+        oom_kill = sa_sandbox.SandboxResult(137, "", "Killed\n", "c-oom", ["python3"])
+        self.assertTrue(prepare_audit_sandbox._eval_mem(oom_kill)[0])
+        py_oom = sa_sandbox.SandboxResult(1, "", "MemoryError\n", "c-oom", ["python3"])
+        self.assertTrue(prepare_audit_sandbox._eval_mem(py_oom)[0])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -495,5 +495,17 @@ class RealOfflineDockerSandboxTests(unittest.TestCase):
         )
 
 
+class RustContainerEnvTests(unittest.TestCase):
+    """Verify rust-cargo container PATH exposes /usr/local/cargo/bin."""
+
+    def test_rust_cargo_env_includes_cargo_bin_on_path(self) -> None:
+        env_entries = dict(
+            item.split("=", 1) for item in sa_sandbox.build_container_env("rust-cargo")
+        )
+        self.assertIn("/usr/local/cargo/bin", env_entries["PATH"].split(":"))
+        self.assertEqual(env_entries["RUSTUP_HOME"], "/usr/local/rustup")
+        self.assertEqual(env_entries["CARGO_TARGET_DIR"], "/work-exec/target")
+
+
 if __name__ == "__main__":
     unittest.main()
