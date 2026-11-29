@@ -17,6 +17,9 @@ import dataclasses
 import datetime as dt
 import json
 import os
+import platform
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -52,6 +55,15 @@ CALIBRATION_PROBE_NAMES: tuple[str, ...] = (
     "sleep",
     "disk",
 )
+
+WHEEL_PLATFORM_BY_ARCH: dict[str, str] = {
+    "x86_64": "manylinux2014_x86_64",
+    "amd64": "manylinux2014_x86_64",
+    "aarch64": "manylinux2014_aarch64",
+    "arm64": "manylinux2014_aarch64",
+}
+
+DEFAULT_PYTHON_VERSION: str = "3.13"
 
 
 class PrepareSandboxError(RuntimeError):
@@ -218,9 +230,97 @@ def fetch_codeartifact_env(
         )
         return {
             "NPM_CONFIG_REGISTRY": f"https://{registry_host}",
+            "NPM_CONFIG_ALWAYS_AUTH": "true",
+            "NPM_CONFIG__AUTHTOKEN": token,
             "CODEARTIFACT_AUTH_TOKEN": token,
         }
     return {}
+
+
+def detect_target_architecture(
+    image: str,
+    *,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    host_machine: str | None = None,
+) -> str:
+    """Detect the target container architecture (`x86_64` or `aarch64`).
+
+    Inspects the cached Docker image architecture first via `docker image inspect`
+    and falls back to `host_machine` / `platform.machine()` when the image is not
+    yet cached or Docker is unavailable.
+    """
+    try:
+        completed = runner(
+            ["docker", "image", "inspect", "--format", "{{.Architecture}}", image],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+        if completed.returncode == 0:
+            raw_arch = completed.stdout.strip().lower()
+            if raw_arch in ("amd64", "x86_64"):
+                return "x86_64"
+            if raw_arch in ("arm64", "aarch64"):
+                return "aarch64"
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    fallback = (host_machine if host_machine is not None else platform.machine()).strip().lower()
+    if fallback in ("amd64", "x86_64"):
+        return "x86_64"
+    if fallback in ("arm64", "aarch64"):
+        return "aarch64"
+    raise PrepareSandboxError(
+        f"unsupported target architecture {fallback!r} for image {image!r}; "
+        "pass --wheel-platform explicitly"
+    )
+
+
+def wheel_platform_for_architecture(arch: str) -> str:
+    """Map container architecture (`x86_64`/`amd64` or `aarch64`/`arm64`) to manylinux tag."""
+    normalized = arch.strip().lower()
+    if normalized not in WHEEL_PLATFORM_BY_ARCH:
+        raise PrepareSandboxError(
+            f"unsupported wheel architecture {arch!r}; expected x86_64/amd64 or aarch64/arm64"
+        )
+    return WHEEL_PLATFORM_BY_ARCH[normalized]
+
+
+def detect_target_python_version(
+    image: str,
+    *,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> str:
+    """Derive the CPython `major.minor` version from the image tag or image env."""
+    tag_match = re.search(r"python[^0-9]*([0-9]+\.[0-9]+)", image, re.IGNORECASE)
+    if tag_match:
+        return tag_match.group(1)
+
+    try:
+        completed = runner(
+            [
+                "docker",
+                "image",
+                "inspect",
+                "--format",
+                "{{range .Config.Env}}{{println .}}{{end}}",
+                image,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+        if completed.returncode == 0:
+            for line in completed.stdout.splitlines():
+                env_match = re.match(r"^PYTHON_VERSION=([0-9]+\.[0-9]+)", line.strip())
+                if env_match:
+                    return env_match.group(1)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    return DEFAULT_PYTHON_VERSION
 
 
 def build_staging_commands(
@@ -228,7 +328,7 @@ def build_staging_commands(
     repo_path: Path,
     deps_dir: Path,
     *,
-    python_version: str = "3.13",
+    python_version: str = DEFAULT_PYTHON_VERSION,
     platform_tag: str = "manylinux2014_x86_64",
 ) -> list[list[str]]:
     """Build zero-host-hook offline dependency staging commands for `ecosystem`."""
@@ -399,6 +499,8 @@ def stage_dependencies(
     ecosystem: str,
     repo_path: Path,
     deps_dir: Path,
+    python_version: str = DEFAULT_PYTHON_VERSION,
+    platform_tag: str = "manylinux2014_x86_64",
     extra_env: Mapping[str, str] | None = None,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> Path:
@@ -407,14 +509,26 @@ def stage_dependencies(
     resolved_deps = Path(deps_dir).expanduser().resolve()
     resolved_deps.mkdir(parents=True, exist_ok=True)
 
-    commands = build_staging_commands(ecosystem, resolved_repo, resolved_deps)
+    commands = build_staging_commands(
+        ecosystem,
+        resolved_repo,
+        resolved_deps,
+        python_version=python_version,
+        platform_tag=platform_tag,
+    )
     proc_env = dict(os.environ)
     if extra_env:
         proc_env.update(extra_env)
 
     if ecosystem == "python-uv":
-        (resolved_deps / "wheels").mkdir(parents=True, exist_ok=True)
-        (resolved_deps / "site-packages").mkdir(parents=True, exist_ok=True)
+        wheels_dir = resolved_deps / "wheels"
+        site_packages = resolved_deps / "site-packages"
+        if wheels_dir.exists():
+            shutil.rmtree(wheels_dir)
+        if site_packages.exists():
+            shutil.rmtree(site_packages)
+        wheels_dir.mkdir(parents=True, exist_ok=True)
+        site_packages.mkdir(parents=True, exist_ok=True)
         export_cmd, download_cmd = commands
         res = runner(
             export_cmd,
@@ -554,6 +668,9 @@ def _eval_disk(result: sa_sandbox.SandboxResult) -> tuple[bool, str]:
 def build_calibration_probes(
     ecosystem: str,
     *,
+    lockfile_name: str | None = None,
+    has_deps: bool = False,
+    peer_slugs: Sequence[str] = (),
     probe_timeout: float = 60.0,
     sleep_timeout: float = 5.0,
 ) -> list[CalibrationProbeSpec]:
@@ -564,6 +681,7 @@ def build_calibration_probes(
     smoke_parts = [
         'test "$(id -u)" = "65534"',
         'test "$(id -g)" = "65534"',
+        "test -r /src && ls /src >/dev/null",
         "! touch /src/.sa_ro_probe 2>/dev/null",
         'printf "#!/bin/sh\\necho EXEC_BAD\\n" > /tmp/noexec_probe.sh',
         "chmod +x /tmp/noexec_probe.sh",
@@ -571,6 +689,16 @@ def build_calibration_probes(
         'net="$(ls /sys/class/net | tr "\\n" ",")"',
         'test "$net" = "lo,"',
     ]
+    if lockfile_name:
+        quoted_lock = shlex.quote(f"/src/{lockfile_name}")
+        smoke_parts.append(f"test -r {quoted_lock} && head -c 1 {quoted_lock} >/dev/null")
+    if has_deps:
+        deps_mount = "/cargo-vendor" if ecosystem == "rust-cargo" else "/deps"
+        smoke_parts.append(f"test -r {deps_mount} && ls {deps_mount} >/dev/null")
+    for slug in sorted(peer_slugs):
+        sa_sandbox.validate_safe_identifier(slug, label="peer-repo slug")
+        quoted_peer = shlex.quote(f"/peers/{slug}")
+        smoke_parts.append(f"test -r {quoted_peer} && ls {quoted_peer} >/dev/null")
     if ecosystem == "rust-cargo":
         smoke_parts.extend(
             [
@@ -641,9 +769,11 @@ def run_calibration_probes(
     run_dir: Path,
     repo_path: Path,
     ecosystem: str,
+    lockfile_name: str | None = None,
     image: str | None = None,
     deps_dir: Path | None = None,
     peer_repos: Mapping[str, Path] | None = None,
+    lock_dir: Path | None = None,
     probe_timeout: float = 60.0,
     sleep_timeout: float = 5.0,
     sandbox_runner: Callable[..., sa_sandbox.SandboxResult] = sa_sandbox.run_sandbox,
@@ -651,23 +781,29 @@ def run_calibration_probes(
     """Run all 5 OS-enforced calibration probes via `sa_sandbox` and return outcomes."""
     probes = build_calibration_probes(
         ecosystem,
+        lockfile_name=lockfile_name,
+        has_deps=deps_dir is not None and deps_dir.is_dir(),
+        peer_slugs=tuple(sorted((peer_repos or {}).keys())),
         probe_timeout=probe_timeout,
         sleep_timeout=sleep_timeout,
     )
     outcomes: list[CalibrationProbeOutcome] = []
     for probe in probes:
-        result = sandbox_runner(
-            run_dir=run_dir,
-            repo_path=repo_path,
-            ecosystem=ecosystem,
-            command=probe.command,
-            agent_id="calibration",
-            image=image,
-            timeout=probe.timeout,
-            deps_dir=deps_dir,
-            peer_repos=peer_repos,
-            stage_artifacts=False,
-        )
+        call_kwargs: dict[str, object] = {
+            "run_dir": run_dir,
+            "repo_path": repo_path,
+            "ecosystem": ecosystem,
+            "command": probe.command,
+            "agent_id": "calibration",
+            "image": image,
+            "timeout": probe.timeout,
+            "deps_dir": deps_dir,
+            "peer_repos": peer_repos,
+            "stage_artifacts": False,
+        }
+        if lock_dir is not None:
+            call_kwargs["lock_dir"] = lock_dir
+        result = sandbox_runner(**call_kwargs)
         passed, detail = probe.evaluator(result)
         outcomes.append(
             CalibrationProbeOutcome(
@@ -694,6 +830,9 @@ def prepare_audit_sandbox(
     codeartifact_domain_owner: str | None = None,
     codeartifact_repository: str | None = None,
     aws_region: str = "us-east-1",
+    wheel_platform: str | None = None,
+    python_version: str | None = None,
+    lock_dir: Path | None = None,
     skip_deps: bool = False,
     probe_timeout: float = 60.0,
     sleep_timeout: float = 5.0,
@@ -713,6 +852,20 @@ def prepare_audit_sandbox(
     chosen_image = image or sa_sandbox.DEFAULT_IMAGES[detected_ecosystem]
     deps_dir = env_dir / "deps"
 
+    resolved_wheel_platform: str | None = None
+    resolved_python_version: str | None = None
+    if detected_ecosystem == "python-uv":
+        if wheel_platform:
+            resolved_wheel_platform = wheel_platform
+        else:
+            arch = detect_target_architecture(chosen_image, runner=staging_runner)
+            resolved_wheel_platform = wheel_platform_for_architecture(arch)
+        resolved_python_version = (
+            python_version
+            if python_version
+            else detect_target_python_version(chosen_image, runner=staging_runner)
+        )
+
     extra_stage_env: dict[str, str] = {}
     if codeartifact_domain:
         extra_stage_env = fetch_codeartifact_env(
@@ -730,19 +883,24 @@ def prepare_audit_sandbox(
             ecosystem=detected_ecosystem,
             repo_path=resolved_repo,
             deps_dir=deps_dir,
+            python_version=resolved_python_version or DEFAULT_PYTHON_VERSION,
+            platform_tag=resolved_wheel_platform or "manylinux2014_x86_64",
             extra_env=extra_stage_env,
             runner=staging_runner,
         )
     else:
         deps_dir.mkdir(parents=True, exist_ok=True)
+        _chmod_world_readable(deps_dir)
 
     outcomes = run_calibration_probes(
         run_dir=resolved_run,
         repo_path=resolved_repo,
         ecosystem=detected_ecosystem,
+        lockfile_name=lockfile.name,
         image=chosen_image,
         deps_dir=deps_dir if deps_dir.is_dir() else None,
         peer_repos=peer_repos,
+        lock_dir=lock_dir,
         probe_timeout=probe_timeout,
         sleep_timeout=sleep_timeout,
         sandbox_runner=sandbox_runner,
@@ -759,6 +917,10 @@ def prepare_audit_sandbox(
         "ready": all_passed,
         "probes": [o.to_dict() for o in outcomes],
     }
+    if resolved_wheel_platform:
+        calibration_payload["wheel_platform"] = resolved_wheel_platform
+    if resolved_python_version:
+        calibration_payload["python_version"] = resolved_python_version
     (env_dir / "calibration.json").write_text(
         json.dumps(calibration_payload, indent=2) + "\n",
         encoding="utf-8",
@@ -773,6 +935,10 @@ def prepare_audit_sandbox(
         "ready": all_passed,
         "calibrated_at": timestamp,
     }
+    if resolved_wheel_platform:
+        config_payload["wheel_platform"] = resolved_wheel_platform
+    if resolved_python_version:
+        config_payload["python_version"] = resolved_python_version
     (env_dir / "sandbox-config.json").write_text(
         json.dumps(config_payload, indent=2) + "\n",
         encoding="utf-8",
@@ -866,6 +1032,31 @@ def build_parser() -> argparse.ArgumentParser:
         help="AWS region for optional CodeArtifact lookup (default: us-east-1).",
     )
     parser.add_argument(
+        "--wheel-platform",
+        default=None,
+        help=(
+            "Override manylinux wheel platform tag for python-uv staging "
+            "(auto-detected from container architecture or host machine when omitted)."
+        ),
+    )
+    parser.add_argument(
+        "--python-version",
+        default=None,
+        help=(
+            "Override target CPython major.minor ABI version for python-uv wheel staging "
+            "(auto-detected from --image tag/env when omitted)."
+        ),
+    )
+    parser.add_argument(
+        "--lock-dir",
+        type=Path,
+        default=None,
+        help=(
+            "Override host-wide 6-slot lock directory passed to sa_sandbox "
+            f"(defaults to ${sa_sandbox.LOCK_DIR_ENV_VAR} or per-UID system temp dir)."
+        ),
+    )
+    parser.add_argument(
         "--skip-deps",
         action="store_true",
         help="Skip host dependency staging and run calibration probes directly.",
@@ -909,6 +1100,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             codeartifact_domain_owner=args.codeartifact_domain_owner,
             codeartifact_repository=args.codeartifact_repository,
             aws_region=args.aws_region,
+            wheel_platform=args.wheel_platform,
+            python_version=args.python_version,
+            lock_dir=args.lock_dir,
             skip_deps=args.skip_deps,
             probe_timeout=args.probe_timeout,
             sleep_timeout=args.sleep_probe_timeout,

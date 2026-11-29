@@ -24,6 +24,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -43,6 +44,7 @@ DEFAULT_IMAGES: dict[str, str] = {
 }
 
 SLOT_COUNT: int = 6
+LOCK_DIR_ENV_VAR: str = "SA_SANDBOX_LOCK_DIR"
 EXIT_SANDBOX_BUSY: int = 75
 EXIT_TIMEOUT: int = 124
 
@@ -461,16 +463,47 @@ def promote_directory(
     return promoted
 
 
+def default_lock_dir(*, platform_name: str | None = None) -> Path:
+    """Return the host-wide per-user 6-slot lock directory.
+
+    Uses `SA_SANDBOX_LOCK_DIR` when set; otherwise defaults to a per-UID
+    directory under the system temporary root so concurrent audit runs with
+    distinct `--run-dir` values contend on the same 6 host slots.
+    """
+    override = os.environ.get(LOCK_DIR_ENV_VAR, "").strip()
+    if override:
+        return normalize_firmlink_anchor(Path(override).expanduser(), platform_name=platform_name)
+    return normalize_firmlink_anchor(
+        Path(tempfile.gettempdir()) / f"sa-sandbox-slots-{os.getuid()}",
+        platform_name=platform_name,
+    )
+
+
 def acquire_slot_lock(lock_dir: Path, *, slot_count: int = SLOT_COUNT) -> tuple[int, int]:
     """Try to acquire one of `slot_count` non-blocking host `fcntl.flock` locks.
 
     Raises `SandboxBusyError` if all slots are held. Never touches `scratch/`
-    or `artifacts/`.
+    or `artifacts/`. Creates `lock_dir` mode 0700 and refuses symlinked or
+    foreign-owned lock directories.
     """
-    lock_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        lock_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
+    except OSError as exc:
+        raise SandboxError(f"failed to create host slot lock directory {lock_dir}: {exc}") from exc
+
+    st = os.lstat(lock_dir)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        raise SandboxError(f"host slot lock directory {lock_dir} must be a real directory, not a symlink")
+    if st.st_uid != os.getuid():
+        raise SandboxError(
+            f"host slot lock directory {lock_dir} is owned by uid {st.st_uid}, expected {os.getuid()}"
+        )
+    if stat.S_IMODE(st.st_mode) & 0o077:
+        os.chmod(lock_dir, 0o700)
+
     for slot_index in range(slot_count):
         lock_path = lock_dir / f"slot-{slot_index}.lock"
-        fd = os.open(os.fspath(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+        fd = os.open(os.fspath(lock_path), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return slot_index, fd
@@ -679,7 +712,11 @@ def run_sandbox(
         raise SandboxError(f"timeout must be positive, got {timeout!r}")
 
     norm_run_dir = normalize_firmlink_anchor(run_dir, platform_name=platform_name)
-    effective_lock_dir = lock_dir if lock_dir is not None else (norm_run_dir / "locks")
+    effective_lock_dir = (
+        normalize_firmlink_anchor(lock_dir, platform_name=platform_name)
+        if lock_dir is not None
+        else default_lock_dir(platform_name=platform_name)
+    )
 
     try:
         slot_index, lock_fd = acquire_slot_lock(effective_lock_dir, slot_count=slot_count)
@@ -836,6 +873,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Hard wall-clock timeout in seconds before docker rm -f cleanup (default: 120).",
     )
     parser.add_argument(
+        "--lock-dir",
+        type=Path,
+        default=None,
+        help=(
+            "Override host-wide 6-slot lock directory "
+            f"(defaults to ${LOCK_DIR_ENV_VAR} or a per-UID directory in the system temp dir)."
+        ),
+    )
+    parser.add_argument(
         "--no-stage-artifacts",
         action="store_true",
         help="Do not bind-mount a writable /out staging directory for artifact promotion.",
@@ -895,6 +941,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             timeout=args.timeout,
             deps_dir=deps_dir,
             peer_repos=peers,
+            lock_dir=args.lock_dir,
             stage_artifacts=not args.no_stage_artifacts,
         )
     except SandboxError as exc:

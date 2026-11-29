@@ -205,62 +205,93 @@ class ArtifactPromotionTests(unittest.TestCase):
 
 
 class SlotLockTests(unittest.TestCase):
-    """Verify 6 host slot locks and exit 75 with zero writes when exhausted."""
+    """Verify 6 host-wide slot locks and exit 75 with zero writes when exhausted."""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.base = Path(self._tmp.name)
-        self.run_dir = self.base / "audit-run"
-        self.run_dir.mkdir()
+        self.run_dir_a = self.base / "audit-run-a"
+        self.run_dir_a.mkdir()
+        self.run_dir_b = self.base / "audit-run-b"
+        self.run_dir_b.mkdir()
         self.repo_dir = self.base / "example-org-repo"
         self.repo_dir.mkdir()
 
+    def test_default_lock_dir_is_host_wide_per_uid_and_env_overridable(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(sa_sandbox.LOCK_DIR_ENV_VAR, None)
+            default_path = sa_sandbox.default_lock_dir()
+            self.assertEqual(default_path.name, f"sa-sandbox-slots-{os.getuid()}")
+
+        custom_lock_dir = self.base / "custom-host-slots"
+        with mock.patch.dict(
+            os.environ, {sa_sandbox.LOCK_DIR_ENV_VAR: str(custom_lock_dir)}, clear=False
+        ):
+            self.assertEqual(sa_sandbox.default_lock_dir(), custom_lock_dir)
+
     def test_six_slot_lock_contention_returns_exit_75_without_writing_artifacts(self) -> None:
-        lock_dir = self.run_dir / "locks"
+        shared_host_locks = self.base / "host-wide-slots"
         held: list[tuple[int, int]] = []
         try:
-            for expected_slot in range(sa_sandbox.SLOT_COUNT):
-                slot_idx, fd = sa_sandbox.acquire_slot_lock(lock_dir)
-                self.assertEqual(slot_idx, expected_slot)
-                held.append((slot_idx, fd))
+            with mock.patch.dict(
+                os.environ, {sa_sandbox.LOCK_DIR_ENV_VAR: str(shared_host_locks)}, clear=False
+            ):
+                # Hold all 6 host-wide slots (simulating 6 active sandboxes under run_dir_a).
+                for expected_slot in range(sa_sandbox.SLOT_COUNT):
+                    slot_idx, fd = sa_sandbox.acquire_slot_lock(sa_sandbox.default_lock_dir())
+                    self.assertEqual(slot_idx, expected_slot)
+                    held.append((slot_idx, fd))
 
-            with mock.patch.object(sa_sandbox.subprocess, "Popen") as popen_mock:
-                result = sa_sandbox.run_sandbox(
-                    run_dir=self.run_dir,
-                    repo_path=self.repo_dir,
-                    ecosystem="python-uv",
-                    command=["python3", "-c", "print('never')"],
-                    agent_id="verifier-7",
-                )
-            self.assertEqual(result.returncode, sa_sandbox.EXIT_SANDBOX_BUSY)
-            self.assertEqual(result.returncode, 75)
-            self.assertIn("sandbox busy", result.stderr.lower())
-            self.assertIsNone(result.slot_index)
-            popen_mock.assert_not_called()
-            # Zero files or directories written to scratch/ or agents/artifacts/.
-            self.assertFalse((self.run_dir / "scratch").exists())
-            self.assertFalse((self.run_dir / "agents").exists())
-            self.assertFalse((self.run_dir / "artifacts").exists())
+                self.assertEqual(stat.S_IMODE(shared_host_locks.stat().st_mode), 0o700)
 
-            # Releasing one slot allows the next invocation to acquire that slot cleanly.
-            freed_slot, freed_fd = held.pop()
-            sa_sandbox.release_slot_lock(freed_fd)
+                # A 7th invocation on a DIFFERENT run_dir (run_dir_b) must contend on the
+                # same host-wide 6-slot pool and exit 75 with zero writes to scratch/ or artifacts/.
+                with mock.patch.object(sa_sandbox.subprocess, "Popen") as popen_mock:
+                    result = sa_sandbox.run_sandbox(
+                        run_dir=self.run_dir_b,
+                        repo_path=self.repo_dir,
+                        ecosystem="python-uv",
+                        command=["python3", "-c", "print('never')"],
+                        agent_id="verifier-7",
+                    )
+                self.assertEqual(result.returncode, sa_sandbox.EXIT_SANDBOX_BUSY)
+                self.assertEqual(result.returncode, 75)
+                self.assertIn("sandbox busy", result.stderr.lower())
+                self.assertIsNone(result.slot_index)
+                popen_mock.assert_not_called()
+                # Zero files or directories written to scratch/ or agents/artifacts/ in either run dir.
+                for rd in (self.run_dir_a, self.run_dir_b):
+                    self.assertFalse((rd / "scratch").exists())
+                    self.assertFalse((rd / "agents").exists())
+                    self.assertFalse((rd / "artifacts").exists())
 
-            fake_proc = mock.MagicMock()
-            fake_proc.communicate.return_value = ("ok\n", "")
-            fake_proc.returncode = 0
-            fake_proc.poll.return_value = 0
-            with mock.patch.object(sa_sandbox.subprocess, "Popen", return_value=fake_proc):
-                ok_result = sa_sandbox.run_sandbox(
-                    run_dir=self.run_dir,
-                    repo_path=self.repo_dir,
-                    ecosystem="python-uv",
-                    command=["python3", "-c", "print('ok')"],
-                    agent_id="verifier-7",
-                )
-            self.assertEqual(ok_result.returncode, 0)
-            self.assertEqual(ok_result.slot_index, freed_slot)
+                # Releasing one slot allows run_dir_b to acquire that freed host slot cleanly.
+                freed_slot, freed_fd = held.pop()
+                sa_sandbox.release_slot_lock(freed_fd)
+
+                fake_proc = mock.MagicMock()
+                fake_proc.communicate.return_value = ("ok\n", "")
+                fake_proc.returncode = 0
+                fake_proc.poll.return_value = 0
+                with mock.patch.object(sa_sandbox.subprocess, "Popen", return_value=fake_proc):
+                    ok_result = sa_sandbox.run_sandbox(
+                        run_dir=self.run_dir_b,
+                        repo_path=self.repo_dir,
+                        ecosystem="python-uv",
+                        command=["python3", "-c", "print('ok')"],
+                        agent_id="verifier-7",
+                    )
+                self.assertEqual(ok_result.returncode, 0)
+                self.assertEqual(ok_result.slot_index, freed_slot)
+
+                # Symlinked lock directory is refused.
+                real_dir = self.base / "real-lock-target"
+                real_dir.mkdir()
+                symlink_locks = self.base / "symlink-locks"
+                symlink_locks.symlink_to(real_dir)
+                with self.assertRaises(sa_sandbox.SandboxError):
+                    sa_sandbox.acquire_slot_lock(symlink_locks)
         finally:
             for _, fd in held:
                 sa_sandbox.release_slot_lock(fd)
@@ -359,6 +390,7 @@ class DockerCommandHardeningTests(unittest.TestCase):
                 agent_id="verifier-timeout",
                 timeout=1.0,
                 peer_repos={"contracts": self.peer_dir},
+                lock_dir=self.base / "timeout-test-locks",
             )
         popen_mock.assert_called_once()
         self.assertTrue(result.timed_out)

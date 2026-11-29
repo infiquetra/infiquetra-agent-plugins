@@ -122,10 +122,12 @@ class EcosystemDetectionAndStagingTests(unittest.TestCase):
             sandbox_runner=_passing_sandbox_runner,
         )
         self.assertTrue(report["ready"])
-        self.assertEqual(recorded_cmds[0][:3], ["aws", "codeartifact", "get-authorization-token"])
-        self.assertIn("--profile", recorded_cmds[0])
-        self.assertIn("example-audit-profile", recorded_cmds[0])
-        self.assertIn("example-org-domain", recorded_cmds[0])
+        codeartifact_cmds = [c for c in recorded_cmds if c[:2] == ["aws", "codeartifact"]]
+        self.assertEqual(len(codeartifact_cmds), 1)
+        self.assertEqual(codeartifact_cmds[0][:3], ["aws", "codeartifact", "get-authorization-token"])
+        self.assertIn("--profile", codeartifact_cmds[0])
+        self.assertIn("example-audit-profile", codeartifact_cmds[0])
+        self.assertIn("example-org-domain", codeartifact_cmds[0])
         # Token passed only ephemerally in staging env.
         self.assertTrue(
             any("inert-ephemeral-token" in env.get("PIP_EXTRA_INDEX_URL", "") for env in recorded_envs)
@@ -134,6 +136,155 @@ class EcosystemDetectionAndStagingTests(unittest.TestCase):
         for fname in ("sandbox-config.json", "calibration.json", "SANDBOX_READY"):
             content = (run_dir / "env" / fname).read_text(encoding="utf-8")
             self.assertNotIn("inert-ephemeral-token", content)
+
+    def test_python_wheel_platform_and_abi_detection_for_x86_64_and_arm64(self) -> None:
+        # 1. Container architecture inspection: arm64/aarch64 vs amd64/x86_64.
+        def _inspect_arm64(cmd, **kwargs):
+            if cmd[:3] == ["docker", "image", "inspect"]:
+                return subprocess.CompletedProcess(cmd, 0, "arm64\n", "")
+            return subprocess.CompletedProcess(cmd, 1, "", "unexpected")
+
+        def _inspect_amd64(cmd, **kwargs):
+            if cmd[:3] == ["docker", "image", "inspect"]:
+                return subprocess.CompletedProcess(cmd, 0, "amd64\n", "")
+            return subprocess.CompletedProcess(cmd, 1, "", "unexpected")
+
+        def _inspect_missing(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 1, "", "No such image")
+
+        self.assertEqual(
+            prepare_audit_sandbox.wheel_platform_for_architecture(
+                prepare_audit_sandbox.detect_target_architecture("python:3.13-slim", runner=_inspect_arm64)
+            ),
+            "manylinux2014_aarch64",
+        )
+        self.assertEqual(
+            prepare_audit_sandbox.wheel_platform_for_architecture(
+                prepare_audit_sandbox.detect_target_architecture("python:3.13-slim", runner=_inspect_amd64)
+            ),
+            "manylinux2014_x86_64",
+        )
+        # Host machine fallback when docker image inspect fails (e.g. Apple Silicon arm64).
+        self.assertEqual(
+            prepare_audit_sandbox.wheel_platform_for_architecture(
+                prepare_audit_sandbox.detect_target_architecture(
+                    "python:3.13-slim", runner=_inspect_missing, host_machine="arm64"
+                )
+            ),
+            "manylinux2014_aarch64",
+        )
+        self.assertEqual(
+            prepare_audit_sandbox.wheel_platform_for_architecture(
+                prepare_audit_sandbox.detect_target_architecture(
+                    "python:3.13-slim", runner=_inspect_missing, host_machine="x86_64"
+                )
+            ),
+            "manylinux2014_x86_64",
+        )
+
+        # 2. Target Python ABI version derived from image tag or image Config.Env.
+        self.assertEqual(
+            prepare_audit_sandbox.detect_target_python_version("python:3.12-slim", runner=_inspect_missing),
+            "3.12",
+        )
+        self.assertEqual(
+            prepare_audit_sandbox.detect_target_python_version(
+                "public.ecr.aws/sam/build-python3.11:latest", runner=_inspect_missing
+            ),
+            "3.11",
+        )
+
+        def _inspect_env_py311(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 0, "PATH=/usr/bin\nPYTHON_VERSION=3.11.9\n", "")
+
+        self.assertEqual(
+            prepare_audit_sandbox.detect_target_python_version(
+                "example-org/custom-audit:latest", runner=_inspect_env_py311
+            ),
+            "3.11",
+        )
+
+        # 3. Full prepare_audit_sandbox passes detected arm64 platform + Python 3.12 into pip download.
+        repo = self.base / "example-org-arm64-py"
+        repo.mkdir()
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        run_dir = self.base / "run-arm64"
+        seen_pip_cmds: list[list[str]] = []
+
+        def _arm64_stage_runner(cmd, **kwargs):
+            if cmd[:3] == ["docker", "image", "inspect"]:
+                return subprocess.CompletedProcess(cmd, 0, "arm64\n", "")
+            if cmd[:2] == ["uv", "export"]:
+                out_idx = cmd.index("--output-file")
+                Path(cmd[out_idx + 1]).write_text(
+                    "example-pkg==1.0.0 --hash=sha256:0000\n", encoding="utf-8"
+                )
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            if "-m" in cmd and "pip" in cmd:
+                seen_pip_cmds.append(list(cmd))
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        report = prepare_audit_sandbox.prepare_audit_sandbox(
+            run_dir=run_dir,
+            repo_path=repo,
+            image="python:3.12-slim",
+            staging_runner=_arm64_stage_runner,
+            sandbox_runner=_passing_sandbox_runner,
+        )
+        self.assertTrue(report["ready"])
+        self.assertEqual(len(seen_pip_cmds), 1)
+        pip_cmd = seen_pip_cmds[0]
+        self.assertEqual(pip_cmd[pip_cmd.index("--platform") + 1], "manylinux2014_aarch64")
+        self.assertEqual(pip_cmd[pip_cmd.index("--python-version") + 1], "3.12")
+        cfg = json.loads((run_dir / "env" / "sandbox-config.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["wheel_platform"], "manylinux2014_aarch64")
+        self.assertEqual(cfg["python_version"], "3.12")
+
+        # 4. Explicit overrides (--wheel-platform / --python-version) win over auto-detection.
+        seen_pip_cmds.clear()
+        run_override = self.base / "run-override"
+        prepare_audit_sandbox.prepare_audit_sandbox(
+            run_dir=run_override,
+            repo_path=repo,
+            image="python:3.12-slim",
+            wheel_platform="manylinux2014_x86_64",
+            python_version="3.11",
+            staging_runner=_arm64_stage_runner,
+            sandbox_runner=_passing_sandbox_runner,
+        )
+        self.assertEqual(seen_pip_cmds[0][seen_pip_cmds[0].index("--platform") + 1], "manylinux2014_x86_64")
+        self.assertEqual(seen_pip_cmds[0][seen_pip_cmds[0].index("--python-version") + 1], "3.11")
+
+    def test_node_codeartifact_env_sets_npm_auth_token_for_staging(self) -> None:
+        def _fake_aws(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 0, "inert-node-token\n", "")
+
+        env = prepare_audit_sandbox.fetch_codeartifact_env(
+            ecosystem="node-pnpm",
+            domain="example-org-domain",
+            domain_owner="111122223333",
+            repository="example-npm",
+            aws_profile="example-audit-profile",
+            aws_region="us-east-1",
+            runner=_fake_aws,
+        )
+        self.assertEqual(env["NPM_CONFIG_ALWAYS_AUTH"], "true")
+        self.assertEqual(env["NPM_CONFIG__AUTHTOKEN"], "inert-node-token")
+        self.assertIn("example-org-domain-111122223333.d.codeartifact.us-east-1.amazonaws.com", env["NPM_CONFIG_REGISTRY"])
+
+    def test_smoke_probe_checks_src_lockfile_deps_and_peer_readability(self) -> None:
+        probes = prepare_audit_sandbox.build_calibration_probes(
+            "python-uv",
+            lockfile_name="uv.lock",
+            has_deps=True,
+            peer_slugs=("contracts",),
+        )
+        smoke_cmd = " ".join(probes[0].command)
+        self.assertIn("test -r /src", smoke_cmd)
+        self.assertIn("/src/uv.lock", smoke_cmd)
+        self.assertIn("test -r /deps", smoke_cmd)
+        self.assertIn("/peers/contracts", smoke_cmd)
 
     def test_wheel_unpacker_rejects_zip_slip(self) -> None:
         wheels_dir = self.base / "wheels"
@@ -313,6 +464,25 @@ class RealOfflineDockerCalibrationTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(completed.stdout.strip(), "example-org-contract")
+
+        # Verify an unreadable 0700 host repo fails the smoke probe and refuses SANDBOX_READY.
+        private_repo = self.base / "example-org-private"
+        private_repo.mkdir(mode=0o700)
+        os.chmod(private_repo, 0o700)
+        (private_repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        os.chmod(private_repo / "uv.lock", 0o600)
+        private_run = self.base / "audit-run-private"
+        bad_report = prepare_audit_sandbox.prepare_audit_sandbox(
+            run_dir=private_run,
+            repo_path=private_repo,
+            skip_deps=True,
+            probe_timeout=60.0,
+            sleep_timeout=5.0,
+        )
+        self.assertFalse(bad_report["ready"])
+        self.assertFalse((private_run / "env" / "SANDBOX_READY").exists())
+        probe_map = {p["name"]: p["passed"] for p in bad_report["probes"]}  # type: ignore[union-attr]
+        self.assertFalse(probe_map["smoke"])
 
 
 if __name__ == "__main__":

@@ -58,7 +58,7 @@ python3 "$PREP" --run-dir <run-dir> --repo <repository> \
   --peer-repo contracts=/path/to/example-org-contracts
 ```
 
-Optional public-safe staging flags for private package indexes: `--aws-profile`, `--codeartifact-domain`, `--codeartifact-domain-owner`, `--codeartifact-repository`, `--aws-region`. Ephemeral tokens are used only during host staging and are never written to disk or passed into containers.
+Optional public-safe staging flags for private package indexes: `--aws-profile`, `--codeartifact-domain`, `--codeartifact-domain-owner`, `--codeartifact-repository`, `--aws-region`. For `python-uv` targets, the Linux wheel platform (`manylinux2014_aarch64` vs `manylinux2014_x86_64`) and CPython ABI version are auto-detected from the container image architecture/tag (overridable via `--wheel-platform` and `--python-version`). Ephemeral tokens are used only during host staging and are never written to disk or passed into containers.
 
 When launching an isolated multi-agent audit session through the workstation launcher, use the matching contract:
 
@@ -75,7 +75,7 @@ Every verification harness or target test runs through `sa_sandbox.py` with unco
 - Bounded `/tmp` tmpfs (`rw,noexec,nosuid,nodev,size=128m`), plus a separate bounded `/work-exec` tmpfs (`rw,exec,nosuid,nodev,size=512m`) strictly for `rust-cargo` so `cargo test --offline` executes while `/tmp` remains `noexec` and `/src` + `/cargo-vendor` stay read-only
 - `env -i` inert allowlist (zero host credentials)
 - Read-only `/src:ro` and optional `/peers/<slug>:ro` mounts via `--peer-repo <slug>=<path>`
-- 6 host-wide concurrency slot locks (a 7th concurrent invocation exits `75` without writing to `scratch/` or `artifacts/`)
+- 6 host-wide per-user concurrency slot locks (defaulting to a mode `0700` per-UID lock directory under the system temp root, overridable via `--lock-dir` or `SA_SANDBOX_LOCK_DIR`, so concurrent audit runs contend on the same 6 host slots and a 7th exits `75` without writing to `scratch/` or `artifacts/`)
 - Hard timeout enforcement with `docker rm -f` cleanup in `finally`
 - 11-step descriptor-relative `O_NOFOLLOW` artifact promotion from `/out` into `<run-dir>/agents/<agent-id>/artifacts/` (rejecting symlinks, symlinked `agents/<id>` directories, hardlinks, duplicates, path traversal, files over 256 KiB, and cumulative per-agent outputs over 4 MiB)
 
