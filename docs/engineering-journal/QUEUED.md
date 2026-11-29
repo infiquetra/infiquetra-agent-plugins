@@ -1,5 +1,22 @@
 # Queued work - infiquetra-agent-plugins
 
+## 2026-11-28 Fleet Core follow-up
+
+### Share Jev follow-up routing when a catalog package needs it
+
+**What it is.** A proposed `jev_chain.py` helper would route dependent questions
+in code. Each follow-up would record its parent's verdict in a
+`parent_verdict_hash` field. The helper would ask each control case more than
+once with fresh requests and log the spread alongside the wording hash.
+
+**Why deferred.** The question-writing guidance can be used directly. A consumer
+with a concrete sequence of decisions will establish what the shared helper
+and its verdict records need to support.
+
+**Revisit when.** The first catalog package needs to bundle and call a multi-step
+Jev helper. Use that package's follow-up and control cases to design and test it.
+[Fleet Core question-craft issue](https://github.com/infiquetra/infiquetra-agent-plugins/issues/273)
+
 ## 2026-10-26 reviewer temp folder follow-up
 
 ### Give the Claude reviewer's non-Python tools a writable TMPDIR

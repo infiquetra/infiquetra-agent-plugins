@@ -193,3 +193,17 @@ def test_the_decision_journal_records_the_wider_data_rule() -> None:
     body = journal.split(heading, 1)[1].split("\n## ", 1)[0]
     for label in ("Decision", "Rationale", "Rejected alternatives", "Revisit"):
         assert label in body
+
+
+def test_question_craft_and_repeat_variance_guidance_is_documented() -> None:
+    heading = "## 8. Question craft, repeat variance, and the repository question log"
+    assert heading in DOC.splitlines()
+    section = " ".join(DOC.split(heading, 1)[1].split("\n## ", 1)[0].split())
+    for term in (
+        "situational facts", "rule text", "`state`", "`noul`",
+        "inline control cases", "`decision_id`", "`control/", "`live/",
+        "frozen `questions_hash`", "response cache", "replayable", "fresh sample",
+        "repeated asks", "explicit margin", "0.10", "0.9^5",
+        "multi-step decisions in code", "`docs/research/jev-question-log.md`",
+    ):
+        assert term in section, f"section 8 is missing {term!r}"

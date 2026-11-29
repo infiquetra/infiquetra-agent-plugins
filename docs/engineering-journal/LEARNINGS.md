@@ -218,6 +218,21 @@ a tab before a comment no longer makes the repository scan refuse the file.
 path, a stricter reading belongs in the gate, not in the shared reader; check
 every caller for one that lacks the gate before tightening.
 
+## 2026-11-21
+
+### Frozen questions and labeled controls make outcomes comparable across seeds
+
+**Evidence.** A Jev rulebook check used the same question set and ten inline controls
+per run. Outcomes matched the reference in 148 of 150 cases (98.7%) across five
+seeds, with $0.00032 in reported Jev spend. [Calibration report](https://github.com/infiquetra/infiquetra-agent-plugins/issues/273)
+
+**Mechanism.** Each question received the relevant facts and rule text. A frozen
+`questions_hash` identified its wording. Controls had their own decision identifiers,
+so they could be scored separately from the live cases. Code selected follow-up
+questions and applied the rules, leaving outcome agreement measurable end to end.
+
+**Generalizable rule.** Freeze the question set, run labeled controls alongside live cases, and score the final decision across seeds.
+
 ## 2026-11-20
 
 ### A pattern that starts with a repeated space class is quadratic on a long run of spaces
@@ -1664,6 +1679,20 @@ one to the next. Test each one with an order-only or noise-only pair that must g
 
 ## 2026-10-24
 
+### Asking the same Jev question twice can move a control across its threshold
+
+**Evidence.** The repeat-sampling report covers 100 pairs of identical requests sent
+to `jev-1.14.0` on October 23. Of those, 52 matched exactly. The median absolute
+change was 0 and the mean was 0.011. Five moved by more than 0.05, two by more than
+0.10, and the largest change was 0.12. A known yes moved from 0.86 to 0.74 across
+0.8. A known no moved from 0.14 to 0.25 across 0.2. [October 24 report](https://github.com/infiquetra/infiquetra-agent-plugins/issues/273#issuecomment-6379103601)
+
+**Mechanism.** Cache replay returns the recorded answer. Repeating the request
+samples the model again even with the same wording, input and resolved version.
+A few such draws changed a threshold decision despite the small mean change.
+
+**Generalizable rule.** Measure repeat spread before attributing a shift to wording, and use repeated samples or a stated margin near a threshold.
+
 ### The formula ignored the field that says a finding predates the change
 
 **Evidence.** In a private measurement run, every review of an unmodified copy of one large upstream
@@ -1894,6 +1923,20 @@ Regression tests pin the legacy fingerprint and exercise the result writer.
 support explanations of drift as well as equality checks.
 
 ## 2026-10-20
+
+### A factual question needs the circumstances in which its rule applies
+
+**Evidence.** With decision wording alone, a broad preference question gave
+known controls probabilities of 0.11–0.44. After supplying situational facts and
+asking narrower questions, controls scored 0.65–0.86 and cases under test scored
+0.17–0.44. Wording edits alone moved probabilities by about 0.10. [Design calibration](https://github.com/infiquetra/infiquetra-agent-plugins/issues/273)
+
+**Mechanism.** The original question left the model to infer facts used to label
+the controls. Supplying those facts in `state` let each question test one
+condition in the rule. Known controls showed whether the distinction survived
+each revision.
+
+**Generalizable rule.** Supply the facts that justify the expected answer and check each narrow question against known cases.
 
 ### Default entrypoints must exercise their shipped configuration
 
