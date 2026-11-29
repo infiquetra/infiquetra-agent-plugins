@@ -1,12 +1,10 @@
 # mission-control portable package
 
-Portable Agent Plugins 1.0 package for SDLC management on Infiquetra's ten
-active per-project GitHub boards (`campps`, `sovereign-circuit`, `company`,
-`argus`, `talaria`, `agent-platform`, `home-lab`, `eve-mimir`,
-`cognitive-ai-research`, and `ai-native-engine`) (upstream plugin version 2.21.0).
+Portable Agent Plugins 1.0 package for SDLC management on Infiquetra's 16
+active GitHub project boards (upstream plugin version 2.21.0).
 This tree is authored in this repository from the import of
 `infiquetra-claude-plugins` (a retired, archived repository; this one is the only
-plugin source) at `acc99fe7`. The package version is 2.21.1.
+plugin source) at `acc99fe7`. The package version is 2.22.0.
 It does not ship `PROVENANCE.json`; the pin is the changelog entry above
 the 2.21.0 history.
 
@@ -86,6 +84,7 @@ Every GitHub access goes through the `gh` CLI. The split recorded in
 | `rollout` | `status`, `gap-analysis` | `deploy-labels`, `deploy-templates`, `deploy-all` |
 | `flow` | `field-options`, `discover-project`, `validate-card` | `set-field`, `assign-mimir`, `link-sub-issue`, `unlink-sub-issue`, `verify-label`, `repair-window` |
 | `config` | `show`, `show-defaults`, `init-defaults` | — |
+| `audit-ingest` | Default preview or `--dry-run` | `--apply` |
 
 `issue prepare` writes a local draft. `config init-defaults` writes a local
 defaults file. `issue invalidate-bogus-objectives` appends to the local
@@ -93,6 +92,27 @@ verdict log. `flow repair-window` adds or removes the repair-window label
 and posts a comment. When `issue create-prepared` meets an unmapped
 repository it opens a mapping pull request (`_open_mapping_pr` in the
 descriptor): real `git` worktree add, commit, and push, plus `gh pr create`.
+
+## Filing audit findings
+
+Run `python3 scripts/sdlc_manager.py audit-ingest --findings findings.json --repo OWNER/REPO --objective OPTION`
+from the package root to preview a validated security-audit report. The command reads
+the repository's mapped board, checks the existing field options and required labels,
+and prints the proposed issue bodies. Use an Objective that already exists on the board.
+
+| Verdict | Issue and labels | Board fields |
+|---|---|---|
+| `confirmed` | Defect with `defect` and `needs-plan` | Shaping / Ready for Planning, with Priority P0 for critical, P1 for high, P2 for medium and P3 for low or informational |
+| `needs_validation` | Exploration with `exploration` and `research` | Intake / Triage |
+| `rejected` | Skip, or retire a matching open exploration with `--retire-rejected` | Retro / Ready to close on retirement |
+
+Use `--apply` to execute the previewed actions and provision any missing labels from
+the canonical label configuration. Retirement records the disposition
+before closing the issue as `NOT_PLANNED`. The command compares exact fingerprint
+markers across open and closed issues and reads back each item after setting its fields.
+If a run stops partway through, rerun the same command to finish pending items.
+Run one apply per repository at a time. GitHub issue creation and fingerprint lookup
+are separate requests.
 
 ## Authentication and environment
 

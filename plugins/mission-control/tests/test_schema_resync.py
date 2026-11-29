@@ -12,7 +12,7 @@ from pathlib import Path
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_PATH = PLUGIN_ROOT / "config" / "sdlc-schema.json"
 SCRIPTS_DIR = PLUGIN_ROOT / "scripts"
-EXPECTED_VERSION = "2026-11-10"
+EXPECTED_VERSION = "2026-11-26"
 REMOVED_KEYS = ("wip_limits", "component_slices")
 
 

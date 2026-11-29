@@ -1,6 +1,6 @@
 {
   "_comment": "Vendored canonical project-to-repository mapping for the Infiquetra org (fallback #2 in _resolve_project_mappings). External $INFIQUETRA_SDLC_PATH/config/project-mappings.json takes precedence when present. Workflow names are NOT pinned here (#1020 U5): sdlc-schema.json boards.<key>.workflow is the single workflow authority.",
-  "_provenance": "Updated 2026-11-10 for the 10-board per-project topology (CAMPPS #4 plus Projects #10-#18). Operations (#3) and Asgard (#2) retired and closed 2026-11-10 alongside Mount Olympus (#1, retired 2026-06-17). On 2026-11-23, six retired plugin repositories (infiquetra-claude-plugins, infiquetra-antigravity-plugins, infiquetra-codex-plugins, infiquetra-opencode-plugins, infiquetra-hermes-plugins and mimir-pilot-claude-plugins) were removed from Agent Platform (Project #14), Home Lab (Project #15) and Infiquetra Company (Project #11) and added to excluded_repositories, matching infiquetra-sdlc, because infiquetra-agent-plugins is the only plugin source.",
+  "_provenance": "Active repository routing for all 16 boards (#4 and #10–#24) from infiquetra/infiquetra-sdlc at 0adf4e1177c7cf4810290f9470c72d286b73ac4a.",
   "organization": "infiquetra",
   "projects": {
     "campps": {
@@ -59,8 +59,7 @@
       "board_key": "argus",
       "repositories": [
         "argus",
-        "argus-ears",
-        "eidolon"
+        "argus-context-library"
       ]
     },
     "talaria": {
@@ -70,9 +69,7 @@
       "board_key": "talaria",
       "repositories": [
         "talaria",
-        "talaria-context-library",
-        "auralis",
-        "auralis-context-library"
+        "talaria-context-library"
       ]
     },
     "agent-platform": {
@@ -84,7 +81,6 @@
         "infiquetra-agent-plugins",
         "infiquetra-herdr-console",
         "saga-review-corpus",
-        "infiquetra-sdlc",
         "infiquetra-context-library",
         "infiquetra-agent-operations"
       ]
@@ -99,8 +95,7 @@
         "infiquetra-ansible-collections",
         "infiquetra-aws-infra",
         "infiquetra-hermes-overlay",
-        "hermes-claude-code-router",
-        "voice-forge"
+        "hermes-claude-code-router"
       ]
     },
     "eve-mimir": {
@@ -130,6 +125,83 @@
       "repositories": [
         "ai-native-engine"
       ]
+    },
+    "caliber": {
+      "number": 19,
+      "id": "PVT_kwDODdfJoc4BrHRx",
+      "name": "Caliber",
+      "board_key": "caliber",
+      "repositories": [
+        "caliber-context-library",
+        "caliber-contracts",
+        "caliber-core",
+        "caliber-design-system",
+        "caliber-content",
+        "caliber-apple",
+        "caliber-android",
+        "caliber-garmin-connectiq",
+        "caliber-web",
+        "caliber-marketing-site",
+        "caliber-ops-console",
+        "caliber-platform",
+        "caliber-minor-vault",
+        "caliber-connectors",
+        "caliber-ai-gateway",
+        "caliber-data-graph",
+        "caliber-science",
+        "caliber-infra",
+        "caliber-e2e"
+      ]
+    },
+    "infiquetra-website": {
+      "number": 20,
+      "id": "PVT_kwDODdfJoc4BsR6K",
+      "name": "Infiquetra Website",
+      "board_key": "infiquetra-website",
+      "repositories": [
+        "infiquetra-website"
+      ]
+    },
+    "pip-learning-studio": {
+      "number": 21,
+      "id": "PVT_kwDODdfJoc4Bsref",
+      "name": "Pip Learning Studio",
+      "board_key": "pip-learning-studio",
+      "repositories": [
+        "teacher-agent",
+        "teacher-agent-context-library"
+      ]
+    },
+    "infiquetra-sdlc": {
+      "number": 22,
+      "id": "PVT_kwDODdfJoc4Bsz5u",
+      "name": "Infiquetra SDLC",
+      "board_key": "infiquetra-sdlc",
+      "repositories": [
+        "infiquetra-sdlc"
+      ]
+    },
+    "voice-platform": {
+      "number": 23,
+      "id": "PVT_kwDODdfJoc4Bs0O_",
+      "name": "Voice Platform",
+      "board_key": "voice-platform",
+      "repositories": [
+        "voice-forge",
+        "voice-forge-context-library"
+      ]
+    },
+    "eval-foundry": {
+      "number": 24,
+      "id": "PVT_kwDODdfJoc4BtZ7e",
+      "name": "Eval Foundry",
+      "board_key": "eval-foundry",
+      "repositories": [
+        "eval-foundry",
+        "campps-eval-corpus",
+        "argus-eval-corpus",
+        "pip-eval-corpus"
+      ]
     }
   },
   "retired_projects": {
@@ -138,43 +210,77 @@
       "id": "PVT_kwDODdfJoc4BVHOl",
       "name": "Olympus",
       "board_key": "olympus",
+      "workflow": "olympus_execution",
       "status": "closed_retired_historical",
       "terminal_disposition": "retired_preserved",
       "active_routing": false,
+      "preservation_authority": "olympus/preservation/manifest.yml",
       "retired_on": "2026-06-17",
-      "closed_on": "2026-06-17"
+      "closed_on": "2026-06-17",
+      "repositories_formerly_routed": [
+        "campps-mvp",
+        "github-actions-runners",
+        "infiquetra-hermes-plugins",
+        "infiquetra-aws-infra",
+        "infiquetra-claude-plugins",
+        "infiquetra-sdlc",
+        "mimir",
+        "mimir-context-library"
+      ]
     },
     "asgard": {
       "number": 2,
       "id": "PVT_kwDODdfJoc4BZLMH",
       "name": "Asgard",
       "board_key": "asgard",
+      "workflow": "stage_flow",
       "status": "closed_retired_historical",
       "terminal_disposition": "retired_preserved",
       "active_routing": false,
       "retired_on": "2026-11-10",
-      "closed_on": "2026-11-10"
+      "closed_on": "2026-11-10",
+      "repositories_formerly_routed": [
+        "team-norns",
+        "infiquetra-ansible-collections",
+        "home-lab"
+      ]
     },
     "operations": {
       "number": 3,
       "id": "PVT_kwDODdfJoc4BZLMK",
       "name": "Operations",
       "board_key": "operations",
+      "workflow": "stage_flow",
       "status": "closed_retired_historical",
       "terminal_disposition": "retired_preserved",
       "active_routing": false,
       "retired_on": "2026-11-10",
-      "closed_on": "2026-11-10"
+      "closed_on": "2026-11-10",
+      "repositories_formerly_routed": [
+        "auralis",
+        "infiquetra-agent-plugins",
+        "infiquetra-claude-plugins",
+        "infiquetra-codex-plugins",
+        "mimir-pilot-claude-plugins",
+        "talaria",
+        "team-freya",
+        "team-mimir"
+      ]
     }
   },
   "excluded_repositories": [
-    "infiquetra-website",
     "infiquetra-opmodel-explorer",
+    "infiquetra-holdings",
     "infiquetra-claude-plugins",
     "infiquetra-antigravity-plugins",
     "infiquetra-codex-plugins",
     "infiquetra-opencode-plugins",
     "infiquetra-hermes-plugins",
-    "mimir-pilot-claude-plugins"
+    "mimir-pilot-claude-plugins",
+    "eidolon",
+    "argus-ears",
+    "argus-talos",
+    "auralis",
+    "auralis-context-library"
   ]
 }

@@ -1,5 +1,5 @@
 {
-  "schema_version": "2026-11-10",
+  "schema_version": "2026-11-26",
   "migration_notes": [
     "2026-06-13: Added additive saga_lifecycle block derived from the vendored saga-docs-model.yaml snapshot (plugin 0.21.0). At that migration, this was strictly additive and existing consumers (for example, wip_limits.olympus) were unchanged; superseded for Olympus routing by the 2026-06-17 retirement.",
     "2026-06-13.2: Merged hand-authored config/saga-lifecycle-extras.yaml (combinations, reset_edges, gate_classification, phase_board_map, phase_command_map) into the saga_lifecycle block. Strictly additive; snapshot-derived keys and existing consumers unchanged.",
@@ -28,7 +28,14 @@
     "2026-09-07.4: unit U7 of the SDLC documentation update plan (docs/plans/2026-09-07-sdlc-documentation-update-plan.md), landing operator decision E2 and the schema half of decisions C1a to C1g, all recorded in docs/engineering-journal/narratives/2026-09-06-sdlc-documentation-decision-record.md. One change, one bump. E2: dispatch_gates.planning_to_active_readiness.planning_evidence.applicability_scan stops shipping as a declared refusal. enabled becomes true; missing_input retires, because what it recorded as missing - the membership of the scan - now exists; and the block gains domain_source naming config/lens-catalogue.json, declared_by (the Planner), declared_when (during planning, once per work unit), the declaration itself, the rule that an always-on lens is never declared away, boundary (planning for review readiness, never staffing and never scoring), and consumed_by (the readiness evidence and tools/docs/gen_review_roster.py). The undefined fixed count of EIGHT domains is retired outright: the scan's domains ARE the catalogue's lens identifiers, because a second concern list beside the catalogue would be the rival vocabulary decision E2 forbids. The fixture domain list the refusing form was tested over retires with it - tools/docs/planning_readiness.py's applicability_scan_status now reports the enabled block and scan_domain is exercised over the catalogue's real lens identifiers. recorded_reason_rule is unchanged in substance: a non-applicable domain costs a brief recorded reason, never an empty section (R19). NOTHING about the lens catalogue itself is a schema block: the catalogue (config/lens-catalogue.json), the default quality profile (config/quality-profiles/default.json), and the executor verification ledger (config/executor-verifications.json) are separately versioned files with their own generators, per the plan's key technical decision KTD6. The top-level key set is unchanged: no key is added and none is removed.",
     "2026-09-07.5: repair unit R1 of the SDLC documentation update plan (docs/plans/2026-09-07-sdlc-documentation-update-plan.md), landing plan decisions Q79 and Q84 against fresh-eyes round 7, findings 2 and 10 to 13. One change, one bump. Q79: lifecycle_field_mutation gains allowed_submissions, the SINGLE list of phase-boundary moves a caller may submit through the constrained Mission Control mutation, with allowed_submissions_note and allowed_submissions_ready_to_close_note beside it. Six rows, not five: Ready to close appears under BOTH Verify and Retro, because Stage plus Status is the key and retro_trigger.no_trigger_closure says a run with no fired trigger closes straight from Verify. Before this bump, docs/process/lifecycle-field-mutation.md carried a hand-authored five-row table and docs/process/saga-board-write-authority.md a hand-authored six-row one, and both claimed to be the single authority on board writes; both now render this list as a generated region, so the two chapters cannot state different rules. Q84: the classification_basis strings of asgard-active-gate, operations-active-gate, authorized-author-allowlist and the issue-readiness review stop citing a bare 'operator decision E3 / A3' and gloss each decision item in words with a link to its heading in docs/engineering-journal/narratives/2026-09-06-sdlc-documentation-decision-record.md. No enum, no gate verdict, and no top-level key changes: the top-level key set is unchanged, and no consumer that read this schema before the bump loses a field.",
     "2026-10-06: issue #177 (card X1a of program infiquetra/infiquetra-agent-plugins#147) classifies saga's setup command. saga_lifecycle.command_classification.excluded gains /setup, under decision E10's rule that a command touching no issue and no Stage is excluded, as /engines is: saga's setup step checks the machine and the repository for the tools saga needs and records what it finds, outside every run. It is classified before saga ships it: the adapter's completeness check walks only the vendored snapshot's commands, so it stays green, and the atlas lists /setup as excluded with no command file. The excluded set is now exactly /engines and /setup, the cross-cutting set is unchanged, and no top-level key is added or removed.",
-    "2026-11-10: Replaced the team-generic Operations (Project #3) and Asgard (Project #2) active board projections with nine per-project boards alongside CAMPPS (Project #4): sovereign-circuit (#10), company (#11), argus (#12), talaria (#13), agent-platform (#14), home-lab (#15), eve-mimir (#16), cognitive-ai-research (#17), and ai-native-engine (#18). Projects #2 and #3 are closed externally with their closed historical items preserved and recorded as retired_historical in boards (active_routing false, terminal_disposition retired_preserved); teams.operations and teams.asgard remain active with board null. All ten active boards share workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map; historical dispatch_gates.operations, dispatch_gates.asgard, and gate_catalogue rows stay preserved so historical references resolve. No top-level key is added or removed."
+    "2026-10-08: issue #178 (card X1b of program infiquetra/infiquetra-agent-plugins#147) retires the lens-driven review mechanics and makes code review the authoritative pre-merge gate. dispatch_gates.planning_to_active_readiness.planning_evidence.applicability_scan retires to a retired block: decision E2's Planner declaration is settled by X1a's review redesign, every review is graded on all four lenses, and readiness keeps its other evidence. saga_lifecycle.gate_classification.code-review becomes blocking as the authoritative pre-merge gate from saga's review switch, each lens blocking only as saga's shipped `review-calibration.json` allows, with the report-only rule that reproduced data loss or a reproduced security exposure still blocks; gate_catalogue.saga-code-review is restated to match. config/lens-catalogue.json, config/quality-profiles/default.json, config/executor-verifications.json and tools/docs/gen_review_roster.py are deleted by the same change, and the U7 migration note above stays verbatim as the history of what they were. No top-level key is added or removed.",
+    "2026-11-10: Replaced the team-generic Operations (Project #3) and Asgard (Project #2) active board projections with nine per-project boards alongside CAMPPS (Project #4): sovereign-circuit (#10), company (#11), argus (#12), talaria (#13), agent-platform (#14), home-lab (#15), eve-mimir (#16), cognitive-ai-research (#17), and ai-native-engine (#18). Projects #2 and #3 are closed externally with their closed historical items preserved and recorded as retired_historical in boards (active_routing false, terminal_disposition retired_preserved); teams.operations and teams.asgard remain active with board null. All ten active boards share workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map; historical dispatch_gates.operations, dispatch_gates.asgard, and gate_catalogue rows stay preserved so historical references resolve. No top-level key is added or removed.",
+    "2026-11-11: Provisioned the Caliber per-project GitHub Projects V2 board (Project #19, board_key caliber) across the nineteen infiquetra/caliber-* repositories alongside the existing ten active boards. Caliber shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map. No top-level key is added or removed.",
+    "2026-11-19: Provisioned the Infiquetra Website per-project GitHub Projects V2 board (Project #20, board_key infiquetra-website) for infiquetra/infiquetra-website alongside the existing eleven active boards, added argus-talos to Argus (Project #12), added infiquetra-holdings to excluded_repositories, and updated EVE Mimir (Project #16) purpose metadata to reflect the active Rust rewrite. Infiquetra Website shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map. No top-level key is added or removed.",
+    "2026-11-21: Provisioned the Pip Learning Studio per-project GitHub Projects V2 board (Project #21, board_key pip-learning-studio) across infiquetra/teacher-agent and infiquetra/teacher-agent-context-library alongside the existing twelve active boards. Pip Learning Studio shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map. No top-level key is added or removed.",
+    "2026-11-23: Registered the Infiquetra SDLC per-project GitHub Projects V2 board (Project #22, board_key infiquetra-sdlc) for infiquetra/infiquetra-sdlc, moving that repository from Agent Platform (Project #14). Infiquetra SDLC shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map. No top-level key is added or removed.",
+    "2026-11-23.1: Registered the Voice Platform per-project GitHub Projects V2 board (Project #23, board_key voice-platform) for infiquetra/voice-forge and infiquetra/voice-forge-context-library, moving voice-forge from Home Lab (Project #15). Voice Platform shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map.",
+    "2026-11-26: Registered the Eval Foundry per-project GitHub Projects V2 board (Project #24, board_key eval-foundry) across infiquetra/eval-foundry, infiquetra/campps-eval-corpus, infiquetra/argus-eval-corpus, and infiquetra/pip-eval-corpus. Eval Foundry shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map."
   ],
   "status": "active",
   "description": "Canonical Infiquetra SDLC board, team, routing, review, approval, and deployment-state schema. This file intentionally contains no live GitHub Projects field option IDs; tooling must resolve those from GitHub at runtime.",
@@ -158,7 +165,7 @@
     "argus": {
       "name": "Argus",
       "status": "active",
-      "purpose": "Per-project execution board for the physical sensing suite (Argus, Argus Ears, and Eidolon)",
+      "purpose": "Per-project execution board for the physical sensing suite (Argus, Argus Ears, Argus Talos, and Eidolon)",
       "owner": "operations",
       "workflow": "stage_flow",
       "live_creation": "created_2026-11-10_project_12"
@@ -174,7 +181,7 @@
     "agent-platform": {
       "name": "Agent Platform",
       "status": "active",
-      "purpose": "Per-project execution board for Herdr console, portable Agent Plugins, SDLC, Context Library, and Agent Operations",
+      "purpose": "Per-project execution board for Herdr console, portable Agent Plugins, Context Library, and Agent Operations",
       "owner": "operations",
       "workflow": "stage_flow",
       "live_creation": "created_2026-11-10_project_14"
@@ -182,7 +189,7 @@
     "home-lab": {
       "name": "Home Lab",
       "status": "active",
-      "purpose": "Per-project execution board for Proxmox/Ceph home-lab infrastructure, Ansible collections, AWS org stacks, Hermes runtime, and Voice Forge",
+      "purpose": "Per-project execution board for Proxmox/Ceph home-lab infrastructure, Ansible collections, AWS org stacks, and Hermes runtime",
       "owner": "operations",
       "workflow": "stage_flow",
       "live_creation": "created_2026-11-10_project_15"
@@ -190,7 +197,7 @@
     "eve-mimir": {
       "name": "EVE Mimir",
       "status": "active",
-      "purpose": "Per-project execution board for the EVE Online companion application and context library",
+      "purpose": "Per-project execution board for the EVE Online companion application (active Rust rewrite) and context library",
       "owner": "operations",
       "workflow": "stage_flow",
       "live_creation": "created_2026-11-10_project_16"
@@ -210,6 +217,54 @@
       "owner": "operations",
       "workflow": "stage_flow",
       "live_creation": "created_2026-11-10_project_18"
+    },
+    "caliber": {
+      "name": "Caliber",
+      "status": "active",
+      "purpose": "Per-project execution board for the Caliber fitness, nutrition, household, and wearables platform across nineteen repositories",
+      "owner": "operations",
+      "workflow": "stage_flow",
+      "live_creation": "created_2026-11-11_project_19"
+    },
+    "infiquetra-website": {
+      "name": "Infiquetra Website",
+      "status": "active",
+      "purpose": "Per-project execution board for the public web presences of Infiquetra, LLC (Pennant House) and Infiquetra Software LLC (Systems Studio)",
+      "owner": "operations",
+      "workflow": "stage_flow",
+      "live_creation": "created_2026-11-19_project_20"
+    },
+    "pip-learning-studio": {
+      "name": "Pip Learning Studio",
+      "status": "active",
+      "purpose": "Per-project execution board for the Pip Learning Studio Socratic multimodal voice and interactive tutoring studio across teacher-agent and teacher-agent-context-library",
+      "owner": "operations",
+      "workflow": "stage_flow",
+      "live_creation": "created_2026-11-21_project_21"
+    },
+    "infiquetra-sdlc": {
+      "name": "Infiquetra SDLC",
+      "status": "active",
+      "purpose": "Per-project execution board for software delivery lifecycle governance, process documentation, and publication in infiquetra-sdlc",
+      "owner": "operations",
+      "workflow": "stage_flow",
+      "live_creation": "created_2026-11-23_project_22"
+    },
+    "voice-platform": {
+      "name": "Voice Platform",
+      "status": "active",
+      "purpose": "Per-project execution board for Voice Forge and its context library",
+      "owner": "operations",
+      "workflow": "stage_flow",
+      "live_creation": "created_2026-11-23_project_23"
+    },
+    "eval-foundry": {
+      "name": "Eval Foundry",
+      "status": "active",
+      "purpose": "Per-project execution board for Eval Foundry and per-product evaluation corpus repositories",
+      "owner": "operations",
+      "workflow": "stage_flow",
+      "live_creation": "created_2026-11-26_project_24"
     }
   },
   "workflows": {
@@ -230,7 +285,7 @@
       "terminal_statuses": ["Ready to close"],
       "entry_option_rule": "The first name in each stage_statuses list is the entry option: defaulting there invents no recorded progress (R49). Ready for Active (Planning) and Ready to close (Verify/Retro) are terminal exceptions that preserve recorded progress.",
       "status_scoping": "A GitHub single-select field cannot scope options per stage, so each board's Status field carries the flat 26-option union and the per-stage sets are authoritative only here. No defensive mechanism blocks a manual out-of-stage choice (R42); consistency is descriptive.",
-      "canonical_for": ["campps", "sovereign-circuit", "company", "argus", "talaria", "agent-platform", "home-lab", "eve-mimir", "cognitive-ai-research", "ai-native-engine"]
+      "canonical_for": ["campps", "sovereign-circuit", "company", "argus", "talaria", "agent-platform", "home-lab", "eve-mimir", "cognitive-ai-research", "ai-native-engine", "caliber", "infiquetra-website", "pip-learning-studio", "infiquetra-sdlc", "voice-platform", "eval-foundry"]
     },
     "campps_initiative": {
       "status": "retired_historical",
@@ -256,7 +311,13 @@
     "home-lab": ["Stage", "Status", "Objective", "Priority"],
     "eve-mimir": ["Stage", "Status", "Objective", "Priority"],
     "cognitive-ai-research": ["Stage", "Status", "Objective", "Priority"],
-    "ai-native-engine": ["Stage", "Status", "Objective", "Priority"]
+    "ai-native-engine": ["Stage", "Status", "Objective", "Priority"],
+    "caliber": ["Stage", "Status", "Objective", "Priority"],
+    "infiquetra-website": ["Stage", "Status", "Objective", "Priority"],
+    "pip-learning-studio": ["Stage", "Status", "Objective", "Priority"],
+    "infiquetra-sdlc": ["Stage", "Status", "Objective", "Priority"],
+    "voice-platform": ["Stage", "Status", "Objective", "Priority"],
+    "eval-foundry": ["Stage", "Status", "Objective", "Priority"]
   },
   "work_hierarchy": {
     "source_note": "Canonical machine-readable hierarchy for the Objective, Outcome and Capability roles, plus the structural meaning of Component in the components block below. Component is NOT one of these roles and never was a legitimate one: it is an architectural and structural concept - a named part of a larger system - that an issue may name as scope metadata, never a dispatch role and never an issue type (E7, operator decision 2026-09-06, which closed the graduation hypothesis permanently and superseded the 2026-06-17 role-plus-field decision).",
@@ -420,7 +481,7 @@
     "rule": {
       "applies_to": "every board that uses workflows.stage_flow and dispatches Active work",
       "gate": "planning_to_active_readiness",
-      "bound": ["campps", "sovereign-circuit", "company", "argus", "talaria", "agent-platform", "home-lab", "eve-mimir", "cognitive-ai-research", "ai-native-engine"],
+      "bound": ["campps", "sovereign-circuit", "company", "argus", "talaria", "agent-platform", "home-lab", "eve-mimir", "cognitive-ai-research", "ai-native-engine", "caliber", "infiquetra-website", "pip-learning-studio", "infiquetra-sdlc", "voice-platform", "eval-foundry"],
       "inherited_by_contract": true,
       "note": "adding a board binds it; no per-board policy"
     },
@@ -460,6 +521,24 @@
       "Active": ["dispatch_gates.planning_to_active_readiness"]
     },
     "ai-native-engine": {
+      "Active": ["dispatch_gates.planning_to_active_readiness"]
+    },
+    "caliber": {
+      "Active": ["dispatch_gates.planning_to_active_readiness"]
+    },
+    "infiquetra-website": {
+      "Active": ["dispatch_gates.planning_to_active_readiness"]
+    },
+    "pip-learning-studio": {
+      "Active": ["dispatch_gates.planning_to_active_readiness"]
+    },
+    "infiquetra-sdlc": {
+      "Active": ["dispatch_gates.planning_to_active_readiness"]
+    },
+    "voice-platform": {
+      "Active": ["dispatch_gates.planning_to_active_readiness"]
+    },
+    "eval-foundry": {
       "Active": ["dispatch_gates.planning_to_active_readiness"]
     },
     "planning_to_active_readiness": {
@@ -532,20 +611,9 @@
           "implemented_by": "skills/plan/references/plan-sections.md (the Saga /plan skill's High-Level Technical Design section rule) - the policy is encoded here once and cited to its implementer."
         },
         "applicability_scan": {
-          "enabled": true,
-          "domain_source": "config/lens-catalogue.json - the lens identifiers of the universal lens catalogue. The scan's domains ARE the catalogue's lenses; there is no separate domain list (operator decision E2).",
-          "domain_source_note": "The undefined fixed count of eight domains is retired. A second list of concerns beside the catalogue would be a rival concern vocabulary, which is exactly what decision E2 forbids: 'the universal lens catalogue is the single concern vocabulary'. The fixture domain list the refusing form was tested over is retired with it - the rule is now tested over the catalogue's real lens identifiers.",
-          "declared_by": "planner",
-          "declared_when": "during planning, once per work unit",
-          "declaration": "For each work unit the Planner declares which catalogue lenses apply and which do not, with a reason for each non-applicable one, and decomposes the work, constraints, checks, and evidence to reach the quality the applicable lenses require.",
-          "always_on_lenses_are_not_declarable": "A lens the catalogue marks always_on is applicable by the catalogue and is never declared away; the declaration covers the conditional lenses only.",
-          "recorded_reason_rule": "Every domain in the scan either applies to the change under planning or carries a brief recorded reason why it does not apply - the recorded reason, never an empty section, is what satisfies the check for a non-applicable domain (R19).",
-          "boundary": "Planning for review readiness, not staffing and not scoring. The Planner chooses no vendor, model, executor, effort, score, or outcome; the Delivery Manager resolves staffing and freezes the run's roster afterwards, and Code Review judges independently (operator decision E2).",
-          "consumed_by": [
-            "the Planning-to-Active readiness evidence, as the planning half",
-            "tools/docs/gen_review_roster.py, as the run's applicability declaration when the roster is resolved"
-          ],
-          "effect": "Enabled. A work unit whose plan carries no declaration, or whose declaration names a lens identifier absent from the catalogue, or leaves a non-applicable lens without a recorded reason, does not satisfy the planning-evidence condition."
+          "enabled": false,
+          "retired": "Retired 2026-10-08 by issue #178 (card X1b). Operator decision E2's Planner declaration - which catalogue lenses apply to the work unit - is settled by X1a's review redesign: every review is graded on all four lenses, so there is no applicability declaration to make and no roster to resolve it into. The universal lens catalogue, the default quality profile, the executor verification ledger and the roster generator are deleted by the same change; the U7 migration note above stays verbatim as the history of what they were.",
+          "effect": "Retired. Planning-to-Active readiness keeps its other evidence; no declaration satisfies or fails any condition."
         }
       },
       "bindings": {
@@ -795,7 +863,7 @@
         "gates": [
           "team-owned-pr-review"
         ],
-        "note": "R26's 'code-review acceptance' names the gate that decides PR acceptance - team-owned-pr-review (blocking, overridable: none). Saga's internal /code-review is catalogued separately as saga-code-review (advisory to the lifecycle phase). Plan KTD5."
+        "note": "R26's 'code-review acceptance' names the gate that decides PR acceptance - team-owned-pr-review (blocking, overridable: none). Saga's internal /code-review is catalogued separately as saga-code-review (blocking from saga's review switch, on the per-lens grades). Plan KTD5."
       },
       "verify_evidence": {
         "gates": [
@@ -974,14 +1042,14 @@
       "saga-code-review": {
         "id": "saga-code-review",
         "x7_ref": "B2",
-        "evidence": "The serialized review_result.v1 envelope's outcome field (accepted / repairs_requested / cycle_cap_best_available / review_incomplete) - a typed outcome, not a finding count",
+        "evidence": "The per-lens grades and round outcome in saga's review records - a graded outcome, not a finding count",
         "applicability": "Work-to-PR boundary, every PR",
         "owner": "Not stated; explicitly not the transport/orchestration layer",
-        "classification": "advisory",
+        "classification": "blocking",
         "override_policy": "Recorded rationale (flows through the consumer contract's --doc-review-override flag)",
-        "failure_route": "Does not itself move the saga phase; feeds PR-ready status instead (repairs_requested routes back to Work)",
+        "failure_route": "Does not itself move the saga phase; blocking items route back to repair rounds, and a surviving reproduced harm blocks the merge instead of feeding PR-ready status",
         "source": "config/sdlc-schema.json saga_lifecycle.gate_classification.code-review; docs/process/gates.md",
-        "classification_basis": "Advisory to the lifecycle-phase transition by contract: gate_classification.code-review carries blocking: false, advances_phase: false; the repository's own docs say it is an internal quality lens, not the authoritative pre-merge gate, and X7 records no P14 safety-boundary or mandatory-evidence language for it here."
+        "classification_basis": "Mandatory evidence: the per-lens grades and round outcome in saga's review records, required by gate_classification.code-review (blocking: true from saga's review switch); each lens blocks only as [saga's calibration rules](../reviewers/code-review-lenses.md#the-calibration-gate) allow, and a reproduced data loss or reproduced security exposure still blocks in report-only mode."
       },
       "qa-verify-evidence": {
         "id": "qa-verify-evidence",
@@ -1017,7 +1085,7 @@
         "override_policy": "none",
         "failure_route": "Proceed / Revise / Block; Revise and Block require findings with evidence",
         "source": "config/sdlc-schema.json saga_lifecycle.gate_classification.team_owned_review; review_model.current = team_owned_review; docs/reviewers/pr-review.md; AGENTS.md Reviews rule",
-        "classification_basis": "Safety boundary: the only gate in the census whose contract states no rationale-based override exists at all (blocking: true, overridable: false - \"not unilaterally overridable; the owner decides\"); it is the repository's authoritative pre-merge gate, so merge is its safety boundary."
+        "classification_basis": "Safety boundary: the only gate in the census whose contract states no rationale-based override exists at all (blocking: true, overridable: false - \"not unilaterally overridable; the owner decides\"); it is the repository's authoritative merge-readiness confirmation downstream of the code-review pre-merge gate, so merge is its safety boundary."
       },
       "card-contract-at-creation": {
         "id": "card-contract-at-creation",
@@ -1035,25 +1103,25 @@
         "id": "campps-ready-admission",
         "x7_ref": "B7",
         "evidence": "Outcome or Capability is admitted to the initiative portfolio; Objective field is set",
-        "applicability": "The CAMPPS Ready status transition",
+        "applicability": "The example commerce board’s Ready transition",
         "owner": "not stated",
         "classification": "blocking",
         "override_policy": "not stated",
         "failure_route": "Card does not enter Ready",
-        "source": "config/sdlc-schema.json saga_lifecycle.dispatch_gates.campps.Ready",
+        "source": "config/sdlc-schema.json, project-specific Ready gate",
         "classification_basis": "Mandatory evidence: two named, testable conditions gate admission to the state."
       },
       "asgard-active-gate": {
         "id": "asgard-active-gate",
         "x7_ref": "B8",
         "evidence": "The four readiness conditions C1 to C4 of dispatch_gates.planning_to_active_readiness, read from the card body: the intended outcome and acceptance expectations are understandable (C1), dependencies and ownership are actionable (C2), required design decisions are settled (C3), and the threshold scales with the card's risk value (C4)",
-        "applicability": "A card leaving Planning for Active on the Asgard board",
+        "applicability": "A card leaving Planning for Active on the example mobile client board",
         "owner": "The reference interpreter tools/docs/planning_readiness.py, evaluated by the Delivery Manager before the card is recorded Ready for Active",
         "classification": "blocking",
         "override_policy": "none",
         "failure_route": "Not ready: the card stays in Planning with the failed conditions and their missing evidence fields named, and the missing evidence is supplied before it is re-evaluated",
-        "source": "config/sdlc-schema.json dispatch_gates.asgard.Active -> dispatch_gates.planning_to_active_readiness",
-        "classification_basis": "Mandatory evidence: the four readiness conditions of dispatch_gates.planning_to_active_readiness are named, testable evidence a card must carry before it may enter Active, and a card that fails one does not move. Classified from the rule's own evidence per decision item [E3](../engineering-journal/narratives/2026-09-06-sdlc-documentation-decision-record.md#e3-the-operations-board-has-no-planning-to-active-gate-and-the-gate-catalogues-two-active-gate-rows-read-stale) (2026-09-06 \u2014 the ruling that Planning-to-Active readiness is one board-independent policy rather than a per-board rule). The prior UNCLASSIFIED reading was self-declared in dispatch_gates.asgard.Active while both replaced gates were backed by project fields deleted on 2026-08-16 (Mode must be set; Jeff Needed must be set when work crosses an approval boundary) and no replacement had been decided. The single organization-wide readiness rule is that replacement, so the row's six attributes are now read from the rule rather than recorded as undecided. The source path is also corrected here: dispatch_gates is a top-level key of this schema, never a member of saga_lifecycle, so the former saga_lifecycle.dispatch_gates.asgard.Active string resolved to nothing."
+        "source": "config/sdlc-schema.json dispatch_gates.planning_to_active_readiness",
+        "classification_basis": "Mandatory evidence: the four readiness conditions of dispatch_gates.planning_to_active_readiness are named, testable evidence a card must carry before it may enter Active, and a card that fails one does not move. Classified from the rule's own evidence per decision item E3 (2026-09-06 \u2014 the ruling that Planning-to-Active readiness is one board-independent policy rather than a per-board rule). The prior UNCLASSIFIED reading was recorded on the former project-specific Active gate while both replaced gates were backed by project fields deleted on 2026-08-16 (Mode must be set; the former operator-approval field had to be set when work crosses an approval boundary) and no replacement had been decided. The single organization-wide readiness rule is that replacement, so the row's six attributes are now read from the rule rather than recorded as undecided. The source path uses the top-level dispatch_gates key."
       },
       "operations-active-gate": {
         "id": "operations-active-gate",
@@ -1071,13 +1139,13 @@
         "id": "campps-active-gate",
         "x7_ref": "B9",
         "evidence": "The four readiness conditions C1 to C4 of dispatch_gates.planning_to_active_readiness, read from the card body: the intended outcome and acceptance expectations are understandable (C1), dependencies and ownership are actionable (C2), required design decisions are settled (C3), and the threshold scales with the card's risk value (C4)",
-        "applicability": "A card leaving Planning for Active on the CAMPPS board",
+        "applicability": "A card leaving Planning for Active on the example commerce board",
         "owner": "The reference interpreter tools/docs/planning_readiness.py, evaluated by the Delivery Manager before the card is recorded Ready for Active",
         "classification": "blocking",
         "override_policy": "none",
         "failure_route": "Not ready: the card stays in Planning with the failed conditions and their missing evidence fields named, and the missing evidence is supplied before it is re-evaluated",
-        "source": "config/sdlc-schema.json dispatch_gates.campps.Active -> dispatch_gates.planning_to_active_readiness",
-        "classification_basis": "Mandatory evidence: the four readiness conditions of dispatch_gates.planning_to_active_readiness are named, testable evidence a card must carry before it may enter Active, and a card that fails one does not move. Classified from the rule's own evidence per decision item [E3](../engineering-journal/narratives/2026-09-06-sdlc-documentation-decision-record.md#e3-the-operations-board-has-no-planning-to-active-gate-and-the-gate-catalogues-two-active-gate-rows-read-stale) (2026-09-06 \u2014 the ruling that Planning-to-Active readiness is one board-independent policy rather than a per-board rule). The prior UNCLASSIFIED reading was self-declared in dispatch_gates.campps.Active while the replaced In Progress gate's Test Strategy field had been deleted on 2026-08-16 and no replacement had been decided - a different deleted-field story than asgard-active-gate, but the same single readiness rule replaces both. The source path is also corrected here: dispatch_gates is a top-level key of this schema, never a member of saga_lifecycle."
+        "source": "config/sdlc-schema.json dispatch_gates.planning_to_active_readiness",
+        "classification_basis": "Mandatory evidence: the four readiness conditions of dispatch_gates.planning_to_active_readiness are named, testable evidence a card must carry before it may enter Active, and a card that fails one does not move. Classified from the rule's own evidence per decision item E3 (2026-09-06 \u2014 the ruling that Planning-to-Active readiness is one board-independent policy rather than a per-board rule). The prior UNCLASSIFIED reading was recorded on the former project-specific Active gate while the replaced In Progress gate's Test Strategy field had been deleted on 2026-08-16 and no replacement had been decided - a different deleted-field history from the mobile client example, but the same single readiness rule replaces both. The source path is also corrected here: dispatch_gates is a top-level key of this schema, never a member of saga_lifecycle."
       },
       "authorized-author-allowlist": {
         "id": "authorized-author-allowlist",
@@ -1088,8 +1156,8 @@
         "classification": "blocking",
         "override_policy": "none - a card whose author is not on the allowlist is not orchestrated; the operator adds the author to config.github.authorized_humans rather than waving the check",
         "failure_route": "The card is not picked up for orchestration and the ineligible author is reported; nothing is dispatched",
-        "source": "docs/process/card-schema.md (authorized-author allowlist, config.github.authorized_humans default [namredips])",
-        "classification_basis": "Safety boundary: the check decides who may cause the orchestrator to act at all, so an unauthorized author is refused rather than warned. Classified by the gate rows of decision item [A3](../engineering-journal/narratives/2026-09-06-sdlc-documentation-decision-record.md#a3-issue-readiness-who-validates-that-a-github-issue-is-properly-formatted-carries-the-correct-information-and-has-its-claims-verified-and-whether-an-issue-readiness-reviewer-role-exists) (2026-09-06 \u2014 the ruling that created the independent Issue Reviewer and its six named readiness checks), unit U6. The check has a binary evidence test with a stated default value and it stops orchestration when it fails, which is exactly a blocking gate; the earlier UNCLASSIFIED reading recorded a LIFECYCLE question - X7 called the gate \"dormant by inference, not explicitly retired\" - and a dormant gate is still a blocking gate when it runs. Whether the intake path itself is live (frozen 2026-07-18) is a separate question from what the gate does, and is not re-decided here."
+        "source": "docs/process/card-schema.md (authorized-author allowlist, config.github.authorized_humans)",
+        "classification_basis": "Safety boundary: the check decides who may cause the orchestrator to act at all, so an unauthorized author is refused rather than warned. Classified by the gate rows of decision item A3 (2026-09-06 \u2014 the ruling that created the independent Issue Reviewer and its six named readiness checks), unit U6. The check has a binary evidence test with a stated default value and it stops orchestration when it fails, which is exactly a blocking gate; the earlier UNCLASSIFIED reading recorded a LIFECYCLE question - X7 called the gate \"dormant by inference, not explicitly retired\" - and a dormant gate is still a blocking gate when it runs. Whether the intake path itself is live (frozen 2026-07-18) is a separate question from what the gate does, and is not re-decided here."
       },
       "wip-limits": {
         "id": "wip-limits",
@@ -1099,7 +1167,7 @@
         "owner": "not stated",
         "classification": "advisory",
         "override_policy": "Not applicable - retired. The former convention allowed a visible in-card exception for critical defects (\"Critical defects can temporarily override WIP\").",
-        "failure_route": "Not applicable - retired; there is no limit left to breach. Run concurrency is a Delivery Manager boundary, resolved from the live staffing roster and the applicable per-vendor and per-account constraints.",
+        "failure_route": "Not applicable - retired; there is no limit left to breach. Run concurrency is a Delivery Manager boundary, resolved from the live staffing list and the applicable per-vendor and per-account constraints.",
         "source": "X7 census row B14 (docs/reviews/2026-08-29-x7-findings.md). Retired by decision E6 of docs/engineering-journal/narratives/2026-09-06-sdlc-documentation-decision-record.md; its two former sources, docs/process/wip-limits.md and this schema's wip_limits block, are both deleted.",
         "classification_basis": "Advisory while it existed, and now retired: X7 found no code path that mechanically rejected a card move for a breach, and the parallel Mission Control kanban workflow defined an explicit override path, so no mandatory-evidence or safety-boundary trigger ever named it blocking. The row is kept only because it is X7 census row B14 and the census membership is a fixed oracle; it describes no live gate."
       },
@@ -1215,7 +1283,7 @@
         "id": "context-library-write-approval",
         "x7_ref": "C10",
         "evidence": "Every context-library write is propose-diff-and-wait; idempotent via the drift-stable source-key ledger",
-        "applicability": "Every context-library write (scoped to infiquetra-context-library)",
+        "applicability": "Every write to the shared context library",
         "owner": "not stated",
         "classification": "blocking",
         "override_policy": "not stated",
@@ -1329,13 +1397,13 @@
         "override_policy": "none - a not-ready verdict is answered by supplying the missing evidence, never by waiving the review",
         "failure_route": "The review result records the verdict not ready with its findings, the issue stays in Shaping, and the findings route by kind to the operator, Product, or the Architect",
         "source": "mission-control plugin skills/issues/SKILL.md create-prepared readiness checks; the six checks are Appendix A item 3 of docs/plans/2026-09-07-sdlc-documentation-update-plan.md, landing operator decision A3",
-        "classification_basis": "Mandatory evidence: the Issue Reviewer's six named checks are the evidence, and the review returns a two-valued verdict - ready or not ready - that stops the issue when it fails. Classified by decision item [A3](../engineering-journal/narratives/2026-09-06-sdlc-documentation-decision-record.md#a3-issue-readiness-who-validates-that-a-github-issue-is-properly-formatted-carries-the-correct-information-and-has-its-claims-verified-and-whether-an-issue-readiness-reviewer-role-exists) (2026-09-06 \u2014 the ruling that created the independent Issue Reviewer and its six named readiness checks), unit U6. The earlier UNCLASSIFIED reading was correct about its own evidence - X7 found a vague forward reference with no enumerated checks and no pass/fail language - and decision A3 supplies exactly what was missing: the six checks by name and a two-valued verdict, ready or not ready, that stops the issue when it fails. Check six is the Risk value, which exists only because decision item [E1](../engineering-journal/narratives/2026-09-06-sdlc-documentation-decision-record.md#e1-the-risk-value-has-no-defined-source-the-readiness-rules-risk-scaling-ships-refusing) (2026-09-06 \u2014 the ruling that Risk becomes the fourteenth card-contract field, authored by the Architect) added the field in this same unit."
+        "classification_basis": "Mandatory evidence: the Issue Reviewer's six named checks are the evidence, and the review returns a two-valued verdict - ready or not ready - that stops the issue when it fails. Classified by decision item A3 (2026-09-06 \u2014 the ruling that created the independent Issue Reviewer and its six named readiness checks), unit U6. The earlier UNCLASSIFIED reading was correct about its own evidence - X7 found a vague forward reference with no enumerated checks and no pass/fail language - and decision A3 supplies exactly what was missing: the six checks by name and a two-valued verdict, ready or not ready, that stops the issue when it fails. Check six is the Risk value, which exists only because decision item E1 (2026-09-06 \u2014 the ruling that Risk becomes the fourteenth card-contract field, authored by the Architect) added the field in this same unit."
       },
       "automation-eligibility-gate": {
         "id": "automation-eligibility-gate",
         "x7_ref": "E5",
-        "evidence": "Remote is github.com/infiquetra/*; default-branch model; reviewers/scanners/CI/testers all passed; workflow explicitly nonprod/publish-nonprod; excludes production/staging, force-push, branch deletion, credential changes",
-        "applicability": "Team-execution automation eligibility (remote github.com/infiquetra/*, nonprod or publish-nonprod workflow)",
+        "evidence": "Remote belongs to the authorized GitHub organization; default-branch model; reviewers/scanners/CI/testers all passed; workflow explicitly nonprod/publish-nonprod; excludes production/staging, force-push, branch deletion, credential changes",
+        "applicability": "Team-execution automation eligibility (authorized GitHub organization, nonprod or publish-nonprod workflow)",
         "owner": "not stated",
         "classification": "blocking",
         "override_policy": "not stated",
@@ -1382,9 +1450,9 @@
       "deploy-owner-check": {
         "id": "deploy-owner-check",
         "x7_ref": "F1",
-        "evidence": "The target repository resolves to github.com/infiquetra/*",
+        "evidence": "The target repository belongs to the authorized GitHub organization",
         "applicability": "deploy skill runs, before any mutation",
-        "owner": "The Release worker, the run role that holds deployment_owner and executes the authorized non-production deployment (decision items [A6](../engineering-journal/narratives/2026-09-06-sdlc-documentation-decision-record.md#a6-which-run-role-performs-the-post-merge-deployment-or-installation-and-which-is-accountable-for-it-oq-deployment-owner) and [A7](../engineering-journal/narratives/2026-09-06-sdlc-documentation-decision-record.md#a7-who-executes-the-merge-to-the-main-branch-and-the-recovery-details-when-a-merge-goes-wrong-oq-merge-executor), 2026-09-06 — A6: the Release worker performs the post-merge deployment or installation; A7: the same worker executes the merge to the main branch)",
+        "owner": "The Release worker, the run role that holds deployment_owner and executes the authorized non-production deployment (decision items A6 and A7, 2026-09-06 — A6: the Release worker performs the post-merge deployment or installation; A7: the same worker executes the merge to the main branch)",
         "classification": "unclassified",
         "override_policy": "not stated",
         "failure_route": "Stop before mutation",
@@ -1825,12 +1893,12 @@
           "writer": "Delivery Manager"
         },
         "Repairing": {
-          "entering_event": "A review result below threshold is on the record and repair planning is dispatched",
+          "entering_event": "A review round ends with blocking items and repair planning is dispatched",
           "reporting_role": "Review controller",
           "writer": "Delivery Manager"
         },
         "Ready to merge": {
-          "entering_event": "Every selected lens meets its threshold, or the exhausted path applies with no blocker",
+          "entering_event": "Every lens is at C or better, or the stopped review merges with a recorded reason and no blocker",
           "reporting_role": "Review controller",
           "writer": "Delivery Manager"
         },
@@ -2042,11 +2110,11 @@
       },
       "code-review": {
         "plain_name": "Internal code review",
-        "blocking": false,
+        "blocking": true,
         "advances_phase": false,
         "overridable": true,
         "source": "saga-docs-model.yaml commands.code-review (saga_state_behavior: 'does not advance lifecycle_phase')",
-        "note": "Today this is the quality lens the work loop runs on itself at the boundary between building and opening a pull request. It raises findings, holds no merge authority, and moves the thread to no new phase; it does not stand in for the review the owning team runs on the pull request. The run model's multi-lens code review is the target design, not what runs today."
+        "note": "Today this is the authoritative pre-merge gate at the boundary between building and opening a pull request: the targeted reviewer's grades on all four lenses decide, at saga's review switch. Each lens blocks only as [saga's calibration rules](../reviewers/code-review-lenses.md#the-calibration-gate) allow (X1a's settlement of the 2026-09-19 calibration entry), with the report-only rule that reproduced data loss or a reproduced security exposure still blocks. The old per-lens panel of scoring reviewers is not what runs today. It does not stand in for the merge-readiness confirmation the owning team runs on the pull request."
       },
       "qa": {
         "plain_name": "Quality-assurance verdict",
@@ -2070,7 +2138,7 @@
         "advances_phase": true,
         "overridable": false,
         "source": "config/sdlc-schema.json review_model.team_owned_review",
-        "note": "The authoritative pull-request review and merge-readiness check, held by the team or initiative surface that owns the work. Clearing it and merging moves the thread work → qa. One person cannot override it: the owning team decides its own readiness."
+        "note": "The authoritative pull-request review and merge-readiness check, held by the team or initiative surface that owns the work. Clearing it and merging moves the thread work → qa. One person cannot override it: the owning team decides its own readiness. Upstream, code review holds the pre-merge gate; this is the team's own readiness confirmation."
       }
     },
     "phase_board_map": {
@@ -2084,7 +2152,13 @@
         "home-lab": ["Intake"],
         "eve-mimir": ["Intake"],
         "cognitive-ai-research": ["Intake"],
-        "ai-native-engine": ["Intake"]
+        "ai-native-engine": ["Intake"],
+        "caliber": ["Intake"],
+        "infiquetra-website": ["Intake"],
+        "pip-learning-studio": ["Intake"],
+        "infiquetra-sdlc": ["Intake"],
+        "voice-platform": ["Intake"],
+        "eval-foundry": ["Intake"]
       },
       "brainstorm": {
         "campps": ["Shaping"],
@@ -2096,7 +2170,13 @@
         "home-lab": ["Shaping"],
         "eve-mimir": ["Shaping"],
         "cognitive-ai-research": ["Shaping"],
-        "ai-native-engine": ["Shaping"]
+        "ai-native-engine": ["Shaping"],
+        "caliber": ["Shaping"],
+        "infiquetra-website": ["Shaping"],
+        "pip-learning-studio": ["Shaping"],
+        "infiquetra-sdlc": ["Shaping"],
+        "voice-platform": ["Shaping"],
+        "eval-foundry": ["Shaping"]
       },
       "plan": {
         "campps": ["Planning"],
@@ -2108,7 +2188,13 @@
         "home-lab": ["Planning"],
         "eve-mimir": ["Planning"],
         "cognitive-ai-research": ["Planning"],
-        "ai-native-engine": ["Planning"]
+        "ai-native-engine": ["Planning"],
+        "caliber": ["Planning"],
+        "infiquetra-website": ["Planning"],
+        "pip-learning-studio": ["Planning"],
+        "infiquetra-sdlc": ["Planning"],
+        "voice-platform": ["Planning"],
+        "eval-foundry": ["Planning"]
       },
       "review": {
         "campps": ["Planning"],
@@ -2121,6 +2207,12 @@
         "eve-mimir": ["Planning"],
         "cognitive-ai-research": ["Planning"],
         "ai-native-engine": ["Planning"],
+        "caliber": ["Planning"],
+        "infiquetra-website": ["Planning"],
+        "pip-learning-studio": ["Planning"],
+        "infiquetra-sdlc": ["Planning"],
+        "voice-platform": ["Planning"],
+        "eval-foundry": ["Planning"],
         "note": "The doc-review gate is the Planning->Active gate on all active boards (plan approved before work goes Active)."
       },
       "work": {
@@ -2134,6 +2226,12 @@
         "eve-mimir": ["Active"],
         "cognitive-ai-research": ["Active"],
         "ai-native-engine": ["Active"],
+        "caliber": ["Active"],
+        "infiquetra-website": ["Active"],
+        "pip-learning-studio": ["Active"],
+        "infiquetra-sdlc": ["Active"],
+        "voice-platform": ["Active"],
+        "eval-foundry": ["Active"],
         "note": "Work (with code-review at the PR boundary) runs in Active on all active boards."
       },
       "qa": {
@@ -2147,7 +2245,13 @@
         "eve-mimir": ["Verify"],
         "cognitive-ai-research": ["Verify"],
         "ai-native-engine": ["Verify"],
-        "note": "Verify is entered when delivery succeeds, so a card whose stored phase is already qa can still be sitting in the Active column: the acceptance verdict is evaluated against the delivered outcome once the card is in Verify. The entry condition itself is defined once, in the verify_entry block of config/sdlc-schema.json, and is not restated here. CAMPPS gained a separate Verify column on 2026-08-16."
+        "caliber": ["Verify"],
+        "infiquetra-website": ["Verify"],
+        "pip-learning-studio": ["Verify"],
+        "infiquetra-sdlc": ["Verify"],
+        "voice-platform": ["Verify"],
+        "eval-foundry": ["Verify"],
+        "note": "Verify is entered when delivery succeeds, so a card whose stored phase is already qa can still be sitting in the Active column: the acceptance verdict is evaluated against the delivered outcome once the card is in Verify. The entry condition itself is defined once, in the verify_entry block of config/sdlc-schema.json, and is not restated here."
       },
       "retro": {
         "campps": ["Retro"],
@@ -2160,6 +2264,12 @@
         "eve-mimir": ["Retro"],
         "cognitive-ai-research": ["Retro"],
         "ai-native-engine": ["Retro"],
+        "caliber": ["Retro"],
+        "infiquetra-website": ["Retro"],
+        "pip-learning-studio": ["Retro"],
+        "infiquetra-sdlc": ["Retro"],
+        "voice-platform": ["Retro"],
+        "eval-foundry": ["Retro"],
         "note": "Learn (/retro) runs in the Retro Stage after verification closes."
       }
     },

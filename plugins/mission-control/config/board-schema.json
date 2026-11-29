@@ -38,6 +38,10 @@
           "name": "Objective",
           "options": [
             {
+              "id": "71e248e8",
+              "name": "Agent Plugins 3.0: Post-Saga Overhaul"
+            },
+            {
               "id": "ecfa55db",
               "name": "Fleet Telemetry Baseline Build-Out"
             },
@@ -293,6 +297,30 @@
           "name": "Objective",
           "options": [
             {
+              "id": "c1f494cd",
+              "name": "ane-asset-foundry-and-voice"
+            },
+            {
+              "id": "49327d63",
+              "name": "ane-flagship-and-cognitive-gym"
+            },
+            {
+              "id": "b76c33cb",
+              "name": "ane-gameplay-foundation-crates"
+            },
+            {
+              "id": "01124db2",
+              "name": "ane-hygiene-and-modularization"
+            },
+            {
+              "id": "a5e473e4",
+              "name": "ane-mcp-and-director-overlay"
+            },
+            {
+              "id": "571d3e7c",
+              "name": "ane-runtime-determinism-and-targets"
+            },
+            {
               "id": "bf4b6d16",
               "name": "engine-core"
             }
@@ -544,8 +572,20 @@
               "name": "argus-ears"
             },
             {
+              "id": "9bf01808",
+              "name": "edge-and-talos"
+            },
+            {
               "id": "c9c1b7ac",
               "name": "eidolon"
+            },
+            {
+              "id": "ca8ff867",
+              "name": "live-voice-presence"
+            },
+            {
+              "id": "e348dd7c",
+              "name": "security-compliance"
             }
           ]
         },
@@ -749,6 +789,277 @@
       "number": 12,
       "title": "Argus"
     },
+    "caliber": {
+      "fields": {
+        "Assignees": {
+          "dataType": "ASSIGNEES",
+          "id": "PVTF_lADODdfJoc4BrHRxzhpbaPk",
+          "name": "Assignees"
+        },
+        "Closed": {
+          "dataType": "CLOSED",
+          "id": "PVTF_lADODdfJoc4BrHRxzhpbaRM",
+          "name": "Closed"
+        },
+        "Created": {
+          "dataType": "CREATED",
+          "id": "PVTF_lADODdfJoc4BrHRxzhpbaQ0",
+          "name": "Created"
+        },
+        "Labels": {
+          "dataType": "LABELS",
+          "id": "PVTF_lADODdfJoc4BrHRxzhpbaP0",
+          "name": "Labels"
+        },
+        "Linked pull requests": {
+          "dataType": "LINKED_PULL_REQUESTS",
+          "id": "PVTF_lADODdfJoc4BrHRxzhpbaP8",
+          "name": "Linked pull requests"
+        },
+        "Milestone": {
+          "dataType": "MILESTONE",
+          "id": "PVTF_lADODdfJoc4BrHRxzhpbaQE",
+          "name": "Milestone"
+        },
+        "Objective": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4BrHRxzhpbcT0",
+          "name": "Objective",
+          "options": [
+            {
+              "id": "b7f6cfa9",
+              "name": "r1-core-consumer-launch"
+            },
+            {
+              "id": "61a8e208",
+              "name": "r2-kitchen-pantry-rescue"
+            },
+            {
+              "id": "9ce83ee6",
+              "name": "r3-adult-household-plating"
+            },
+            {
+              "id": "cac8dd1a",
+              "name": "r4-retail-connectors-garmin"
+            },
+            {
+              "id": "0e097ce2",
+              "name": "r5-coach-pro-web"
+            },
+            {
+              "id": "5ff653d9",
+              "name": "r6-social-commons"
+            },
+            {
+              "id": "ab73fc19",
+              "name": "r7-teen-and-under13-youth"
+            },
+            {
+              "id": "57730958",
+              "name": "r8-consented-research-science"
+            }
+          ]
+        },
+        "Parent issue": {
+          "dataType": "PARENT_ISSUE",
+          "id": "PVTF_lADODdfJoc4BrHRxzhpbaQk",
+          "name": "Parent issue"
+        },
+        "Priority": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4BrHRxzhpbcT4",
+          "name": "Priority",
+          "options": [
+            {
+              "id": "2fe166b6",
+              "name": "P0"
+            },
+            {
+              "id": "3ebe5cc5",
+              "name": "P1"
+            },
+            {
+              "id": "eb8d72a4",
+              "name": "P2"
+            },
+            {
+              "id": "faba57e3",
+              "name": "P3"
+            }
+          ]
+        },
+        "Repository": {
+          "dataType": "REPOSITORY",
+          "id": "PVTF_lADODdfJoc4BrHRxzhpbaQM",
+          "name": "Repository"
+        },
+        "Reviewers": {
+          "dataType": "REVIEWERS",
+          "id": "PVTF_lADODdfJoc4BrHRxzhpbaQc",
+          "name": "Reviewers"
+        },
+        "Stage": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4BrHRxzhpbcTY",
+          "name": "Stage",
+          "options": [
+            {
+              "id": "73e2237e",
+              "name": "Active"
+            },
+            {
+              "id": "936cb49f",
+              "name": "Intake"
+            },
+            {
+              "id": "013397a1",
+              "name": "Planning"
+            },
+            {
+              "id": "834ee282",
+              "name": "Retro"
+            },
+            {
+              "id": "2c0eab12",
+              "name": "Shaping"
+            },
+            {
+              "id": "585fa7eb",
+              "name": "Verify"
+            }
+          ]
+        },
+        "Status": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4BrHRxzhpbaPs",
+          "name": "Status",
+          "options": [
+            {
+              "id": "510dd6b1",
+              "name": "Awaiting operator input"
+            },
+            {
+              "id": "69241cc0",
+              "name": "Awaiting verification"
+            },
+            {
+              "id": "0867bf7c",
+              "name": "Backlog"
+            },
+            {
+              "id": "5c0962fb",
+              "name": "Blocked"
+            },
+            {
+              "id": "02072cc6",
+              "name": "Capturing"
+            },
+            {
+              "id": "4f9e3d51",
+              "name": "Capturing learnings"
+            },
+            {
+              "id": "8d1581df",
+              "name": "Closeout"
+            },
+            {
+              "id": "6e98d4b9",
+              "name": "Code review"
+            },
+            {
+              "id": "fafd5d85",
+              "name": "Defining requirements"
+            },
+            {
+              "id": "5085fb5a",
+              "name": "Deploying to non-production"
+            },
+            {
+              "id": "ddd6ad7d",
+              "name": "Design review"
+            },
+            {
+              "id": "c33e5b33",
+              "name": "Designing"
+            },
+            {
+              "id": "869e3068",
+              "name": "Discovering"
+            },
+            {
+              "id": "ccb2e271",
+              "name": "Execution planning"
+            },
+            {
+              "id": "8bf4b055",
+              "name": "Gathering evidence"
+            },
+            {
+              "id": "efb9fdf0",
+              "name": "Implementing"
+            },
+            {
+              "id": "ad0ab3ce",
+              "name": "Integrating"
+            },
+            {
+              "id": "9605f5d2",
+              "name": "Needs clarification"
+            },
+            {
+              "id": "66af218e",
+              "name": "Ready for Active"
+            },
+            {
+              "id": "0be195f9",
+              "name": "Ready for Planning"
+            },
+            {
+              "id": "575ad958",
+              "name": "Ready to close"
+            },
+            {
+              "id": "bb61fbbb",
+              "name": "Ready to merge"
+            },
+            {
+              "id": "3e1ed0b1",
+              "name": "Repairing"
+            },
+            {
+              "id": "11c39f90",
+              "name": "Triage"
+            },
+            {
+              "id": "d2e9f6c8",
+              "name": "Verification failed"
+            },
+            {
+              "id": "214d367e",
+              "name": "Verifying"
+            }
+          ]
+        },
+        "Sub-issues progress": {
+          "dataType": "SUB_ISSUES_PROGRESS",
+          "id": "PVTF_lADODdfJoc4BrHRxzhpbaQs",
+          "name": "Sub-issues progress"
+        },
+        "Title": {
+          "dataType": "TITLE",
+          "id": "PVTF_lADODdfJoc4BrHRxzhpbaPc",
+          "name": "Title"
+        },
+        "Updated": {
+          "dataType": "UPDATED",
+          "id": "PVTF_lADODdfJoc4BrHRxzhpbaRA",
+          "name": "Updated"
+        }
+      },
+      "id": "PVT_kwDODdfJoc4BrHRx",
+      "number": 19,
+      "title": "Caliber"
+    },
     "campps": {
       "fields": {
         "Assignees": {
@@ -869,6 +1180,10 @@
             {
               "id": "7e132afe",
               "name": "cyber-security-audit"
+            },
+            {
+              "id": "ce1871ea",
+              "name": "security-compliance"
             }
           ]
         },
@@ -1116,6 +1431,10 @@
             {
               "id": "6d82553d",
               "name": "cognitive-lab-builder"
+            },
+            {
+              "id": "3a9230dd",
+              "name": "security-compliance"
             }
           ]
         },
@@ -1357,27 +1676,35 @@
           "name": "Objective",
           "options": [
             {
-              "id": "7dfe7a6a",
+              "id": "99f9d9e0",
               "name": "The Norns: Next Horizon"
             },
             {
-              "id": "8a0a7c00",
+              "id": "a1335826",
               "name": "company-interface"
             },
             {
-              "id": "189cf10f",
+              "id": "b429c4d1",
+              "name": "heimdall-watchman-template"
+            },
+            {
+              "id": "5ebc3693",
+              "name": "security-remediation"
+            },
+            {
+              "id": "d3225686",
               "name": "team-freya"
             },
             {
-              "id": "e5db6af8",
+              "id": "e1720243",
               "name": "team-heimdall"
             },
             {
-              "id": "4050b3fb",
+              "id": "277fe3f7",
               "name": "team-mimir"
             },
             {
-              "id": "48ee00ed",
+              "id": "24bfd45d",
               "name": "team-njord"
             }
           ]
@@ -1582,6 +1909,261 @@
       "number": 11,
       "title": "Infiquetra Company"
     },
+    "eval-foundry": {
+      "fields": {
+        "Assignees": {
+          "dataType": "ASSIGNEES",
+          "id": "PVTF_lADODdfJoc4BtZ7ezhrjkxw",
+          "name": "Assignees"
+        },
+        "Closed": {
+          "dataType": "CLOSED",
+          "id": "PVTF_lADODdfJoc4BtZ7ezhrjkyg",
+          "name": "Closed"
+        },
+        "Created": {
+          "dataType": "CREATED",
+          "id": "PVTF_lADODdfJoc4BtZ7ezhrjkyY",
+          "name": "Created"
+        },
+        "Labels": {
+          "dataType": "LABELS",
+          "id": "PVTF_lADODdfJoc4BtZ7ezhrjkx4",
+          "name": "Labels"
+        },
+        "Linked pull requests": {
+          "dataType": "LINKED_PULL_REQUESTS",
+          "id": "PVTF_lADODdfJoc4BtZ7ezhrjkx8",
+          "name": "Linked pull requests"
+        },
+        "Milestone": {
+          "dataType": "MILESTONE",
+          "id": "PVTF_lADODdfJoc4BtZ7ezhrjkyA",
+          "name": "Milestone"
+        },
+        "Objective": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4BtZ7ezhrjlfY",
+          "name": "Objective",
+          "options": [
+            {
+              "id": "52ddd45e",
+              "name": "argus-corpus"
+            },
+            {
+              "id": "fdca8a0a",
+              "name": "campps-corpus"
+            },
+            {
+              "id": "2c4e3694",
+              "name": "foundry-core"
+            },
+            {
+              "id": "f4569077",
+              "name": "pip-corpus"
+            }
+          ]
+        },
+        "Parent issue": {
+          "dataType": "PARENT_ISSUE",
+          "id": "PVTF_lADODdfJoc4BtZ7ezhrjkyQ",
+          "name": "Parent issue"
+        },
+        "Priority": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4BtZ7ezhrjlfc",
+          "name": "Priority",
+          "options": [
+            {
+              "id": "add445df",
+              "name": "P0"
+            },
+            {
+              "id": "0997a720",
+              "name": "P1"
+            },
+            {
+              "id": "856c6cd9",
+              "name": "P2"
+            },
+            {
+              "id": "3fb9869c",
+              "name": "P3"
+            }
+          ]
+        },
+        "Repository": {
+          "dataType": "REPOSITORY",
+          "id": "PVTF_lADODdfJoc4BtZ7ezhrjkyE",
+          "name": "Repository"
+        },
+        "Reviewers": {
+          "dataType": "REVIEWERS",
+          "id": "PVTF_lADODdfJoc4BtZ7ezhrjkyM",
+          "name": "Reviewers"
+        },
+        "Stage": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4BtZ7ezhrjlfU",
+          "name": "Stage",
+          "options": [
+            {
+              "id": "779832e4",
+              "name": "Active"
+            },
+            {
+              "id": "54c3ba79",
+              "name": "Intake"
+            },
+            {
+              "id": "d4a17b66",
+              "name": "Planning"
+            },
+            {
+              "id": "ce36a090",
+              "name": "Retro"
+            },
+            {
+              "id": "7248adf8",
+              "name": "Shaping"
+            },
+            {
+              "id": "46255ad2",
+              "name": "Verify"
+            }
+          ]
+        },
+        "Status": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4BtZ7ezhrjkx0",
+          "name": "Status",
+          "options": [
+            {
+              "id": "30bb1127",
+              "name": "Awaiting operator input"
+            },
+            {
+              "id": "a2fd26c8",
+              "name": "Awaiting verification"
+            },
+            {
+              "id": "a1e0e126",
+              "name": "Backlog"
+            },
+            {
+              "id": "105076b6",
+              "name": "Blocked"
+            },
+            {
+              "id": "711d3c78",
+              "name": "Capturing"
+            },
+            {
+              "id": "d0947f64",
+              "name": "Capturing learnings"
+            },
+            {
+              "id": "be830e34",
+              "name": "Closeout"
+            },
+            {
+              "id": "81fe31e4",
+              "name": "Code review"
+            },
+            {
+              "id": "4b750190",
+              "name": "Defining requirements"
+            },
+            {
+              "id": "495bbaa4",
+              "name": "Deploying to non-production"
+            },
+            {
+              "id": "a67db2e4",
+              "name": "Design review"
+            },
+            {
+              "id": "22ae669f",
+              "name": "Designing"
+            },
+            {
+              "id": "842312b4",
+              "name": "Discovering"
+            },
+            {
+              "id": "337ec396",
+              "name": "Execution planning"
+            },
+            {
+              "id": "d7d56013",
+              "name": "Gathering evidence"
+            },
+            {
+              "id": "87b08535",
+              "name": "Implementing"
+            },
+            {
+              "id": "fdf376cf",
+              "name": "Integrating"
+            },
+            {
+              "id": "317599fc",
+              "name": "Needs clarification"
+            },
+            {
+              "id": "b582aca3",
+              "name": "Ready for Active"
+            },
+            {
+              "id": "5c7d7906",
+              "name": "Ready for Planning"
+            },
+            {
+              "id": "acb4a325",
+              "name": "Ready to close"
+            },
+            {
+              "id": "624a7d96",
+              "name": "Ready to merge"
+            },
+            {
+              "id": "a252be74",
+              "name": "Repairing"
+            },
+            {
+              "id": "423fedb3",
+              "name": "Triage"
+            },
+            {
+              "id": "25ababa8",
+              "name": "Verification failed"
+            },
+            {
+              "id": "4dd0e7fe",
+              "name": "Verifying"
+            }
+          ]
+        },
+        "Sub-issues progress": {
+          "dataType": "SUB_ISSUES_PROGRESS",
+          "id": "PVTF_lADODdfJoc4BtZ7ezhrjkyU",
+          "name": "Sub-issues progress"
+        },
+        "Title": {
+          "dataType": "TITLE",
+          "id": "PVTF_lADODdfJoc4BtZ7ezhrjkxs",
+          "name": "Title"
+        },
+        "Updated": {
+          "dataType": "UPDATED",
+          "id": "PVTF_lADODdfJoc4BtZ7ezhrjkyc",
+          "name": "Updated"
+        }
+      },
+      "id": "PVT_kwDODdfJoc4BtZ7e",
+      "number": 24,
+      "title": "Eval Foundry"
+    },
     "eve-mimir": {
       "fields": {
         "Assignees": {
@@ -1626,6 +2208,30 @@
             {
               "id": "ad5e73f9",
               "name": "industry-and-pi"
+            },
+            {
+              "id": "4d6e9207",
+              "name": "mining-corp-and-campaigns"
+            },
+            {
+              "id": "ff4a6974",
+              "name": "pantry-and-industry-dag"
+            },
+            {
+              "id": "2d77d707",
+              "name": "sde-http-and-log-daemon"
+            },
+            {
+              "id": "2d102109",
+              "name": "starmap-3d-and-intel"
+            },
+            {
+              "id": "37774c58",
+              "name": "ui-foundation-and-tooling"
+            },
+            {
+              "id": "983f3539",
+              "name": "visual-fitting-and-aar"
             }
           ]
         },
@@ -1875,8 +2481,16 @@
               "name": "aws-infra"
             },
             {
+              "id": "ddb4f82d",
+              "name": "colab-model-provider"
+            },
+            {
               "id": "880de4b2",
               "name": "home-lab"
+            },
+            {
+              "id": "87cc22c8",
+              "name": "security-compliance"
             },
             {
               "id": "3abcb84a",
@@ -2092,6 +2706,755 @@
       "number": 15,
       "title": "Home Lab"
     },
+    "infiquetra-sdlc": {
+      "fields": {
+        "Assignees": {
+          "dataType": "ASSIGNEES",
+          "id": "PVTF_lADODdfJoc4Bsz5uzhrAPlA",
+          "name": "Assignees"
+        },
+        "Closed": {
+          "dataType": "CLOSED",
+          "id": "PVTF_lADODdfJoc4Bsz5uzhrAPnQ",
+          "name": "Closed"
+        },
+        "Created": {
+          "dataType": "CREATED",
+          "id": "PVTF_lADODdfJoc4Bsz5uzhrAPm4",
+          "name": "Created"
+        },
+        "Labels": {
+          "dataType": "LABELS",
+          "id": "PVTF_lADODdfJoc4Bsz5uzhrAPlY",
+          "name": "Labels"
+        },
+        "Linked pull requests": {
+          "dataType": "LINKED_PULL_REQUESTS",
+          "id": "PVTF_lADODdfJoc4Bsz5uzhrAPlk",
+          "name": "Linked pull requests"
+        },
+        "Milestone": {
+          "dataType": "MILESTONE",
+          "id": "PVTF_lADODdfJoc4Bsz5uzhrAPl0",
+          "name": "Milestone"
+        },
+        "Objective": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bsz5uzhrAP3o",
+          "name": "Objective",
+          "options": [
+            {
+              "id": "c4b92721",
+              "name": "public-sdlc-pages"
+            },
+            {
+              "id": "0daef608",
+              "name": "sdlc-governance-and-hygiene"
+            }
+          ]
+        },
+        "Parent issue": {
+          "dataType": "PARENT_ISSUE",
+          "id": "PVTF_lADODdfJoc4Bsz5uzhrAPmg",
+          "name": "Parent issue"
+        },
+        "Priority": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bsz5uzhrAP38",
+          "name": "Priority",
+          "options": [
+            {
+              "id": "eaa535fb",
+              "name": "P0"
+            },
+            {
+              "id": "cb412dbc",
+              "name": "P1"
+            },
+            {
+              "id": "f236c0c6",
+              "name": "P2"
+            },
+            {
+              "id": "0f239c9e",
+              "name": "P3"
+            }
+          ]
+        },
+        "Repository": {
+          "dataType": "REPOSITORY",
+          "id": "PVTF_lADODdfJoc4Bsz5uzhrAPl8",
+          "name": "Repository"
+        },
+        "Reviewers": {
+          "dataType": "REVIEWERS",
+          "id": "PVTF_lADODdfJoc4Bsz5uzhrAPmU",
+          "name": "Reviewers"
+        },
+        "Stage": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bsz5uzhrAP3k",
+          "name": "Stage",
+          "options": [
+            {
+              "id": "2b4aff2e",
+              "name": "Active"
+            },
+            {
+              "id": "ff1c4d4c",
+              "name": "Intake"
+            },
+            {
+              "id": "d73e70d5",
+              "name": "Planning"
+            },
+            {
+              "id": "a13212fc",
+              "name": "Retro"
+            },
+            {
+              "id": "f60ac183",
+              "name": "Shaping"
+            },
+            {
+              "id": "f3317084",
+              "name": "Verify"
+            }
+          ]
+        },
+        "Status": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bsz5uzhrAPlM",
+          "name": "Status",
+          "options": [
+            {
+              "id": "e6c7ec7e",
+              "name": "Awaiting operator input"
+            },
+            {
+              "id": "08f7e092",
+              "name": "Awaiting verification"
+            },
+            {
+              "id": "80012b60",
+              "name": "Backlog"
+            },
+            {
+              "id": "9e7d1c40",
+              "name": "Blocked"
+            },
+            {
+              "id": "ed4d8d40",
+              "name": "Capturing"
+            },
+            {
+              "id": "c8bfcf88",
+              "name": "Capturing learnings"
+            },
+            {
+              "id": "4893af0e",
+              "name": "Closeout"
+            },
+            {
+              "id": "9c1e1a64",
+              "name": "Code review"
+            },
+            {
+              "id": "09a98c38",
+              "name": "Defining requirements"
+            },
+            {
+              "id": "045c46ec",
+              "name": "Deploying to non-production"
+            },
+            {
+              "id": "f0762030",
+              "name": "Design review"
+            },
+            {
+              "id": "c20d5888",
+              "name": "Designing"
+            },
+            {
+              "id": "19f4253d",
+              "name": "Discovering"
+            },
+            {
+              "id": "cb5c7057",
+              "name": "Execution planning"
+            },
+            {
+              "id": "5dd555ff",
+              "name": "Gathering evidence"
+            },
+            {
+              "id": "a3815a88",
+              "name": "Implementing"
+            },
+            {
+              "id": "bd63b4bb",
+              "name": "Integrating"
+            },
+            {
+              "id": "407ab8ed",
+              "name": "Needs clarification"
+            },
+            {
+              "id": "c9996aa9",
+              "name": "Ready for Active"
+            },
+            {
+              "id": "1089e418",
+              "name": "Ready for Planning"
+            },
+            {
+              "id": "37e42553",
+              "name": "Ready to close"
+            },
+            {
+              "id": "c61d62ee",
+              "name": "Ready to merge"
+            },
+            {
+              "id": "c5a52b6f",
+              "name": "Repairing"
+            },
+            {
+              "id": "a9afa824",
+              "name": "Triage"
+            },
+            {
+              "id": "2f91e61b",
+              "name": "Verification failed"
+            },
+            {
+              "id": "24dd4691",
+              "name": "Verifying"
+            }
+          ]
+        },
+        "Sub-issues progress": {
+          "dataType": "SUB_ISSUES_PROGRESS",
+          "id": "PVTF_lADODdfJoc4Bsz5uzhrAPms",
+          "name": "Sub-issues progress"
+        },
+        "Title": {
+          "dataType": "TITLE",
+          "id": "PVTF_lADODdfJoc4Bsz5uzhrAPk4",
+          "name": "Title"
+        },
+        "Updated": {
+          "dataType": "UPDATED",
+          "id": "PVTF_lADODdfJoc4Bsz5uzhrAPnE",
+          "name": "Updated"
+        }
+      },
+      "id": "PVT_kwDODdfJoc4Bsz5u",
+      "number": 22,
+      "title": "Infiquetra SDLC"
+    },
+    "infiquetra-website": {
+      "fields": {
+        "Assignees": {
+          "dataType": "ASSIGNEES",
+          "id": "PVTF_lADODdfJoc4BsR6KzhqgxuQ",
+          "name": "Assignees"
+        },
+        "Closed": {
+          "dataType": "CLOSED",
+          "id": "PVTF_lADODdfJoc4BsR6KzhqgxvA",
+          "name": "Closed"
+        },
+        "Created": {
+          "dataType": "CREATED",
+          "id": "PVTF_lADODdfJoc4BsR6Kzhqgxu4",
+          "name": "Created"
+        },
+        "Labels": {
+          "dataType": "LABELS",
+          "id": "PVTF_lADODdfJoc4BsR6KzhqgxuY",
+          "name": "Labels"
+        },
+        "Linked pull requests": {
+          "dataType": "LINKED_PULL_REQUESTS",
+          "id": "PVTF_lADODdfJoc4BsR6Kzhqgxuc",
+          "name": "Linked pull requests"
+        },
+        "Milestone": {
+          "dataType": "MILESTONE",
+          "id": "PVTF_lADODdfJoc4BsR6Kzhqgxug",
+          "name": "Milestone"
+        },
+        "Objective": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4BsR6KzhqgxvI",
+          "name": "Objective",
+          "options": [
+            {
+              "id": "fa1f0a98",
+              "name": "company-websites"
+            }
+          ]
+        },
+        "Parent issue": {
+          "dataType": "PARENT_ISSUE",
+          "id": "PVTF_lADODdfJoc4BsR6Kzhqgxuw",
+          "name": "Parent issue"
+        },
+        "Priority": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4BsR6KzhqgxvQ",
+          "name": "Priority",
+          "options": [
+            {
+              "id": "87b984be",
+              "name": "P0"
+            },
+            {
+              "id": "a9ab83f5",
+              "name": "P1"
+            },
+            {
+              "id": "a08c54d3",
+              "name": "P2"
+            },
+            {
+              "id": "a0300150",
+              "name": "P3"
+            }
+          ]
+        },
+        "Repository": {
+          "dataType": "REPOSITORY",
+          "id": "PVTF_lADODdfJoc4BsR6Kzhqgxuk",
+          "name": "Repository"
+        },
+        "Reviewers": {
+          "dataType": "REVIEWERS",
+          "id": "PVTF_lADODdfJoc4BsR6Kzhqgxus",
+          "name": "Reviewers"
+        },
+        "Stage": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4BsR6KzhqgxvU",
+          "name": "Stage",
+          "options": [
+            {
+              "id": "b8cbb9e8",
+              "name": "Active"
+            },
+            {
+              "id": "6ecd6d99",
+              "name": "Intake"
+            },
+            {
+              "id": "0110ecfb",
+              "name": "Planning"
+            },
+            {
+              "id": "4a98ee2a",
+              "name": "Retro"
+            },
+            {
+              "id": "a5adf484",
+              "name": "Shaping"
+            },
+            {
+              "id": "96794685",
+              "name": "Verify"
+            }
+          ]
+        },
+        "Status": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4BsR6KzhqgxuU",
+          "name": "Status",
+          "options": [
+            {
+              "id": "86ba5ee8",
+              "name": "Awaiting operator input"
+            },
+            {
+              "id": "1aa600b2",
+              "name": "Awaiting verification"
+            },
+            {
+              "id": "f0be75c3",
+              "name": "Backlog"
+            },
+            {
+              "id": "79c15f4e",
+              "name": "Blocked"
+            },
+            {
+              "id": "9239ec92",
+              "name": "Capturing"
+            },
+            {
+              "id": "95ab7d05",
+              "name": "Capturing learnings"
+            },
+            {
+              "id": "fcf6b3c9",
+              "name": "Closeout"
+            },
+            {
+              "id": "ad484043",
+              "name": "Code review"
+            },
+            {
+              "id": "c1f4d3bb",
+              "name": "Defining requirements"
+            },
+            {
+              "id": "ed18dc07",
+              "name": "Deploying to non-production"
+            },
+            {
+              "id": "a2701848",
+              "name": "Design review"
+            },
+            {
+              "id": "83c86a11",
+              "name": "Designing"
+            },
+            {
+              "id": "370f1923",
+              "name": "Discovering"
+            },
+            {
+              "id": "e0e20f12",
+              "name": "Execution planning"
+            },
+            {
+              "id": "feacfdc7",
+              "name": "Gathering evidence"
+            },
+            {
+              "id": "c7334029",
+              "name": "Implementing"
+            },
+            {
+              "id": "6455a585",
+              "name": "Integrating"
+            },
+            {
+              "id": "c6445791",
+              "name": "Needs clarification"
+            },
+            {
+              "id": "a53eca31",
+              "name": "Ready for Active"
+            },
+            {
+              "id": "8c1ce286",
+              "name": "Ready for Planning"
+            },
+            {
+              "id": "b94c96a2",
+              "name": "Ready to close"
+            },
+            {
+              "id": "c49bde44",
+              "name": "Ready to merge"
+            },
+            {
+              "id": "9919204d",
+              "name": "Repairing"
+            },
+            {
+              "id": "ad4588e7",
+              "name": "Triage"
+            },
+            {
+              "id": "0882ff8b",
+              "name": "Verification failed"
+            },
+            {
+              "id": "6f1bf968",
+              "name": "Verifying"
+            }
+          ]
+        },
+        "Sub-issues progress": {
+          "dataType": "SUB_ISSUES_PROGRESS",
+          "id": "PVTF_lADODdfJoc4BsR6Kzhqgxu0",
+          "name": "Sub-issues progress"
+        },
+        "Title": {
+          "dataType": "TITLE",
+          "id": "PVTF_lADODdfJoc4BsR6KzhqgxuM",
+          "name": "Title"
+        },
+        "Updated": {
+          "dataType": "UPDATED",
+          "id": "PVTF_lADODdfJoc4BsR6Kzhqgxu8",
+          "name": "Updated"
+        }
+      },
+      "id": "PVT_kwDODdfJoc4BsR6K",
+      "number": 20,
+      "title": "Infiquetra Website"
+    },
+    "pip-learning-studio": {
+      "fields": {
+        "Assignees": {
+          "dataType": "ASSIGNEES",
+          "id": "PVTF_lADODdfJoc4Bsrefzhq4eu4",
+          "name": "Assignees"
+        },
+        "Closed": {
+          "dataType": "CLOSED",
+          "id": "PVTF_lADODdfJoc4Bsrefzhq4evo",
+          "name": "Closed"
+        },
+        "Created": {
+          "dataType": "CREATED",
+          "id": "PVTF_lADODdfJoc4Bsrefzhq4evg",
+          "name": "Created"
+        },
+        "Labels": {
+          "dataType": "LABELS",
+          "id": "PVTF_lADODdfJoc4Bsrefzhq4evA",
+          "name": "Labels"
+        },
+        "Linked pull requests": {
+          "dataType": "LINKED_PULL_REQUESTS",
+          "id": "PVTF_lADODdfJoc4Bsrefzhq4evE",
+          "name": "Linked pull requests"
+        },
+        "Milestone": {
+          "dataType": "MILESTONE",
+          "id": "PVTF_lADODdfJoc4Bsrefzhq4evI",
+          "name": "Milestone"
+        },
+        "Objective": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bsrefzhq4evw",
+          "name": "Objective",
+          "options": [
+            {
+              "id": "44ae06c9",
+              "name": "pip-adaptive-pedagogy"
+            },
+            {
+              "id": "49ab7a77",
+              "name": "pip-no-silent-failures"
+            },
+            {
+              "id": "d9edb200",
+              "name": "pip-replayable-sessions"
+            },
+            {
+              "id": "a5ff44f8",
+              "name": "pip-text-platform"
+            },
+            {
+              "id": "0493c377",
+              "name": "pip-voice-cost-and-speaker"
+            }
+          ]
+        },
+        "Parent issue": {
+          "dataType": "PARENT_ISSUE",
+          "id": "PVTF_lADODdfJoc4Bsrefzhq4evY",
+          "name": "Parent issue"
+        },
+        "Priority": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bsrefzhq4ev0",
+          "name": "Priority",
+          "options": [
+            {
+              "id": "2fe166b6",
+              "name": "P0"
+            },
+            {
+              "id": "3ebe5cc5",
+              "name": "P1"
+            },
+            {
+              "id": "eb8d72a4",
+              "name": "P2"
+            },
+            {
+              "id": "faba57e3",
+              "name": "P3"
+            }
+          ]
+        },
+        "Repository": {
+          "dataType": "REPOSITORY",
+          "id": "PVTF_lADODdfJoc4Bsrefzhq4evM",
+          "name": "Repository"
+        },
+        "Reviewers": {
+          "dataType": "REVIEWERS",
+          "id": "PVTF_lADODdfJoc4Bsrefzhq4evU",
+          "name": "Reviewers"
+        },
+        "Stage": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bsrefzhq4evs",
+          "name": "Stage",
+          "options": [
+            {
+              "id": "73e2237e",
+              "name": "Active"
+            },
+            {
+              "id": "936cb49f",
+              "name": "Intake"
+            },
+            {
+              "id": "013397a1",
+              "name": "Planning"
+            },
+            {
+              "id": "834ee282",
+              "name": "Retro"
+            },
+            {
+              "id": "2c0eab12",
+              "name": "Shaping"
+            },
+            {
+              "id": "585fa7eb",
+              "name": "Verify"
+            }
+          ]
+        },
+        "Status": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bsrefzhq4eu8",
+          "name": "Status",
+          "options": [
+            {
+              "id": "510dd6b1",
+              "name": "Awaiting operator input"
+            },
+            {
+              "id": "69241cc0",
+              "name": "Awaiting verification"
+            },
+            {
+              "id": "0867bf7c",
+              "name": "Backlog"
+            },
+            {
+              "id": "5c0962fb",
+              "name": "Blocked"
+            },
+            {
+              "id": "02072cc6",
+              "name": "Capturing"
+            },
+            {
+              "id": "4f9e3d51",
+              "name": "Capturing learnings"
+            },
+            {
+              "id": "8d1581df",
+              "name": "Closeout"
+            },
+            {
+              "id": "6e98d4b9",
+              "name": "Code review"
+            },
+            {
+              "id": "fafd5d85",
+              "name": "Defining requirements"
+            },
+            {
+              "id": "5085fb5a",
+              "name": "Deploying to non-production"
+            },
+            {
+              "id": "ddd6ad7d",
+              "name": "Design review"
+            },
+            {
+              "id": "c33e5b33",
+              "name": "Designing"
+            },
+            {
+              "id": "869e3068",
+              "name": "Discovering"
+            },
+            {
+              "id": "ccb2e271",
+              "name": "Execution planning"
+            },
+            {
+              "id": "8bf4b055",
+              "name": "Gathering evidence"
+            },
+            {
+              "id": "efb9fdf0",
+              "name": "Implementing"
+            },
+            {
+              "id": "ad0ab3ce",
+              "name": "Integrating"
+            },
+            {
+              "id": "9605f5d2",
+              "name": "Needs clarification"
+            },
+            {
+              "id": "66af218e",
+              "name": "Ready for Active"
+            },
+            {
+              "id": "0be195f9",
+              "name": "Ready for Planning"
+            },
+            {
+              "id": "575ad958",
+              "name": "Ready to close"
+            },
+            {
+              "id": "bb61fbbb",
+              "name": "Ready to merge"
+            },
+            {
+              "id": "3e1ed0b1",
+              "name": "Repairing"
+            },
+            {
+              "id": "11c39f90",
+              "name": "Triage"
+            },
+            {
+              "id": "d2e9f6c8",
+              "name": "Verification failed"
+            },
+            {
+              "id": "214d367e",
+              "name": "Verifying"
+            }
+          ]
+        },
+        "Sub-issues progress": {
+          "dataType": "SUB_ISSUES_PROGRESS",
+          "id": "PVTF_lADODdfJoc4Bsrefzhq4evc",
+          "name": "Sub-issues progress"
+        },
+        "Title": {
+          "dataType": "TITLE",
+          "id": "PVTF_lADODdfJoc4Bsrefzhq4eu0",
+          "name": "Title"
+        },
+        "Updated": {
+          "dataType": "UPDATED",
+          "id": "PVTF_lADODdfJoc4Bsrefzhq4evk",
+          "name": "Updated"
+        }
+      },
+      "id": "PVT_kwDODdfJoc4Bsref",
+      "number": 21,
+      "title": "Pip Learning Studio"
+    },
     "sovereign-circuit": {
       "fields": {
         "Assignees": {
@@ -2130,8 +3493,28 @@
           "name": "Objective",
           "options": [
             {
+              "id": "e071f33c",
+              "name": "look-1-closeout"
+            },
+            {
+              "id": "244f735e",
+              "name": "look-2-builders-hour"
+            },
+            {
+              "id": "5ea4f467",
+              "name": "look-3-race-and-world"
+            },
+            {
+              "id": "359f4df8",
+              "name": "release-1-0"
+            },
+            {
               "id": "b6d32871",
               "name": "sovereign-circuit"
+            },
+            {
+              "id": "ea91cb34",
+              "name": "vertical-slice-alpha"
             }
           ]
         },
@@ -2373,11 +3756,39 @@
           "name": "Objective",
           "options": [
             {
-              "id": "bb5a078e",
+              "id": "0cd0d2cd",
+              "name": "Talaria v0.8.1"
+            },
+            {
+              "id": "f090289d",
+              "name": "Talaria v0.9.0"
+            },
+            {
+              "id": "684d0443",
+              "name": "Talaria v0.9.2"
+            },
+            {
+              "id": "d66dc01d",
+              "name": "Talaria v0.9.4"
+            },
+            {
+              "id": "21941f71",
+              "name": "Talaria v0.9.5"
+            },
+            {
+              "id": "053d74c0",
+              "name": "Talaria v1.0.0"
+            },
+            {
+              "id": "2b7bb12c",
               "name": "auralis"
             },
             {
-              "id": "76173761",
+              "id": "433bffac",
+              "name": "security-remediation"
+            },
+            {
+              "id": "31b99f21",
               "name": "talaria-core"
             }
           ]
@@ -2581,6 +3992,265 @@
       "id": "PVT_kwDODdfJoc4BrC-c",
       "number": 13,
       "title": "Talaria"
+    },
+    "voice-platform": {
+      "fields": {
+        "Assignees": {
+          "dataType": "ASSIGNEES",
+          "id": "PVTF_lADODdfJoc4Bs0O_zhrAjH4",
+          "name": "Assignees"
+        },
+        "Closed": {
+          "dataType": "CLOSED",
+          "id": "PVTF_lADODdfJoc4Bs0O_zhrAjKo",
+          "name": "Closed"
+        },
+        "Created": {
+          "dataType": "CREATED",
+          "id": "PVTF_lADODdfJoc4Bs0O_zhrAjKU",
+          "name": "Created"
+        },
+        "Labels": {
+          "dataType": "LABELS",
+          "id": "PVTF_lADODdfJoc4Bs0O_zhrAjIY",
+          "name": "Labels"
+        },
+        "Linked pull requests": {
+          "dataType": "LINKED_PULL_REQUESTS",
+          "id": "PVTF_lADODdfJoc4Bs0O_zhrAjIk",
+          "name": "Linked pull requests"
+        },
+        "Milestone": {
+          "dataType": "MILESTONE",
+          "id": "PVTF_lADODdfJoc4Bs0O_zhrAjIw",
+          "name": "Milestone"
+        },
+        "Objective": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bs0O_zhrAj3s",
+          "name": "Objective",
+          "options": [
+            {
+              "id": "159d5b14",
+              "name": "vf-foundry-and-studio"
+            },
+            {
+              "id": "9422b021",
+              "name": "vf-nvidia-benchmark-waves"
+            },
+            {
+              "id": "f782f16e",
+              "name": "vf-security-and-hygiene"
+            },
+            {
+              "id": "723bd294",
+              "name": "vf-v1-core-and-bootstrap"
+            },
+            {
+              "id": "78acfbc1",
+              "name": "vf-voice-listen-and-ears"
+            }
+          ]
+        },
+        "Parent issue": {
+          "dataType": "PARENT_ISSUE",
+          "id": "PVTF_lADODdfJoc4Bs0O_zhrAjJ0",
+          "name": "Parent issue"
+        },
+        "Priority": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bs0O_zhrAj34",
+          "name": "Priority",
+          "options": [
+            {
+              "id": "21c8abeb",
+              "name": "P0"
+            },
+            {
+              "id": "dececcd1",
+              "name": "P1"
+            },
+            {
+              "id": "11e167d7",
+              "name": "P2"
+            },
+            {
+              "id": "7ff33ef5",
+              "name": "P3"
+            }
+          ]
+        },
+        "Repository": {
+          "dataType": "REPOSITORY",
+          "id": "PVTF_lADODdfJoc4Bs0O_zhrAjJE",
+          "name": "Repository"
+        },
+        "Reviewers": {
+          "dataType": "REVIEWERS",
+          "id": "PVTF_lADODdfJoc4Bs0O_zhrAjJg",
+          "name": "Reviewers"
+        },
+        "Stage": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bs0O_zhrAj3c",
+          "name": "Stage",
+          "options": [
+            {
+              "id": "505b77a6",
+              "name": "Active"
+            },
+            {
+              "id": "22c11442",
+              "name": "Intake"
+            },
+            {
+              "id": "4fe74223",
+              "name": "Planning"
+            },
+            {
+              "id": "5f87b264",
+              "name": "Retro"
+            },
+            {
+              "id": "860aadac",
+              "name": "Shaping"
+            },
+            {
+              "id": "8b71558a",
+              "name": "Verify"
+            }
+          ]
+        },
+        "Status": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bs0O_zhrAjIM",
+          "name": "Status",
+          "options": [
+            {
+              "id": "f9671b63",
+              "name": "Awaiting operator input"
+            },
+            {
+              "id": "f7c2236e",
+              "name": "Awaiting verification"
+            },
+            {
+              "id": "1f326e87",
+              "name": "Backlog"
+            },
+            {
+              "id": "39eed516",
+              "name": "Blocked"
+            },
+            {
+              "id": "e6a9d411",
+              "name": "Capturing"
+            },
+            {
+              "id": "cc9e9a61",
+              "name": "Capturing learnings"
+            },
+            {
+              "id": "11772bde",
+              "name": "Closeout"
+            },
+            {
+              "id": "96488e97",
+              "name": "Code review"
+            },
+            {
+              "id": "124f57b2",
+              "name": "Defining requirements"
+            },
+            {
+              "id": "f1fd008d",
+              "name": "Deploying to non-production"
+            },
+            {
+              "id": "96732cd4",
+              "name": "Design review"
+            },
+            {
+              "id": "0f64da92",
+              "name": "Designing"
+            },
+            {
+              "id": "151c55dd",
+              "name": "Discovering"
+            },
+            {
+              "id": "f66e1712",
+              "name": "Execution planning"
+            },
+            {
+              "id": "68ed03ed",
+              "name": "Gathering evidence"
+            },
+            {
+              "id": "b85fe373",
+              "name": "Implementing"
+            },
+            {
+              "id": "a89f09b0",
+              "name": "Integrating"
+            },
+            {
+              "id": "ab3adfe5",
+              "name": "Needs clarification"
+            },
+            {
+              "id": "bd1f5b5f",
+              "name": "Ready for Active"
+            },
+            {
+              "id": "b8f66cf1",
+              "name": "Ready for Planning"
+            },
+            {
+              "id": "ec85fd51",
+              "name": "Ready to close"
+            },
+            {
+              "id": "49013d9b",
+              "name": "Ready to merge"
+            },
+            {
+              "id": "c316e529",
+              "name": "Repairing"
+            },
+            {
+              "id": "e0a79bac",
+              "name": "Triage"
+            },
+            {
+              "id": "7cde3b6f",
+              "name": "Verification failed"
+            },
+            {
+              "id": "ba4192c7",
+              "name": "Verifying"
+            }
+          ]
+        },
+        "Sub-issues progress": {
+          "dataType": "SUB_ISSUES_PROGRESS",
+          "id": "PVTF_lADODdfJoc4Bs0O_zhrAjKI",
+          "name": "Sub-issues progress"
+        },
+        "Title": {
+          "dataType": "TITLE",
+          "id": "PVTF_lADODdfJoc4Bs0O_zhrAjHw",
+          "name": "Title"
+        },
+        "Updated": {
+          "dataType": "UPDATED",
+          "id": "PVTF_lADODdfJoc4Bs0O_zhrAjKg",
+          "name": "Updated"
+        }
+      },
+      "id": "PVT_kwDODdfJoc4Bs0O_",
+      "number": 23,
+      "title": "Voice Platform"
     }
   }
 }

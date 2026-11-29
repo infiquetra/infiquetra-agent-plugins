@@ -75,6 +75,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
@@ -90,6 +91,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import triage_suggest  # noqa: E402 - must follow the sys.path line above
+import audit_cards  # noqa: E402
 
 # ===========================
 # CONFIGURATION
@@ -3912,7 +3914,10 @@ def flow_verify_label(
         _out(f"Label '{name}' already exists on {ORG}/{repo} (no-op).", fmt)
         return
 
-    # 404 — create the label
+    _out(_create_missing_label(repo, name, color, description), fmt)
+
+
+def _create_missing_label(repo: str, name: str, color: str | None, description: str | None) -> str:
     body: dict[str, str] = {"name": name}
     if color:
         body["color"] = color.lstrip("#")  # GH API rejects leading '#'
@@ -3923,12 +3928,8 @@ def flow_verify_label(
     except ApiAlreadyExistsError:
         # Race: another process created the label between our probe and POST.
         # Idempotency contract — treat as success.
-        _out(
-            f"Label '{name}' was just created (race detected; treating as no-op).",
-            fmt,
-        )
-        return
-    _out(f"Created label '{name}' on {ORG}/{repo}.", fmt)
+        return f"Label '{name}' was just created (race detected; treating as no-op)."
+    return f"Created label '{name}' on {ORG}/{repo}."
 
 
 # ===========================
@@ -7732,6 +7733,257 @@ def issue_create(
         )
 
 
+_AUDIT_PENDING = "<!-- security-audit:board-sync-pending -->"
+_AUDIT_BATCH_SIZE = 8
+_AUDIT_READBACK = """
+query($item: ID!) {
+  node(id: $item) {
+    ... on ProjectV2Item {
+      project { id }
+      content { ... on Issue { id } }
+      stage: fieldValueByName(name: "Stage") { ... on ProjectV2ItemFieldSingleSelectValue { optionId } }
+      status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { optionId } }
+      objective: fieldValueByName(name: "Objective") { ... on ProjectV2ItemFieldSingleSelectValue { optionId } }
+      priority: fieldValueByName(name: "Priority") { ... on ProjectV2ItemFieldSingleSelectValue { optionId } }
+    }
+  }
+}
+"""
+
+
+def _audit_sync(project_id: str, issue_id: str, options: dict) -> None:
+    """Retry only idempotent board operations, never an issue or comment POST."""
+
+    def sync_item() -> None:
+        result = _graphql(
+            QUERY_ADD_ITEM_TO_PROJECT, {"projectId": project_id, "contentId": issue_id}
+        )
+        item = result["addProjectV2ItemById"]["item"]
+        for field, option in options.values():
+            _set_project_field_value(project_id, field, option, item)
+        node = _graphql(_AUDIT_READBACK, {"item": item["id"]}).get("node") or {}
+        observed_project = (node.get("project") or {}).get("id")
+        observed_issue = (node.get("content") or {}).get("id")
+        if observed_project != project_id or observed_issue != issue_id:
+            raise RuntimeError(
+                f"Board readback did not return the expected issue and project for {issue_id}"
+            )
+        for name, (_, option) in options.items():
+            if (node.get(name.lower()) or {}).get("optionId") != option["id"]:
+                raise RuntimeError(f"Board readback mismatch for {name} on issue {issue_id}")
+
+    _fleet_commons("retry_backoff").retry_with_backoff(
+        sync_item,
+        max_attempts=3,
+        sleep=time.sleep,
+        is_retryable=lambda exc: (
+            isinstance(exc, ApiRateLimitedError)
+            or (isinstance(exc, GhApiError) and exc.status_code in {429, 500, 502, 503, 504})
+        ),
+    )
+
+
+def _audit_matches(repo: str, cards: list[audit_cards.AuditCard]) -> dict[str, dict]:
+    wanted = {card.fingerprint for card in cards}
+    matches: dict[str, dict] = {}
+    for issue in _rest_list_paginated(f"repos/{repo}/issues?state=all"):
+        if "pull_request" in issue:
+            continue
+        markers = audit_cards.MARKER.findall(issue.get("body") or "")
+        for fp in wanted.intersection(markers):
+            if fp in matches or len(markers) != 1:
+                raise RuntimeError(f"Ambiguous issue fingerprint {fp!r} in {repo}")
+            matches[fp] = issue
+    return matches
+
+
+def _audit_action(
+    repo: str, card: audit_cards.AuditCard, issue: dict | None, retire_rejected: bool
+) -> tuple[str, dict | None]:
+    if card.verdict != "rejected":
+        if issue is None:
+            return "create", None
+        if (
+            issue["state"] == "open"
+            and issue["body"].endswith(_AUDIT_PENDING)
+            and issue["title"].startswith(card.title.split()[0] + " ")
+        ):
+            return "resume", None
+        return "skip", None
+    if not retire_rejected or not issue or not issue["title"].startswith("[EXPLORATION] "):
+        return "skip", None
+    if issue["state"] != "open" and issue.get("state_reason") != "not_planned":
+        return "skip", None
+    # If closing succeeded but a later field write failed, the disposition
+    # comment records our unfinished retirement even on a now-closed issue.
+    comments = _rest_list_paginated(f"repos/{repo}/issues/{issue['number']}/comments")
+    suffix = f"{card.marker}\n{_AUDIT_PENDING}"
+    pending = next((c for c in comments
+                    if c["body"].startswith("Disposition: rejected\nClosure reason: NOT_PLANNED\n")
+                    and c["body"].endswith(suffix)), None)
+    return ("retire", pending) if issue["state"] == "open" or pending else ("skip", None)
+
+
+def _apply_audit_action(
+    repo: str,
+    card: audit_cards.AuditCard,
+    action: str,
+    issue: dict | None,
+    comment: dict | None,
+    project_id: str,
+    options: dict,
+) -> int:
+    base = f"repos/{repo}/issues"
+    if action == "create":
+        issue = _rest_post(
+            base,
+            {
+                "title": card.title,
+                "body": f"{card.body}\n{_AUDIT_PENDING}",
+                "labels": list(card.labels),
+            },
+        )
+    assert issue is not None
+    path = f"{base}/{issue['number']}"
+    current = _rest_get(path)
+    if (
+        "pull_request" in current
+        or current["node_id"] != issue["node_id"]
+        or audit_cards.MARKER.findall(current.get("body") or "") != [card.fingerprint]
+    ):
+        raise RuntimeError(f"Fingerprint or issue identity changed at {path}")
+    if action == "retire":
+        if not current["title"].startswith("[EXPLORATION] "):
+            raise RuntimeError(f"Expected an exploration at {path}")
+        if current["state"] != "open" and not (
+            comment and current.get("state_reason") == "not_planned"
+        ):
+            raise RuntimeError(f"Unexpected closed issue at {path}")
+        if comment is None:
+            disposition = f"Disposition: rejected\nClosure reason: NOT_PLANNED\n\n{card.body}"
+            comment = _rest_post(
+                f"{path}/comments", {"body": f"{disposition}\n\n{card.marker}\n{_AUDIT_PENDING}"}
+            )
+        if current["state"] == "open":
+            closed = _rest_patch(path, {"state": "closed", "state_reason": "not_planned"})
+            if (closed["state"], closed.get("state_reason")) != ("closed", "not_planned"):
+                raise RuntimeError(f"GitHub did not confirm NOT_PLANNED closure at {path}")
+    elif (
+        not current["body"].endswith(_AUDIT_PENDING)
+        or current["state"] != "open"
+        or not current["title"].startswith(card.title.split()[0] + " ")
+    ):
+        raise RuntimeError(f"Expected a pending audit issue at {path}")
+    if action != "retire":
+        labels = {label["name"] for label in current["labels"]}
+        if labels != set(card.labels):
+            raise RuntimeError(f"Expected labels {card.labels} at {path}, found {sorted(labels)}")
+    _audit_sync(project_id, current["node_id"], options)
+    if comment:
+        _rest_patch(
+            f"repos/{repo}/issues/comments/{comment['id']}",
+            {"body": comment["body"].removesuffix("\n" + _AUDIT_PENDING)},
+        )
+    else:
+        # Preserve edits made while the board was syncing.
+        body = _rest_get(path)["body"]
+        if audit_cards.MARKER.findall(body) != [card.fingerprint] or not body.endswith(
+            _AUDIT_PENDING
+        ):
+            raise RuntimeError(f"Pending issue changed during board sync at {path}")
+        _rest_patch(path, {"body": body.removesuffix("\n" + _AUDIT_PENDING)})
+    return current["number"]
+
+
+def audit_ingest(
+    findings: Path, repo: str, objective: str, apply: bool, retire_rejected: bool, fmt: str
+) -> None:
+    cards = audit_cards.read_cards(findings, objective)
+    for card in cards:
+        if card.verdict == "confirmed":
+            valid, errors = validate_card_body(card.body)
+            if not valid:
+                raise RuntimeError(f"Invalid defect {card.fingerprint}: {', '.join(errors)}")
+    mappings = _resolve_project_mappings(get_sdlc_path())
+    owner, sep, name = repo.partition("/")
+    if (
+        not sep
+        or owner.casefold() != ORG.casefold()
+        or owner.casefold() != str(mappings.get("organization")).casefold()
+    ):
+        raise RuntimeError("Expected owner/repo in the mapped GitHub organization")
+    boards = get_projects_for_repo({"project_mappings": mappings}, name)
+    if len(boards) != 1:
+        raise RuntimeError(f"Expected one board for {repo}, found {len(boards)}")
+    board = boards[0]
+    project_id, fields = get_project_fields(board["number"])
+    if not project_id:
+        raise RuntimeError(f"Could not resolve board {board['number']}")
+    by_name = {field["name"]: field for field in fields}
+    if len(by_name) != len(fields):
+        raise RuntimeError(f"Ambiguous field names on board {board['number']}")
+    matches = _audit_matches(repo, cards) if cards else {}
+    work = []
+    report = []
+    labels = set()
+    for card in cards:
+        issue = matches.get(card.fingerprint)
+        action, comment = _audit_action(repo, card, issue, retire_rejected)
+        entry = {"fingerprint": card.fingerprint, "action": action, "verdict": card.verdict}
+        report.append(entry)
+        if issue:
+            entry["number"] = issue["number"]
+        if action == "skip":
+            continue
+        entry.update(
+            title=card.title or issue["title"],
+            body=card.body,
+            fields=card.fields,
+            labels=card.labels,
+        )
+        options = {}
+        for key, value in card.fields.items():
+            if key not in by_name:
+                raise RuntimeError(f"Missing field {key} on board {board['number']}")
+            field = by_name[key]
+            options[key] = (field, _resolve_field_option(board["name"], key, field, value))
+        if action == "create":
+            labels.update(card.labels)
+        work.append((card, action, issue, comment, options, entry))
+    missing_labels = []
+    for label in sorted(labels):
+        try:
+            _rest_get(f"repos/{repo}/labels/{label}")
+        except ApiNotFoundError as exc:
+            if not apply:
+                raise RuntimeError(
+                    f"Missing label {label!r} in {repo}. Apply provisions canonical labels."
+                ) from exc
+            missing_labels.append(label)
+    if missing_labels:
+        catalog = {
+            label["name"]: label for label in load_config().get("labels", {}).get("labels", [])
+        }
+        for label in missing_labels:
+            if not catalog.get(label, {}).get("color"):
+                raise RuntimeError(f"Missing canonical label definition for {label!r}")
+        for label in missing_labels:
+            _create_missing_label(
+                name, label, catalog[label]["color"], catalog[label].get("description")
+            )
+    if apply:
+        for start in range(0, len(work), _AUDIT_BATCH_SIZE):
+            if start:
+                time.sleep(1)
+            for card, action, issue, comment, options, entry in work[
+                start : start + _AUDIT_BATCH_SIZE
+            ]:
+                entry["number"] = _apply_audit_action(
+                    repo, card, action, issue, comment, project_id, options
+                )
+    _out({"repo": repo, "board": board["number"], "dry_run": not apply, "actions": report}, fmt)
+
+
 def main() -> None:
     project_choices = _active_project_choices()
     parser = argparse.ArgumentParser(
@@ -7743,6 +7995,15 @@ def main() -> None:
     )
 
     subparsers = parser.add_subparsers(dest="resource", required=True)
+
+    audit = subparsers.add_parser("audit-ingest", help="Route validated security audit findings")
+    audit.add_argument("--findings", type=Path, required=True)
+    audit.add_argument("--repo", required=True, help="Mapped owner/repository")
+    audit.add_argument("--objective", required=True, help="Existing Objective option")
+    mode = audit.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="Preview actions (default)")
+    mode.add_argument("--apply", action="store_true", help="Write issues and board fields")
+    audit.add_argument("--retire-rejected", action="store_true", help="Retire matching explorations")
 
     # ===========================
     # BOARD
@@ -8301,7 +8562,9 @@ def main() -> None:
     fmt = args.format
 
     try:
-        if args.resource == "board":
+        if args.resource == "audit-ingest":
+            audit_ingest(args.findings, args.repo, args.objective, args.apply, args.retire_rejected, fmt)
+        elif args.resource == "board":
             if args.action == "view":
                 board_view(args.project, args.status, fmt)
             elif args.action == "add":

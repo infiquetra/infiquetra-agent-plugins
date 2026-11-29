@@ -115,7 +115,7 @@ ACTIVE_BOARD_KEYS = _active_board_keys()
 # nothing, which is the same failure class this module exists to catch. Assert
 # the list is populated, and pin the count so a board appearing or disappearing
 # is a deliberate edit rather than a quiet loss of coverage.
-EXPECTED_ACTIVE_BOARD_COUNT = 10
+EXPECTED_ACTIVE_BOARD_COUNT = 16
 
 
 def test_the_guard_actually_covers_the_active_boards() -> None:

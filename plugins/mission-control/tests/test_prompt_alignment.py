@@ -45,7 +45,7 @@ def test_sdlc_manager_metadata_and_marketplace_entry_match() -> None:
 
     assert plugin_json["name"] == "mission-control"
     assert (
-        plugin_json["version"] == "2.21.8"
+        plugin_json["version"] == "2.22.0"
     )  # 2.21.1: authored cut in this catalog; upstream at the import pin is 2.21.0.
     # 2.21.0: the Mount Olympus status vocabulary leaves agent-facing prose
     # and the board move --status help (issue 1042). Predecessor 2.20.0:
@@ -184,7 +184,7 @@ def test_asgard_campps_model_retires_olympus_as_active_target() -> None:
     schema = json.loads(_read(PLUGIN_ROOT / "config/sdlc-schema.json"))
     roles = schema["work_hierarchy"]["roles"]
 
-    assert schema["schema_version"] == "2026-11-10"
+    assert schema["schema_version"] == "2026-11-26"
     assert roles["objective"]["project_view_group_by"] == "Objective"
     assert roles["outcome"]["required_by_default"] is False
     assert roles["capability"]["default_parent_role"] is None

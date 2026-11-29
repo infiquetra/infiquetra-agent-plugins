@@ -53,6 +53,7 @@ MUTATING_VERBS = frozenset(
         "approve",
         "archive",
         "assign-mimir",
+        "audit-ingest",
         "auto-label",
         "close",
         "comment",
@@ -215,7 +216,7 @@ class PortableReadmeTests(unittest.TestCase):
         authored version the manifests declare. There is no provenance file
         to derive either number from."""
         manifest = json.loads((PACKAGE / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["version"], "2.21.8")
+        self.assertEqual(manifest["version"], "2.22.0")
         self.assertIn("(upstream plugin version 2.21.0)", self.text)
         self.assertFalse(PROVENANCE.is_file())
 

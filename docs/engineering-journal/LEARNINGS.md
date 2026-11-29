@@ -1,5 +1,20 @@
 # Learnings - infiquetra-agent-plugins
 
+## 2026-11-28
+
+### Select the vendored routing registry when verifying the published board census
+
+**Evidence.** During mission-control issue #369, the default live census returned 15
+boards. Running the same command with `INFIQUETRA_SDLC_PATH` pointing to the package
+returned all 16 boards in the pinned registry, including Eval Foundry (project #24).
+
+**Mechanism.** `plugins/mission-control/scripts/board_census.py` uses the project's
+mapping resolver. A developer checkout takes precedence over the package copy. A live
+schema read can therefore succeed while covering a different set of boards.
+
+**Generalizable rule.** Select the registry being shipped before comparing its boards
+with live field data.
+
 ## 2026-11-23
 
 ### Restaging a Muse marketplace does not change what Muse offers until the snapshot is refreshed
