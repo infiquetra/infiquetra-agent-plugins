@@ -244,7 +244,12 @@ def record_visual_verdict(
     ``images`` are :func:`describe_image` results; each is re-checked here.
     ``answers`` are the structured answers (``Answer.to_dict()`` values or the
     raw answer mapping). Strings in answers, rationale and label are redacted.
+
+    Image data is refused BEFORE redaction runs. The redactor replaces
+    high-entropy runs between ``/`` characters, which chops a real base64 image
+    into short pieces that the later check on the finished record cannot see.
     """
+    _refuse_payloads({"answers": answers, "rationale": rationale, "label": label})
     described = [describe_image(image, role=str(image.get("role", ""))) for image in images]
     by_role = {image["role"]: image["sha256"] for image in described if image["role"]}
     record: dict[str, Any] = {
@@ -285,6 +290,7 @@ def record_visual_override(
     """Append an operator's ``visual_override``, linked to its verdict by hash."""
     if not isinstance(verdict_hash, str) or not _SHA256.match(verdict_hash):
         raise VisualLogError("an override must name its verdict by its 64-character hash")
+    _refuse_payloads({"chosen": chosen, "rationale": rationale})  # before redaction
     record = {
         "kind": KIND_OVERRIDE,
         "verdict_hash": verdict_hash,

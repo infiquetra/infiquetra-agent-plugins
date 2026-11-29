@@ -6,12 +6,20 @@ vocabulary but not its image transport:
 * ``provider="liquid"`` posts to Liquid's hosted Decisions endpoint with
   ``LIQUID_API_KEY``. Images travel as Liquid's top-level ``images`` array of
   base64 data URLs, and every answer type this module parses is available.
+  Liquid's data page (docs.liquid.ai/api/guides/your-data) says standard
+  endpoints may save prompts and outputs, and that only endpoints identified as
+  zero data retention keep nothing. It does not say whether the Decisions
+  endpoint is one of them. Confirm that with Liquid before sending sensitive
+  captures.
 * ``provider="typesafe"`` posts to TypeSafe's System One endpoint with
   ``TYPESAFE_API_KEY``. Images travel as documented ``assets`` entries that the
-  state references by name. TypeSafe retains image payloads, so any request that
-  carries an image or asks a ``box`` question is refused unless the caller passes
-  ``allow_typesafe_retained_images=True``, which sends
-  ``TypeSafe-Danger-Zone-Images: true``.
+  state references by name. TypeSafe turns images and ``box`` questions off by
+  default and requires ``TypeSafe-Danger-Zone-Images: true`` on any request that
+  carries either (docs.typesafe.ai/images). Its documentation does not state
+  how long images are kept. The client refuses such a request unless the caller
+  passes ``allow_typesafe_retained_images=True``, which sends the header. The
+  name is the one issue #382 fixed for the parameter. Read it as "allow images
+  to leave the machine for TypeSafe", not as a statement of TypeSafe's policy.
 
 Four properties this module exists to guarantee:
 
@@ -39,6 +47,7 @@ The vendor contracts and their sources are in
 from __future__ import annotations
 
 import base64
+import dataclasses
 import hashlib
 import json
 import math
@@ -49,6 +58,7 @@ import struct
 import time
 import urllib.error
 import urllib.request
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -619,8 +629,9 @@ def build_request(
         asks_box = any(q.get("type") in BOX_TYPES for q in questions.values())
         if (images or asks_box) and not allow_typesafe_retained_images:
             raise SystemOneRequestError(
-                "TypeSafe retains image payloads; pass allow_typesafe_retained_images=True to "
-                "send images or box questions to it"
+                "TypeSafe images and box questions are opt-in (they need the "
+                f"{TYPESAFE_IMAGES_HEADER} header); pass allow_typesafe_retained_images=True "
+                "to send them"
             )
 
     budget = check_image_budget(images, provider=provider)
@@ -778,8 +789,28 @@ class Answer:
         }
 
 
+# Vendor-controlled values (answer types, option names, unasked keys) are
+# repeated in protocol errors to make them actionable. They are clipped so a
+# hostile or broken response cannot turn an error message into a payload.
+MAX_ECHO_CHARS = 60
+MAX_ECHO_NAMES = 5
+
+
+def _clip(value: Any) -> str:
+    text = repr(value)
+    if len(text) <= MAX_ECHO_CHARS:
+        return text
+    return f"{text[: MAX_ECHO_CHARS - 3]}..."
+
+
+def _clip_names(names: Sequence[str]) -> str:
+    shown = ", ".join(_clip(name) for name in names[:MAX_ECHO_NAMES])
+    hidden = len(names) - MAX_ECHO_NAMES
+    return f"{shown} and {hidden} more" if hidden > 0 else shown
+
+
 def _bad(key: str, why: str) -> SystemOneProtocolError:
-    return SystemOneProtocolError(f"answer {key!r}: {why}")
+    return SystemOneProtocolError(f"answer {_clip(key)}: {why}")
 
 
 def _number(value: Any, key: str, name: str) -> float:
@@ -806,7 +837,9 @@ def _probabilities(answer: Mapping[str, Any], key: str) -> dict[str, float]:
         return {}
     if not isinstance(raw, Mapping):
         raise _bad(key, "probabilities is not a mapping")
-    return {str(name): _fraction(p, key, f"probabilities[{name!r}]") for name, p in raw.items()}
+    return {
+        str(name): _fraction(p, key, f"probabilities[{_clip(name)}]") for name, p in raw.items()
+    }
 
 
 def _integer(value: Any, key: str, name: str) -> int:
@@ -879,7 +912,7 @@ def parse_answer(key: str, raw: Any, question: Mapping[str, Any]) -> Answer:
     kind = raw.get("type")
     asked = question.get("type")
     if kind != asked:
-        raise _bad(key, f"has type {kind!r} but the question asked for {asked!r}")
+        raise _bad(key, f"has type {_clip(kind)} but the question asked for {asked!r}")
 
     if kind == "noul":
         return Answer(key=key, type=kind, value=_fraction(raw.get("noul"), key, "noul"))
@@ -906,7 +939,7 @@ def parse_answer(key: str, raw: Any, question: Mapping[str, Any]) -> Answer:
         if not isinstance(choice, str):
             raise _bad(key, "choice is not an option name")
         if options is not None and choice not in options:
-            raise _bad(key, f"choice {choice!r} is not an option the question offered")
+            raise _bad(key, f"choice {_clip(choice)} is not an option the question offered")
         return Answer(
             key=key,
             type=kind,
@@ -1027,7 +1060,7 @@ def parse_answer(key: str, raw: Any, question: Mapping[str, Any]) -> Answer:
             presence=presence,
         )
 
-    raise _bad(key, f"has unknown type {kind!r}")
+    raise _bad(key, f"has unknown type {_clip(kind)}")
 
 
 def parse_answers(raw: Any, questions: Mapping[str, Any]) -> dict[str, Answer]:
@@ -1035,11 +1068,11 @@ def parse_answers(raw: Any, questions: Mapping[str, Any]) -> dict[str, Answer]:
     if not isinstance(raw, Mapping):
         raise SystemOneProtocolError("the response has no 'answers' mapping")
     missing = sorted(set(questions) - set(raw))
-    extra = sorted(set(raw) - set(questions))
+    extra = sorted(str(k) for k in set(raw) - set(questions))
     if missing:
-        raise SystemOneProtocolError(f"the response has no answer for {', '.join(missing)}")
+        raise SystemOneProtocolError(f"the response has no answer for {_clip_names(missing)}")
     if extra:
-        raise SystemOneProtocolError(f"the response answers unasked keys {', '.join(extra)}")
+        raise SystemOneProtocolError(f"the response answers unasked keys {_clip_names(extra)}")
     return {key: parse_answer(key, raw[key], questions[key]) for key in questions}
 
 
@@ -1055,6 +1088,7 @@ class _StatusError(Exception):
         self.note = note
         self.retry_after = retry_after
         self.vendor_error = vendor_error
+        self.deadline_spent = False
 
 
 class _Timeout(Exception):
@@ -1154,9 +1188,12 @@ class SystemOneResult:
     latency_ms: int = 0
     attempts: int = 1
     transport: str = "http"
+    # Non-empty when cache_dir was given and the answer could not be cached.
+    cache_write_error: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "cache_write_error": self.cache_write_error,
             "provider": self.provider,
             "requested_model": self.requested_model,
             "resolved_model": self.resolved_model,
@@ -1241,22 +1278,53 @@ def ask(
     started = clock()
     deadline = started + total_deadline
     attempts = 0
+    last_status: _StatusError | None = None
 
     def _attempt() -> dict[str, Any]:
-        nonlocal attempts
+        nonlocal attempts, last_status
         remaining = deadline - clock()
         if remaining <= 0:
+            # The deadline ran out during a backoff. Report the refusal that
+            # caused the backoff, not a timeout with no HTTP status.
+            if last_status is not None:
+                last_status.deadline_spent = True
+                last_status.note = f"{last_status.note}; the retry deadline elapsed during backoff"
+                raise last_status
             raise _Timeout("the total retry deadline elapsed")
         attempts += 1
-        return _send(prepared, key=key, urlopen=opener, timeout=min(timeout, remaining))
+        try:
+            return _send(prepared, key=key, urlopen=opener, timeout=min(timeout, remaining))
+        except _StatusError as exc:
+            last_status = exc
+            raise
+
+    def _is_retryable(exc: BaseException) -> bool:
+        if not (isinstance(exc, _StatusError) and exc.status_code in retryable):
+            return False
+        if exc.deadline_spent:
+            return False
+        # A server that asks for a longer wait than the deadline has left is a
+        # refusal now. Sleeping first would only turn its status into a timeout.
+        hint = _retry_backoff.parse_retry_after(exc.retry_after)
+        remaining = deadline - clock()
+        if hint is not None and hint > remaining:
+            exc.note = (
+                f"{exc.note}; Retry-After of {hint:g}s exceeds the "
+                f"{max(remaining, 0.0):.0f}s left of the retry deadline"
+            )
+            return False
+        return True
+
+    def _bounded_sleep(delay: float) -> None:
+        sleep(max(0.0, min(delay, deadline - clock())))
 
     try:
         parsed = _retry_backoff.retry_with_backoff(
             _attempt,
             max_attempts=max_attempts,
-            is_retryable=lambda exc: isinstance(exc, _StatusError) and exc.status_code in retryable,
+            is_retryable=_is_retryable,
             retry_after=lambda exc: getattr(exc, "retry_after", None),
-            sleep=sleep,
+            sleep=_bounded_sleep,
         )
         answers = parse_answers(parsed.get("answers"), questions)
     except _Timeout as exc:
@@ -1303,13 +1371,23 @@ def ask(
     )
 
     if store is not None and cache_key is not None:
-        store.reconcile_resolved_model(provider, prepared.model, resolved, directory=cache_dir)
-        store.cache_store(
-            cache_key,
-            {"raw_answers": result.raw_answers, "usage": result.usage},
-            resolved_model=resolved,
-            directory=cache_dir,
-        )
+        # The answers are paid for and parsed. A cache that cannot be written,
+        # or that refuses the record, must not throw them away: the failure is
+        # recorded on the result and raised as a warning instead.
+        try:
+            store.reconcile_resolved_model(provider, prepared.model, resolved, directory=cache_dir)
+            store.cache_store(
+                cache_key,
+                {"raw_answers": result.raw_answers, "usage": result.usage},
+                resolved_model=resolved,
+                directory=cache_dir,
+            )
+        except (store.VisualLogError, OSError) as exc:
+            note = _scrub_text(f"the answer cache was not written ({type(exc).__name__}: {exc})")
+            if key in note:
+                note = note.replace(key, _typesafe.REDACTION_PLACEHOLDER)
+            warnings.warn(note, RuntimeWarning, stacklevel=2)
+            result = dataclasses.replace(result, cache_write_error=note)
     return result
 
 

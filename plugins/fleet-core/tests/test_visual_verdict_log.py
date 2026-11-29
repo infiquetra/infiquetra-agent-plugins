@@ -266,3 +266,58 @@ def test_client_invalidates_the_alias_when_the_resolved_model_shifts(tmp_path: P
         for line in (tmp_path / vlog.CACHE_FILENAME).read_text(encoding="utf-8").splitlines()
     ]
     assert [r["resolved_model"] for r in records] == ["d1.2-ultra-2026-12"]
+
+
+def _real_png_base64() -> str:
+    """A real PNG with random pixels, base64-encoded: over 4,000 characters."""
+    import random
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(kind + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+    width = height = 40
+    rng = random.Random(382)
+    rows = b"".join(b"\x00" + rng.randbytes(width * 3) for _ in range(height))
+    png = (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows, 9))
+        + chunk(b"IEND", b"")
+    )
+    encoded = base64.b64encode(png).decode()
+    assert len(encoded) > 4000
+    assert client.inspect_image(png).format == "png"
+    return encoded
+
+
+@pytest.mark.parametrize("field", ["answers", "rationale", "label"])
+def test_a_real_base64_png_is_refused_before_redaction_can_hide_it(
+    tmp_path: Path, field: str
+) -> None:
+    encoded = _real_png_base64()
+    # The redactor alone would chop this into pieces short enough to pass.
+    chopped = vlog._typesafe.redact_text(encoded)
+    assert vlog._BASE64_RUN.search(chopped) is None
+    values = {
+        "answers": {"answers": {"matches": {"type": "noul", "noul": 0.9, "echo": encoded}}},
+        "rationale": {"rationale": f"Looked at {encoded}"},
+        "label": {"label": {"note": encoded}},
+    }[field]
+    with pytest.raises(vlog.VisualLogError, match="image data"):
+        _verdict(tmp_path, **values)
+    assert not (tmp_path / vlog.VERDICT_FILENAME).exists()
+
+
+def test_an_override_carrying_a_real_base64_png_is_refused(tmp_path: Path) -> None:
+    encoded = _real_png_base64()
+    verdict = _verdict(tmp_path)
+    before = (tmp_path / vlog.VERDICT_FILENAME).read_bytes()
+    for kwargs in ({"chosen": encoded}, {"chosen": "FAIL", "rationale": encoded}):
+        with pytest.raises(vlog.VisualLogError, match="image data"):
+            vlog.record_visual_override(
+                verdict_hash=verdict["verdict_hash"], directory=tmp_path, **kwargs
+            )
+    assert (tmp_path / vlog.VERDICT_FILENAME).read_bytes() == before

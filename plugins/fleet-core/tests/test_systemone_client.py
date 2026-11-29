@@ -402,7 +402,7 @@ def test_typesafe_base_url_override_and_https_rule() -> None:
 
 def test_typesafe_images_are_refused_without_opt_in() -> None:
     opener = FakeOpener()
-    with pytest.raises(sc.SystemOneRequestError, match="retains image payloads"):
+    with pytest.raises(sc.SystemOneRequestError, match="TypeSafe-Danger-Zone-Images"):
         _ask(opener, NOUL_Q, provider="typesafe", images=[make_png(400, 400)])
     assert opener.calls == 0
 
@@ -872,3 +872,107 @@ def test_cache_hit_skips_the_network(tmp_path: Path) -> None:
     assert second.resolved_model == "d1.2-ultra"
     stored = (tmp_path / "visual-cache.jsonl").read_text(encoding="utf-8")
     assert "base64" not in stored and SENTINEL_KEY not in stored
+
+
+# --------------------------------------------------------------------------- #
+# Repair round: retry deadline, clipped vendor text, cache write failures
+# --------------------------------------------------------------------------- #
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.slept: list[float] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, delay: float) -> None:
+        self.slept.append(delay)
+        self.now += delay
+
+
+def test_retry_after_beyond_the_deadline_fails_now_with_its_status() -> None:
+    clock = FakeClock()
+    opener = FakeOpener(
+        _http_error(429, retry_after="120", body=json.dumps(LIQUID_429_BODY).encode()),
+        _ok({"defect": {"type": "noul", "noul": 0.4}}),
+    )
+    with pytest.raises(sc.SystemOneTransportError) as caught:
+        _ask(opener, NOUL_Q, clock=clock, sleep=clock.sleep, total_deadline=30.0)
+    assert opener.calls == 1
+    assert clock.slept == []
+    error = caught.value
+    assert not isinstance(error, sc.SystemOneTimeoutError)
+    assert error.status_code == 429
+    assert error.degraded["http_status"] == 429
+    assert error.retry_after == 120.0
+    assert "exceeds" in str(error)
+
+
+def test_backoff_never_sleeps_past_the_deadline_and_keeps_the_status() -> None:
+    clock = FakeClock()
+    opener = FakeOpener(_http_error(503), _ok({"defect": {"type": "noul", "noul": 0.4}}))
+    with pytest.raises(sc.SystemOneTransportError) as caught:
+        _ask(opener, NOUL_Q, clock=clock, sleep=clock.sleep, total_deadline=0.2)
+    assert opener.calls == 1
+    assert clock.slept == [pytest.approx(0.2)]
+    assert caught.value.status_code == 503
+    assert caught.value.degraded["status"] == "error"
+    assert "deadline elapsed" in str(caught.value)
+
+
+def test_retry_after_within_the_deadline_is_still_honored() -> None:
+    clock = FakeClock()
+    opener = FakeOpener(
+        _http_error(429, retry_after="5"), _ok({"defect": {"type": "noul", "noul": 0.4}})
+    )
+    result = _ask(opener, NOUL_Q, clock=clock, sleep=clock.sleep, total_deadline=30.0)
+    assert clock.slept == [5.0]
+    assert result.attempts == 2
+
+
+def test_vendor_text_in_protocol_errors_is_clipped() -> None:
+    with pytest.raises(sc.SystemOneProtocolError) as caught:
+        sc.parse_answers({"defect": {"type": "x" * 5000}}, NOUL_Q)
+    assert len(str(caught.value)) < 200
+    extra = {f"unasked_{i}_" + "k" * 500: {"type": "noul", "noul": 0.1} for i in range(40)}
+    with pytest.raises(sc.SystemOneProtocolError) as caught:
+        sc.parse_answers({"defect": {"type": "noul", "noul": 0.1}, **extra}, NOUL_Q)
+    assert "and 35 more" in str(caught.value)
+    assert len(str(caught.value)) < 500
+    with pytest.raises(sc.SystemOneProtocolError) as caught:
+        sc.parse_answer("intent", {**LIQUID_CHOICE_ANSWER, "choice": "z" * 5000}, CHOICE_Q)
+    assert len(str(caught.value)) < 200
+
+
+def test_an_unwritable_cache_keeps_the_answer_and_records_why(tmp_path: Path) -> None:
+    not_a_directory = tmp_path / "cache-is-a-file"
+    not_a_directory.write_text("occupied", encoding="utf-8")
+    opener = FakeOpener(_ok({"defect": {"type": "noul", "noul": 0.4}}))
+    with pytest.warns(RuntimeWarning, match="answer cache was not written"):
+        result = _ask(opener, NOUL_Q, cache_dir=not_a_directory)
+    assert result.answers["defect"].value == pytest.approx(0.4)
+    assert "not written" in result.cache_write_error
+    assert result.to_dict()["cache_write_error"] == result.cache_write_error
+    assert SENTINEL_KEY not in result.cache_write_error
+
+
+def test_a_cache_record_the_ledger_refuses_keeps_the_answer(tmp_path: Path) -> None:
+    # A vendor answer that echoes a long base64 run is refused by the cache
+    # writer. The answer still reaches the caller.
+    long_text = base64.b64encode(make_png(64, 64, padding=600)).decode()
+    questions = {"pii": {"type": "spans", "instructions": "Every value."}}
+    answer = {
+        "type": "spans",
+        "spans": [{"text": long_text, "span": [0, len(long_text)], "found": 0.9}],
+        "count": 1,
+        "at_least": False,
+        "presence": [0.9],
+    }
+    opener = FakeOpener(_ok({"pii": answer}))
+    with pytest.warns(RuntimeWarning):
+        result = _ask(opener, questions, cache_dir=tmp_path)
+    assert result.answers["pii"].value[0].text == long_text
+    assert "VisualLogError" in result.cache_write_error
+    assert not (tmp_path / "visual-cache.jsonl").exists()

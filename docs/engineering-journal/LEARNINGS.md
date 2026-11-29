@@ -2,6 +2,22 @@
 
 ## 2026-11-29
 
+### Refuse forbidden content before redacting it
+
+**Evidence.** Review of PR #385 found that `record_visual_verdict` in
+`plugins/fleet-core/scripts/fleet_commons/visual_verdict_log.py` redacted answers and rationales
+before checking the record for image data. A real base64 PNG passed the check and was written.
+`test_a_real_base64_png_is_refused_before_redaction_can_hide_it` now checks first, and fails with
+the old order.
+
+**Mechanism.** The redactor replaces high-entropy runs that sit between `/` characters, and base64
+uses `/`. It turns one long base64 image into many short pieces joined by `[REDACTED]`. A check
+that looks for a long base64 run never finds one in that output, while most of the image's
+characters are still written.
+
+**Generalizable rule.** Run a "must never be stored" check on the raw input, before any
+transformation that rewrites it.
+
 ### A JSON Lines writer must start a new line after a truncated tail
 
 **Evidence.** `plugins/fleet-core/tests/test_visual_verdict_log.py`

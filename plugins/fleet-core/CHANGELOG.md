@@ -31,6 +31,10 @@ The catalog requires `python>=3.12`.
   records that carry image bytes or base64 data, tolerates a truncated final line, and drops an
   alias's cached answers when the alias resolves to a different model.
 - `references/systemone-multimodal.md`, the vendor contracts behind both modules.
+- When `ask()` is given `cache_dir` and the answer cannot be cached, the answer is still returned.
+  The reason goes in `SystemOneResult.cache_write_error` and is also raised as a `RuntimeWarning`.
+  A `Retry-After` longer than the time left in the retry deadline ends the request at once with its
+  HTTP status, and backoff never sleeps past the deadline.
 
 ### Notes
 

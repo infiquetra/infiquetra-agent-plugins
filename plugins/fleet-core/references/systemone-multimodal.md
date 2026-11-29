@@ -22,21 +22,38 @@ sealed.
 | Refused models | `d1`, `d1.1`, `d1-ultra` (deprecated: no images, no typed answers) and any unknown name | names not starting `jev-` |
 | Image transport | top-level `images` array of `data:<type>;base64,` URLs | `assets` map, referenced from the state |
 | Image formats | PNG, JPEG, WebP | PNG, JPEG |
-| Image retention | Zero data retention | Retained. Refused unless `allow_typesafe_retained_images=True` |
+| Data handling | Standard endpoints may save prompts and outputs; the data page does not say whether this endpoint is zero data retention (see below) | Not stated. Images and box questions are off by default and refused unless `allow_typesafe_retained_images=True` |
 | Question types | `noul`, `choice` (with `multiple`), `score`, `number`, `spans`, `box`, `boxes` | `noul`, `choice`, `score`, `box` |
 | Retried statuses | 429, 502, 503, 504 | 429, 529 |
 
 Both providers honor `Retry-After` through `retry_backoff.py`, with three
 attempts inside a 60 second deadline by default.
 
+### What each vendor says about your data
+
+Neither vendor's documentation, as read on 2026-11-29, says the image endpoint
+used here discards what it receives. Treat every capture as leaving the machine.
+
+- **Liquid.** The [data page](https://docs.liquid.ai/api/guides/your-data) says
+  "Liquid may save prompts and outputs and use them to improve our models and
+  services" on standard endpoints. Only "endpoints identified as zero data
+  retention (ZDR)" keep no request content. The page does not list which
+  endpoints those are, and the Decisions pages do not mention ZDR. Before
+  sending sensitive captures, confirm with Liquid whether the Decisions endpoint
+  is ZDR for your account.
+- **TypeSafe.** The [images page](https://docs.typesafe.ai/images) says images
+  and box questions "aren't yet up to our standards to call ready for
+  production" and are "off by default". It requires the
+  `TypeSafe-Danger-Zone-Images: true` header on every request that carries an
+  image or asks a `box` question. It does not say how long images are kept.
+
 ### TypeSafe images are opt-in
 
-TypeSafe keeps the images it receives, and it requires the
-`TypeSafe-Danger-Zone-Images: true` header on any request that carries an image
-or asks a `box` question. The client never sends that header on its own. A
-TypeSafe request with images, or with a `box` question, raises
-`SystemOneRequestError` unless the caller passes
-`allow_typesafe_retained_images=True`.
+The client never sends the TypeSafe header on its own. A TypeSafe request with
+images, or with a `box` question, raises `SystemOneRequestError` unless the
+caller passes `allow_typesafe_retained_images=True`. The parameter name was
+fixed by issue #382. Read it as "allow images to leave the machine for
+TypeSafe", not as a statement of TypeSafe's retention policy.
 
 TypeSafe documents four question types. The client refuses `boxes`, `number`,
 `spans` and multiple choice for TypeSafe instead of sending them and misreading
@@ -170,3 +187,4 @@ Retrieved 2026-11-29:
 - [TypeSafe images](https://docs.typesafe.ai/images)
 - [TypeSafe Box primitive](https://docs.typesafe.ai/primitives/box)
 - [TypeSafe errors](https://docs.typesafe.ai/api/errors.md)
+- [Liquid: how your data is used](https://docs.liquid.ai/api/guides/your-data)

@@ -14,8 +14,13 @@ sending them, and keeps retry sets per provider (Liquid 429, 502, 503 and 504; T
 529). Visual verdicts go to their own ledger, `visual_verdict_log.py`, which stores image
 digests, dimensions and patch counts and refuses image data.
 
-**Rationale.** Liquid keeps no data and returns box and boxes answers in one forward pass, while
-TypeSafe retains images, so sending one there has to be a decision a caller makes in code. A
+**Rationale.** Liquid returns box and boxes answers in one forward pass and documents every
+limit the client checks. TypeSafe turns images and box questions off by default as not yet ready
+for production and requires the `TypeSafe-Danger-Zone-Images: true` header, so sending one there
+has to be a decision a caller makes in code. Neither vendor's documentation says this endpoint
+discards captures: Liquid's data page says standard endpoints may save prompts and outputs and
+does not say whether Decisions is zero data retention, and TypeSafe states no retention policy
+for images. Operators confirm that with the vendor before sending sensitive captures. A
 separate module leaves the existing text-only client, and the generated copies of it in five
 packages, byte-for-byte unchanged. Checking every documented limit before a socket opens turns an
 HTTP 413 or 422 into an error that names the images to shrink.
