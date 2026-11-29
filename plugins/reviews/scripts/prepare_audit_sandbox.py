@@ -426,6 +426,32 @@ def detect_target_architecture(
     )
 
 
+def resolve_local_image_id(
+    image: str,
+    *,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> str | None:
+    """Return the local image ID (`sha256:...`) for `image`, or None when it cannot be read.
+
+    Read-only: `docker image inspect` never pulls. With `--pull=never` the sandbox
+    runs only this locally cached image, so recording its ID pins what was calibrated.
+    """
+    try:
+        completed = runner(
+            ["docker", "image", "inspect", "--format", "{{.Id}}", image],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0 or not isinstance(completed.stdout, str):
+        return None
+    image_id = completed.stdout.strip()
+    return image_id if re.fullmatch(r"sha256:[0-9a-f]{64}", image_id) else None
+
+
 def wheel_platform_for_architecture(arch: str) -> str:
     """Map container architecture (`x86_64`/`amd64` or `aarch64`/`arm64`) to manylinux tag."""
     normalized = arch.strip().lower()
@@ -1599,6 +1625,7 @@ def prepare_audit_sandbox(
 
     all_passed = len(outcomes) == len(CALIBRATION_PROBE_NAMES) and all(o.passed for o in outcomes)
     timestamp = dt.datetime.now(dt.timezone.utc).isoformat()
+    image_id = resolve_local_image_id(chosen_image, runner=staging_runner)
 
     calibration_payload: dict[str, object] = {
         "calibrated_at": timestamp,
@@ -1607,9 +1634,12 @@ def prepare_audit_sandbox(
         "lockfiles": lockfile_rels,
         "packages": package_rels,
         "image": chosen_image,
+        "pull_policy": sa_sandbox.PULL_POLICY,
         "ready": all_passed,
         "probes": [o.to_dict() for o in outcomes],
     }
+    if image_id:
+        calibration_payload["image_id"] = image_id
     if resolved_wheel_platform:
         calibration_payload["wheel_platform"] = resolved_wheel_platform
     if resolved_python_version:
@@ -1622,6 +1652,7 @@ def prepare_audit_sandbox(
     config_payload: dict[str, object] = {
         "ecosystem": detected_ecosystem,
         "image": chosen_image,
+        "pull_policy": sa_sandbox.PULL_POLICY,
         "repo_path": str(resolved_repo),
         "lockfile": primary_lockfile,
         "lockfiles": lockfile_rels,
@@ -1634,6 +1665,8 @@ def prepare_audit_sandbox(
     writable_quotas: dict[str, int] = dict(sa_sandbox.WRITABLE_QUOTAS_MIB)
     if detected_ecosystem == "rust-cargo":
         writable_quotas["work_exec_mib"] = sa_sandbox.WORK_EXEC_QUOTA_MIB
+    if image_id:
+        config_payload["image_id"] = image_id
     config_payload["writable_quotas"] = writable_quotas
     config_payload["artifact_promotion"] = {
         "predeclared_allowlist_required": True,

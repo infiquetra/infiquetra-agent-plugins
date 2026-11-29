@@ -323,7 +323,8 @@ class DockerCommandHardeningTests(unittest.TestCase):
                     deps_dir=self.deps_dir,
                     peer_repos={"contracts": self.peer_dir},
                 )
-                self.assertEqual(cmd[:3], ["docker", "run", "--rm"])
+                self.assertEqual(cmd[:4], ["docker", "run", "--pull=never", "--rm"])
+                self.assertEqual([a for a in cmd if a.startswith("--pull")], ["--pull=never"])
                 self.assertIn(cname, cmd)
                 # Unconditional hardening flags
                 for flag, value in (
@@ -996,7 +997,28 @@ class OutMountAndHolderCommandTests(unittest.TestCase):
         ):
             self.assertEqual(holder[holder.index(flag) + 1], value)
         self.assertIn("--read-only", holder)
+        self.assertEqual(holder[:4], ["docker", "run", "--pull=never", "-d"])
+        self.assertEqual([a for a in holder if a.startswith("--pull")], ["--pull=never"])
         self.assertEqual(holder[-3:], ["python:3.13-slim", "sleep", "3600"])
+
+    def test_every_docker_run_argv_in_runner_never_pulls(self) -> None:
+        import ast
+
+        tree = ast.parse((SCRIPTS_DIR / "sa_sandbox.py").read_text(encoding="utf-8"))
+        run_lists = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.List)
+            and len(node.elts) >= 2
+            and all(isinstance(e, ast.Constant) for e in node.elts[:2])
+            and [e.value for e in node.elts[:2]] == ["docker", "run"]  # type: ignore[attr-defined]
+        ]
+        self.assertEqual(len(run_lists), 2, "expected exactly the target and holder docker run argv")
+        for node in run_lists:
+            third = node.elts[2]
+            self.assertIsInstance(third, ast.Name, f"line {node.lineno}")
+            self.assertEqual(third.id, "PULL_FLAG", f"line {node.lineno}")  # type: ignore[attr-defined]
+        self.assertEqual(sa_sandbox.PULL_FLAG, "--pull=never")
 
 
 class TarExtractionTests(unittest.TestCase):
@@ -1083,7 +1105,7 @@ class AllowlistRunOrchestrationTests(unittest.TestCase):
         argv = list(argv)
         if argv[:3] == ["docker", "volume", "create"]:
             self.events.append("volume-create")
-        elif argv[:3] == ["docker", "run", "-d"]:
+        elif argv[:4] == ["docker", "run", "--pull=never", "-d"]:
             self.events.append("holder-start")
         elif argv[:3] == ["docker", "rm", "-f"]:
             self.events.append(f"rm:{argv[3].split('-')[1]}")
@@ -1218,6 +1240,52 @@ def _docker_leftovers(prefixes: tuple[str, ...]) -> list[str]:
         ["docker", "volume", "ls", "--format", "{{.Name}}"], capture_output=True, text=True, check=False
     ).stdout.split()
     return [n for n in names + volumes if n.startswith(prefixes)]
+
+
+@unittest.skipUnless(shutil.which("docker") is not None, "Docker CLI not available")
+class RealPullNeverFailsClosedTests(unittest.TestCase):
+    """A missing local image fails closed (exit 125) for target and holder, with no pull."""
+
+    def setUp(self) -> None:
+        probe = subprocess.run(
+            ["docker", "info", "--format", "{{.ServerVersion}}"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if probe.returncode != 0:
+            self.skipTest("Docker daemon not reachable")
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = Path(self._tmp.name) / "example-org-app"
+        self.repo.mkdir()
+        tag = os.urandom(6).hex()
+        self.image = f"sa-pull-never-absent-{tag}:absent"
+        self.names = (f"sa-sandbox-pullnever-{tag}", f"sa-holder-pullnever-{tag}")
+        self.volume = f"sa-out-pullnever-{tag}"
+        self.addCleanup(self._cleanup)
+
+    def _cleanup(self) -> None:
+        for name in self.names:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False, timeout=30)
+        subprocess.run(
+            ["docker", "volume", "rm", "-f", self.volume], capture_output=True, check=False, timeout=30
+        )
+
+    def test_missing_image_fails_closed_without_pulling(self) -> None:
+        target, _ = sa_sandbox.build_docker_command(
+            ecosystem="python-uv", repo_path=self.repo, command=["true"],
+            image=self.image, container_name=self.names[0],
+        )
+        holder = sa_sandbox.build_holder_command(self.names[1], self.volume, self.image)
+        for argv in (target, holder):
+            with self.subTest(kind=argv[3]):
+                completed = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=60)
+                self.assertEqual(completed.returncode, 125, completed.stderr)
+                self.assertIn("No such image", completed.stderr)
+                self.assertNotIn("Pulling", completed.stdout + completed.stderr)
+        inspect = subprocess.run(
+            ["docker", "image", "inspect", self.image], capture_output=True, check=False, timeout=15
+        )
+        self.assertNotEqual(inspect.returncode, 0)
 
 
 @unittest.skipUnless(

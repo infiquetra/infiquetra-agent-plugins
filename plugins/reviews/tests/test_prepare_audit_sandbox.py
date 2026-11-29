@@ -574,6 +574,9 @@ class _RecordingNodeRunner:
         self.seen_vendor_files: list[Path] = []
 
     def __call__(self, cmd, **kwargs):  # type: ignore[no-untyped-def]
+        if list(cmd[:3]) == ["docker", "image", "inspect"]:
+            # Readiness metadata image-ID lookup; the image is not cached in unit tests.
+            return subprocess.CompletedProcess(cmd, 1, "", "No such image")
         cwd = Path(kwargs["cwd"])
         self.calls.append((list(cmd), cwd))
         self.seen_vendor_files.extend(sorted((cwd / "vendor").glob("*")) if (cwd / "vendor").is_dir() else [])
@@ -1143,6 +1146,47 @@ class ExpandedCalibrationProbeTests(unittest.TestCase):
                 )
                 ready = json.loads((run_dir / "env" / "SANDBOX_READY").read_text(encoding="utf-8"))
                 self.assertEqual(len(ready["probes"]), 9)
+                calibration = json.loads((run_dir / "env" / "calibration.json").read_text(encoding="utf-8"))
+                for payload in (config, calibration):
+                    self.assertEqual(payload["pull_policy"], "never")
+
+    def test_readiness_metadata_records_local_image_id_only_when_resolvable(self) -> None:
+        image_id = "sha256:" + "ab" * 32
+        repo = self.base / "repo-image-id"
+        repo.mkdir()
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        inspected: list[list[str]] = []
+
+        def _inspect(stdout: str, code: int = 0):  # type: ignore[no-untyped-def]
+            def _runner(cmd, **kwargs):  # type: ignore[no-untyped-def]
+                if cmd[:3] == ["docker", "image", "inspect"] and "{{.Id}}" in cmd:
+                    inspected.append(list(cmd))
+                    return subprocess.CompletedProcess(cmd, code, stdout, "")
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+            return _runner
+
+        for label, runner, expected in (
+            ("resolved", _inspect(image_id + "\n"), image_id),
+            ("missing-image", _inspect("", 1), None),
+            ("garbage", _inspect("not-an-id\n"), None),
+        ):
+            with self.subTest(case=label):
+                run_dir = self.base / f"run-image-id-{label}"
+                report = prepare_audit_sandbox.prepare_audit_sandbox(
+                    run_dir=run_dir, repo_path=repo, skip_deps=True,
+                    staging_runner=runner, sandbox_runner=_passing_sandbox_runner,
+                )
+                self.assertTrue(report["ready"])
+                for fname in ("sandbox-config.json", "calibration.json"):
+                    payload = json.loads((run_dir / "env" / fname).read_text(encoding="utf-8"))
+                    self.assertEqual(payload["pull_policy"], "never")
+                    self.assertEqual(payload.get("image_id"), expected, fname)
+        self.assertTrue(all("pull" not in " ".join(c) for c in inspected))
+
+        def _broken(cmd, **kwargs):  # type: ignore[no-untyped-def]
+            raise FileNotFoundError("docker")
+
+        self.assertIsNone(prepare_audit_sandbox.resolve_local_image_id("x:y", runner=_broken))
 
 
 @unittest.skipUnless(

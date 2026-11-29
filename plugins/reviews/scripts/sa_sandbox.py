@@ -63,6 +63,10 @@ MAX_ARTIFACT_FILE_BYTES: int = 256 * 1024  # 256 KiB per promoted file
 MAX_AGENT_ARTIFACTS_BYTES: int = 4 * 1024 * 1024  # 4 MiB cumulative per agent
 
 DOCKER_USER: str = "65534:65534"
+# Every `docker run` uses only an image already on the host: a missing image fails
+# closed (exit 125) instead of reaching a registry.
+PULL_POLICY: str = "never"
+PULL_FLAG: str = f"--pull={PULL_POLICY}"
 DOCKER_MEMORY: str = "1g"
 DOCKER_MEMORY_SWAP: str = "1g"
 DOCKER_CPUS: str = "1"
@@ -923,6 +927,7 @@ def build_docker_command(
     argv: list[str] = [
         "docker",
         "run",
+        PULL_FLAG,
         "--rm",
         "--name",
         cname,
@@ -1104,6 +1109,7 @@ def build_holder_command(holder_name: str, volume_name: str, image: str) -> list
     return [
         "docker",
         "run",
+        PULL_FLAG,
         "-d",
         "--rm",
         "--name",
