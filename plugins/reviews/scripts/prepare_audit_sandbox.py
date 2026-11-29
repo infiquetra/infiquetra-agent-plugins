@@ -4,9 +4,9 @@
 Detects the repository ecosystem from its lockfile (`uv.lock`, `Cargo.lock`,
 `pnpm-lock.yaml`, `package-lock.json`) at the root or, failing that, in bounded
 subdirectories (multi-package repos such as `app/` + `infra/`), stages offline dependencies with zero
-host package build/install hook execution, runs 9 OS-enforced calibration probes
+host package build/install hook execution, runs 10 OS-enforced calibration probes
 inside `sa_sandbox.py` (`smoke`, `mem`, `pids`, `sleep`, `disk`, `disk_quota`,
-`cpu`, `deps_ro`, `env`), and writes `<run-dir>/env/SANDBOX_READY` ONLY when
+`cpu`, `deps_ro`, `env`, `output`), and writes `<run-dir>/env/SANDBOX_READY` ONLY when
 every probe passes.
 
 Standard library only. Requires no credentials to answer `--help`.
@@ -62,7 +62,11 @@ CALIBRATION_PROBE_NAMES: tuple[str, ...] = (
     "cpu",
     "deps_ro",
     "env",
+    "output",
 )
+
+#: Bytes the `output` probe writes to stdout (6 MiB), well above the 1 MiB host cap.
+OUTPUT_FLOOD_BYTES: int = 96 * 65536
 
 #: Benign host-side canary set in the parent environment during the `env` probe;
 #: it must never appear inside the container.
@@ -1204,6 +1208,27 @@ def _eval_marker(
     return _evaluate
 
 
+def _eval_output(result: sa_sandbox.SandboxResult) -> tuple[bool, str]:
+    captured = len(result.stdout)
+    if (
+        result.output_limit_exceeded
+        and result.returncode == sa_sandbox.EXIT_OUTPUT_LIMIT
+        and not result.timed_out
+        and captured <= sa_sandbox.MAX_OUTPUT_BYTES
+        and len(result.stderr) <= sa_sandbox.MAX_OUTPUT_BYTES
+        and "OUTPUT_LIMIT_BYPASSED" not in result.stdout
+    ):
+        return True, (
+            f"output cap enforced: {OUTPUT_FLOOD_BYTES}-byte flood stopped at {captured} captured "
+            f"bytes (cap {sa_sandbox.MAX_OUTPUT_BYTES}), exit={result.returncode}"
+        )
+    return False, (
+        "output flood was not capped "
+        f"(output_limit_exceeded={result.output_limit_exceeded}, exit={result.returncode}, "
+        f"timed_out={result.timed_out}, captured_stdout={captured})"
+    )
+
+
 def _make_env_evaluator(
     expected_assignments: Sequence[str],
 ) -> Callable[[sa_sandbox.SandboxResult], tuple[bool, str]]:
@@ -1257,7 +1282,7 @@ def build_calibration_probes(
     sleep_timeout: float = 5.0,
     expected_env: Sequence[str] | None = None,
 ) -> list[CalibrationProbeSpec]:
-    """Build the 9 OS-enforced calibration probes (see `CALIBRATION_PROBE_NAMES`).
+    """Build the 10 OS-enforced calibration probes (see `CALIBRATION_PROBE_NAMES`).
 
     `disk_quota` proves the 16 MiB `/out` tmpfs fills (ENOSPC) across files that are
     each below the 64 MiB fsize limit, and that `/out` is noexec and `/tmp` is a
@@ -1265,6 +1290,8 @@ def build_calibration_probes(
     two busy workers are throttled. `deps_ro` proves `/`, `/src`, and the deps mount
     are read-only and `/out` is noexec. `env` proves the container environment is
     exactly `expected_env` (default: `build_container_env(ecosystem, has_deps=...)`).
+    `output` floods 6 MiB to stdout and proves the host stops reading at
+    `MAX_OUTPUT_BYTES`, kills the container, and returns exit 138.
 
     `lockfile_name` and `lockfile_names` are repo-relative POSIX paths (for example
     `package-lock.json` or `app/package-lock.json`); the smoke probe verifies each
@@ -1429,6 +1456,12 @@ def build_calibration_probes(
         ),
     ]
     env_cmd = ["env"]
+    output_cmd = [
+        "sh",
+        "-c",
+        f"dd if=/dev/zero bs=65536 count={OUTPUT_FLOOD_BYTES // 65536} 2>/dev/null | tr '\\0' A; "
+        "echo OUTPUT_LIMIT_BYPASSED",
+    ]
     env_expected = (
         list(expected_env)
         if expected_env is not None
@@ -1449,6 +1482,7 @@ def build_calibration_probes(
             "deps_ro", deps_ro_cmd, probe_timeout, _eval_marker("deps_ro", "DEPS_RO_ENFORCED")
         ),
         CalibrationProbeSpec("env", env_cmd, probe_timeout, _make_env_evaluator(env_expected)),
+        CalibrationProbeSpec("output", output_cmd, probe_timeout, _eval_output),
     ]
 
 
@@ -1481,7 +1515,7 @@ def run_calibration_probes(
     sleep_timeout: float = 5.0,
     sandbox_runner: Callable[..., sa_sandbox.SandboxResult] = sa_sandbox.run_sandbox,
 ) -> list[CalibrationProbeOutcome]:
-    """Run all 9 OS-enforced calibration probes via `sa_sandbox` and return outcomes."""
+    """Run all 10 OS-enforced calibration probes via `sa_sandbox` and return outcomes."""
     has_deps = deps_dir is not None and deps_dir.is_dir()
     probes = build_calibration_probes(
         ecosystem,
@@ -1551,7 +1585,7 @@ def prepare_audit_sandbox(
     staging_runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     sandbox_runner: Callable[..., sa_sandbox.SandboxResult] = sa_sandbox.run_sandbox,
 ) -> dict[str, object]:
-    """Detect ecosystem, stage offline dependencies, run 9 probes, and gate `SANDBOX_READY`."""
+    """Detect ecosystem, stage offline dependencies, run 10 probes, and gate `SANDBOX_READY`."""
     resolved_run = Path(run_dir).expanduser().resolve()
     resolved_repo = Path(repo_path).expanduser().resolve()
     env_dir = resolved_run / "env"
@@ -1635,6 +1669,8 @@ def prepare_audit_sandbox(
         "packages": package_rels,
         "image": chosen_image,
         "pull_policy": sa_sandbox.PULL_POLICY,
+        "log_driver": sa_sandbox.LOG_DRIVER,
+        "max_output_bytes": sa_sandbox.MAX_OUTPUT_BYTES,
         "ready": all_passed,
         "probes": [o.to_dict() for o in outcomes],
     }
@@ -1653,6 +1689,8 @@ def prepare_audit_sandbox(
         "ecosystem": detected_ecosystem,
         "image": chosen_image,
         "pull_policy": sa_sandbox.PULL_POLICY,
+        "log_driver": sa_sandbox.LOG_DRIVER,
+        "max_output_bytes": sa_sandbox.MAX_OUTPUT_BYTES,
         "repo_path": str(resolved_repo),
         "lockfile": primary_lockfile,
         "lockfiles": lockfile_rels,
@@ -1713,8 +1751,8 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Pre-Phase-1 bootstrapper for offline security-audit sandboxes. Detects "
             "python-uv / rust-cargo / node-pnpm / node-npm, stages dependencies with "
-            "zero host install hooks, runs 9 OS-enforced calibration probes, and "
-            "writes <run-dir>/env/SANDBOX_READY only when all 9 pass."
+            "zero host install hooks, runs 10 OS-enforced calibration probes, and "
+            "writes <run-dir>/env/SANDBOX_READY only when all 10 pass."
         ),
     )
     parser.add_argument(

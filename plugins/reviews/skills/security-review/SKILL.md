@@ -40,9 +40,9 @@ When a repository needs deeper multi-agent security auditing and local runtime v
 
 ### 1. Pre-Phase-1 calibration (`scripts/prepare_audit_sandbox.py`)
 
-`prepare_audit_sandbox.py` auto-detects the ecosystem from the committed lockfile (`uv.lock` -> `python-uv`, `Cargo.lock` -> `rust-cargo`, `pnpm-lock.yaml` -> `node-pnpm`, `package-lock.json` -> `node-npm`), stages offline dependencies with zero host package install/build hooks (`--only-binary :all: --require-hashes` for Python, `cargo fetch --locked` + `cargo vendor --locked` for Rust, `--ignore-scripts` for Node), and runs 9 OS-enforced calibration probes inside Docker (`smoke`, `mem`, `pids`, `sleep`, `disk`, `disk_quota`, `cpu`, `deps_ro`, `env`). `sandbox-config.json` records the writable quotas and the artifact-promotion contract.
+`prepare_audit_sandbox.py` auto-detects the ecosystem from the committed lockfile (`uv.lock` -> `python-uv`, `Cargo.lock` -> `rust-cargo`, `pnpm-lock.yaml` -> `node-pnpm`, `package-lock.json` -> `node-npm`), stages offline dependencies with zero host package install/build hooks (`--only-binary :all: --require-hashes` for Python, `cargo fetch --locked` + `cargo vendor --locked` for Rust, `--ignore-scripts` for Node), and runs 10 OS-enforced calibration probes inside Docker (`smoke`, `mem`, `pids`, `sleep`, `disk`, `disk_quota`, `cpu`, `deps_ro`, `env`, `output`). The `output` probe floods 6 MiB to stdout and passes only when the host stops reading at the 1 MiB cap and the run exits `138`. `sandbox-config.json` records the writable quotas, the artifact-promotion contract, `pull_policy` (`never`), the local `image_id`, `log_driver` (`none`), and `max_output_bytes`.
 
-`<run-dir>/env/SANDBOX_READY` is written **only** when all 9 probes pass. Do not execute untrusted target code before `SANDBOX_READY` exists.
+`<run-dir>/env/SANDBOX_READY` is written **only** when all 10 probes pass. Do not execute untrusted target code before `SANDBOX_READY` exists.
 
 ```bash
 if [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; then
@@ -70,7 +70,7 @@ agents --security-audit [--audit-run <run-dir>] [--no-audit-preflight] [--no-her
 
 Every verification harness or target test runs through `sa_sandbox.py` with unconditional container hardening:
 
-- `--network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534`
+- `--pull=never --log-driver=none --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534` (a missing local image fails closed with exit `125`; Docker keeps no daemon-side log of target output)
 - `--memory 1g --memory-swap 1g --cpus 1 --pids-limit 64 --ulimit fsize=67108864:67108864`
 - Bounded `/tmp` tmpfs (`rw,noexec,nosuid,nodev,size=128m`), plus a separate bounded `/work-exec` tmpfs (`rw,exec,nosuid,nodev,size=512m`) strictly for `rust-cargo` so `cargo test --offline` executes while `/tmp` remains `noexec` and `/src` + `/cargo-vendor` stay read-only
 - Bounded `/out` (`noexec`, 16 MiB tmpfs); no writable host directory is ever bind-mounted
@@ -78,6 +78,8 @@ Every verification harness or target test runs through `sa_sandbox.py` with unco
 - Read-only `/src:ro` and optional `/peers/<slug>:ro` mounts via `--peer-repo <slug>=<path>`
 - 6 host-wide per-user concurrency slot locks (defaulting to a mode `0700` per-UID lock directory under the system temp root, overridable via `--lock-dir` or `SA_SANDBOX_LOCK_DIR`, so concurrent audit runs contend on the same 6 host slots and a 7th exits `75` without writing to `scratch/` or `artifacts/`)
 - Hard timeout enforcement with `docker rm -f` cleanup in `finally`
+- Bounded output capture: stdout and stderr are each read incrementally and capped at 1 MiB on the host; a flood past the cap kills and removes the container, promotes nothing, and exits `138`
+- When `--image` is omitted, the calibrated `image_id` (`sha256:...`) from `sandbox-config.json` is used instead of the mutable image tag
 - Allowlist-only artifact promotion: nothing leaves `/out` unless predeclared with repeatable `--allow-artifact <relpath>`. With an allowlist, `/out` is an ephemeral 16 MiB tmpfs volume kept mounted by a read-only holder container; after the target exits and is removed, each allowlisted file alone is inspected, streamed with `docker cp`, verified as a single regular tar member, staged through retained no-follow descriptors, and promoted into `<run-dir>/agents/<agent-id>/artifacts/` with a post-read `fstat` identity and size check (rejecting symlinks or symlinked path segments, hardlinks, FIFOs, devices, duplicates, path traversal, files over 256 KiB, and cumulative per-agent outputs over 4 MiB)
 
 ```bash

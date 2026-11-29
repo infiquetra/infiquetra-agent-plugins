@@ -8,6 +8,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -31,6 +32,77 @@ def _docker_python_image_available() -> bool:
         timeout=15,
     )
     return probe.returncode == 0
+
+
+class _PipedProc:
+    """`subprocess.Popen` stand-in backed by real OS pipes, for the bounded output reader.
+
+    Background threads write `stdout` / `stderr` and then close the write ends (EOF),
+    unless `hang` keeps them open until `kill()`. `communicate()` is deliberately
+    absent so any unbounded read fails the test.
+    """
+
+    def __init__(
+        self,
+        stdout: bytes = b"",
+        stderr: bytes = b"",
+        *,
+        hang: bool = False,
+        returncode: int = 0,
+        events: list[str] | None = None,
+    ) -> None:
+        self.events = events if events is not None else []
+        self.returncode: int | None = None
+        self.killed = False
+        self.wait_timeouts: list[float | None] = []
+        self._final = returncode
+        self._hang = hang
+        self._lock = threading.Lock()
+        r_out, w_out = os.pipe()
+        r_err, w_err = os.pipe()
+        self._writers = {w_out, w_err}
+        self.stdout = os.fdopen(r_out, "rb", buffering=0)
+        self.stderr = os.fdopen(r_err, "rb", buffering=0)
+        self._threads = [
+            threading.Thread(target=self._feed, args=(fd, data), daemon=True)
+            for fd, data in ((w_out, stdout), (w_err, stderr))
+        ]
+        for thread in self._threads:
+            thread.start()
+
+    def _close_writer(self, fd: int) -> None:
+        with self._lock:
+            if fd in self._writers:
+                self._writers.discard(fd)
+                os.close(fd)
+
+    def _feed(self, fd: int, data: bytes) -> None:
+        view = memoryview(data)
+        try:
+            while view:
+                view = view[os.write(fd, view[:65536]) :]
+        except OSError:
+            pass
+        if not self._hang:
+            self._close_writer(fd)
+
+    def kill(self) -> None:
+        self.events.append("kill")
+        self.killed = True
+        for fd in list(self._writers):
+            self._close_writer(fd)
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.wait_timeouts.append(timeout)
+        if self.killed:
+            self.events.append("reap")
+        for thread in self._threads:
+            thread.join(timeout=5)
+        self.returncode = -9 if self.killed else self._final
+        return self.returncode
+
+    def poll(self) -> int | None:
+        return self.returncode
 
 
 class ArtifactPromotionTests(unittest.TestCase):
@@ -270,10 +342,7 @@ class SlotLockTests(unittest.TestCase):
                 freed_slot, freed_fd = held.pop()
                 sa_sandbox.release_slot_lock(freed_fd)
 
-                fake_proc = mock.MagicMock()
-                fake_proc.communicate.return_value = ("ok\n", "")
-                fake_proc.returncode = 0
-                fake_proc.poll.return_value = 0
+                fake_proc = _PipedProc(b"ok\n")
                 with mock.patch.object(sa_sandbox.subprocess, "Popen", return_value=fake_proc):
                     ok_result = sa_sandbox.run_sandbox(
                         run_dir=self.run_dir_b,
@@ -283,6 +352,7 @@ class SlotLockTests(unittest.TestCase):
                         agent_id="verifier-7",
                     )
                 self.assertEqual(ok_result.returncode, 0)
+                self.assertEqual(ok_result.stdout, "ok\n")
                 self.assertEqual(ok_result.slot_index, freed_slot)
 
                 # Symlinked lock directory is refused.
@@ -323,8 +393,11 @@ class DockerCommandHardeningTests(unittest.TestCase):
                     deps_dir=self.deps_dir,
                     peer_repos={"contracts": self.peer_dir},
                 )
-                self.assertEqual(cmd[:4], ["docker", "run", "--pull=never", "--rm"])
+                self.assertEqual(
+                    cmd[:5], ["docker", "run", "--pull=never", "--log-driver=none", "--rm"]
+                )
                 self.assertEqual([a for a in cmd if a.startswith("--pull")], ["--pull=never"])
+                self.assertEqual([a for a in cmd if a.startswith("--log")], ["--log-driver=none"])
                 self.assertIn(cname, cmd)
                 # Unconditional hardening flags
                 for flag, value in (
@@ -361,18 +434,8 @@ class DockerCommandHardeningTests(unittest.TestCase):
                 self.assertIn("AWS_EC2_METADATA_DISABLED=true", cmd[env_idx + 2 :])
                 self.assertIn("AWS_ACCESS_KEY_ID=example-inert-access-key", cmd[env_idx + 2 :])
 
-        # Mock Popen TimeoutExpired -> docker rm -f cleanup in finally + exit 124.
-        fake_proc = mock.MagicMock()
-        fake_proc.communicate.side_effect = [
-            subprocess.TimeoutExpired(cmd=["docker", "run"], timeout=1.0),
-            ("", "timed out"),
-        ]
-        fake_proc.poll.return_value = None
-
-        def _mark_killed() -> None:
-            fake_proc.poll.return_value = -9
-
-        fake_proc.kill.side_effect = _mark_killed
+        # A client that never closes its pipes hits the deadline -> kill, docker rm -f, exit 124.
+        fake_proc = _PipedProc(hang=True)
         rm_calls: list[list[str]] = []
 
         def _fake_run(argv, **kwargs):
@@ -400,7 +463,7 @@ class DockerCommandHardeningTests(unittest.TestCase):
             any(call[:3] == ["docker", "rm", "-f"] and call[3] == result.container_name for call in rm_calls),
             f"expected docker rm -f {result.container_name!r}, got {rm_calls!r}",
         )
-        fake_proc.kill.assert_called()
+        self.assertTrue(fake_proc.killed)
 
     def test_cli_help_succeeds_without_credentials(self) -> None:
         env = {
@@ -610,27 +673,12 @@ class TimeoutContainerCleanupTests(unittest.TestCase):
 
     def test_timeout_kills_and_reaps_proc_before_removing_container(self) -> None:
         events: list[str] = []
+        procs: list[_PipedProc] = []
 
-        class _FakeProc:
-            returncode = None
-
-            def __init__(self, *args, **kwargs):  # type: ignore[no-untyped-def]
-                self._calls = 0
-                self._killed = False
-
-            def communicate(self, timeout=None):  # type: ignore[no-untyped-def]
-                self._calls += 1
-                if self._calls == 1:
-                    raise subprocess.TimeoutExpired(cmd="docker run", timeout=timeout)
-                events.append("reap")
-                return "partial-out", "partial-err"
-
-            def kill(self) -> None:
-                events.append("kill")
-                self._killed = True
-
-            def poll(self):  # type: ignore[no-untyped-def]
-                return -9 if self._killed else None
+        def _FakeProc(*args, **kwargs):  # type: ignore[no-untyped-def]
+            proc = _PipedProc(b"partial-out", b"partial-err", hang=True, events=events)
+            procs.append(proc)
+            return proc
 
         def _fake_rm(name: str, **kwargs) -> bool:  # type: ignore[no-untyped-def]
             events.append(f"rm:{name}")
@@ -646,7 +694,7 @@ class TimeoutContainerCleanupTests(unittest.TestCase):
                 ecosystem="python-uv",
                 command=["sleep", "999"],
                 agent_id="calibration",
-                timeout=0.01,
+                timeout=0.3,
                 lock_dir=self.base / "locks",
                 stage_artifacts=False,
             )
@@ -657,25 +705,13 @@ class TimeoutContainerCleanupTests(unittest.TestCase):
         # Removed once; the finally block does not repeat a successful removal.
         self.assertEqual(rm.call_count, 1)
         self.assertEqual(result.stdout, "partial-out")
+        self.assertEqual(result.stderr, "partial-err")
+        # Bounded reap: kill() then wait(timeout=...), never an unbounded read.
+        self.assertEqual(procs[0].wait_timeouts, [30.0])
 
     def test_failed_removal_is_retried_in_finally(self) -> None:
-        class _FakeProc:
-            returncode = None
-
-            def __init__(self, *args, **kwargs):  # type: ignore[no-untyped-def]
-                self._calls = 0
-
-            def communicate(self, timeout=None):  # type: ignore[no-untyped-def]
-                self._calls += 1
-                if self._calls == 1:
-                    raise subprocess.TimeoutExpired(cmd="docker run", timeout=timeout)
-                return "", ""
-
-            def kill(self) -> None:
-                pass
-
-            def poll(self):  # type: ignore[no-untyped-def]
-                return -9
+        def _FakeProc(*args, **kwargs):  # type: ignore[no-untyped-def]
+            return _PipedProc(hang=True)
 
         with (
             mock.patch.object(sa_sandbox.subprocess, "Popen", _FakeProc),
@@ -686,7 +722,7 @@ class TimeoutContainerCleanupTests(unittest.TestCase):
                 repo_path=self.repo,
                 ecosystem="python-uv",
                 command=["sleep", "999"],
-                timeout=0.01,
+                timeout=0.2,
                 lock_dir=self.base / "locks",
                 stage_artifacts=False,
             )
@@ -997,8 +1033,9 @@ class OutMountAndHolderCommandTests(unittest.TestCase):
         ):
             self.assertEqual(holder[holder.index(flag) + 1], value)
         self.assertIn("--read-only", holder)
-        self.assertEqual(holder[:4], ["docker", "run", "--pull=never", "-d"])
+        self.assertEqual(holder[:5], ["docker", "run", "--pull=never", "--log-driver=none", "-d"])
         self.assertEqual([a for a in holder if a.startswith("--pull")], ["--pull=never"])
+        self.assertEqual([a for a in holder if a.startswith("--log")], ["--log-driver=none"])
         self.assertEqual(holder[-3:], ["python:3.13-slim", "sleep", "3600"])
 
     def test_every_docker_run_argv_in_runner_never_pulls(self) -> None:
@@ -1015,10 +1052,25 @@ class OutMountAndHolderCommandTests(unittest.TestCase):
         ]
         self.assertEqual(len(run_lists), 2, "expected exactly the target and holder docker run argv")
         for node in run_lists:
-            third = node.elts[2]
-            self.assertIsInstance(third, ast.Name, f"line {node.lineno}")
-            self.assertEqual(third.id, "PULL_FLAG", f"line {node.lineno}")  # type: ignore[attr-defined]
+            for index, name in ((2, "PULL_FLAG"), (3, "LOG_DRIVER_FLAG")):
+                element = node.elts[index]
+                self.assertIsInstance(element, ast.Name, f"line {node.lineno}")
+                self.assertEqual(element.id, name, f"line {node.lineno}")  # type: ignore[attr-defined]
         self.assertEqual(sa_sandbox.PULL_FLAG, "--pull=never")
+        self.assertEqual(sa_sandbox.LOG_DRIVER_FLAG, "--log-driver=none")
+
+    def test_runner_never_calls_unbounded_communicate(self) -> None:
+        import ast
+
+        tree = ast.parse((SCRIPTS_DIR / "sa_sandbox.py").read_text(encoding="utf-8"))
+        calls = [
+            node.lineno
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "communicate"
+        ]
+        self.assertEqual(calls, [])
 
 
 class TarExtractionTests(unittest.TestCase):
@@ -1105,7 +1157,7 @@ class AllowlistRunOrchestrationTests(unittest.TestCase):
         argv = list(argv)
         if argv[:3] == ["docker", "volume", "create"]:
             self.events.append("volume-create")
-        elif argv[:4] == ["docker", "run", "--pull=never", "-d"]:
+        elif argv[:5] == ["docker", "run", "--pull=never", "--log-driver=none", "-d"]:
             self.events.append("holder-start")
         elif argv[:3] == ["docker", "rm", "-f"]:
             self.events.append(f"rm:{argv[3].split('-')[1]}")
@@ -1123,30 +1175,14 @@ class AllowlistRunOrchestrationTests(unittest.TestCase):
         self.events.append(f"cp:{source}")
         return 0, _tar_bytes([_reg(source.rsplit("/", 1)[1], b"{}\n")]), ""
 
-    def _run(self, *, timeout_first: bool = False):  # type: ignore[no-untyped-def]
+    def _run(  # type: ignore[no-untyped-def]
+        self, *, timeout_first: bool = False, stdout: bytes = b"", stderr: bytes = b""
+    ):
         test = self
 
-        class _Proc:
-            returncode = 0
-
-            def __init__(self, *args, **kwargs):  # type: ignore[no-untyped-def]
-                self._calls = 0
-                self._done = False
-                test.events.append("target-run")
-
-            def communicate(self, timeout=None):  # type: ignore[no-untyped-def]
-                self._calls += 1
-                if timeout_first and self._calls == 1:
-                    raise subprocess.TimeoutExpired("docker run", timeout)
-                self._done = True
-                return "", ""
-
-            def kill(self) -> None:
-                test.events.append("kill")
-                self._done = True
-
-            def poll(self):  # type: ignore[no-untyped-def]
-                return 0 if self._done else None
+        def _Proc(*args, **kwargs):  # type: ignore[no-untyped-def]
+            test.events.append("target-run")
+            return _PipedProc(stdout, stderr, hang=timeout_first, events=test.events)
 
         fds_before = set(os.listdir("/proc/self/fd"))
         with (
@@ -1160,7 +1196,7 @@ class AllowlistRunOrchestrationTests(unittest.TestCase):
                 ecosystem="python-uv",
                 command=["true"],
                 agent_id="agent-x",
-                timeout=5.0,
+                timeout=0.3 if timeout_first else 5.0,
                 lock_dir=self.base / "locks",
                 allowlist=["result.json", "sub/result.json"],
             )
@@ -1201,6 +1237,31 @@ class AllowlistRunOrchestrationTests(unittest.TestCase):
         self.assertEqual(self.events[-3:], ["rm:sandbox", "rm:holder", "volume-rm"])
         self.assertLess(self.events.index("kill"), self.events.index("rm:sandbox"))
 
+    def test_output_flood_kills_target_and_promotes_nothing(self) -> None:
+        cap = sa_sandbox.MAX_OUTPUT_BYTES
+        for stream in ("stdout", "stderr"):
+            with self.subTest(stream=stream):
+                self.events = []
+                flood = b"A" * (3 * cap)
+                result = self._run(**{stream: flood})
+                self.assertTrue(result.output_limit_exceeded)
+                self.assertEqual(result.returncode, sa_sandbox.EXIT_OUTPUT_LIMIT)
+                self.assertFalse(result.timed_out)
+                self.assertEqual(len(getattr(result, stream)), cap)
+                self.assertEqual(result.promoted_artifacts, ())
+                self.assertFalse(any(e.startswith(("inspect:", "cp:")) for e in self.events))
+                self.assertLess(self.events.index("kill"), self.events.index("rm:sandbox"))
+                self.assertEqual(self.events[-3:], ["rm:sandbox", "rm:holder", "volume-rm"])
+                self.assertEqual(list((self.run_dir / "scratch").iterdir()), [])
+
+    def test_output_exactly_at_cap_is_not_an_overflow(self) -> None:
+        cap = sa_sandbox.MAX_OUTPUT_BYTES
+        result = self._run(stdout=b"B" * cap, stderr=b"C" * cap)
+        self.assertFalse(result.output_limit_exceeded)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual((len(result.stdout), len(result.stderr)), (cap, cap))
+        self.assertNotIn("kill", self.events)
+
     def test_allowlist_requires_stage_artifacts_and_cli_rejects_conflict(self) -> None:
         with self.assertRaises(sa_sandbox.SandboxError):
             sa_sandbox.run_sandbox(
@@ -1230,6 +1291,132 @@ class AllowlistRunOrchestrationTests(unittest.TestCase):
                     "--no-stage-artifacts", "--", "true",
                 ]
             )
+
+
+class BoundedOutputAndImagePinTests(unittest.TestCase):
+    """Bounded pipe draining, bounded reaping, and calibrated image_id preference."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+
+    def test_kill_and_reap_closes_pipes_kills_and_waits_with_a_bound(self) -> None:
+        proc = _PipedProc(b"x" * 10, hang=True)
+        sa_sandbox._kill_and_reap(proc, timeout=7.0)  # type: ignore[arg-type]
+        self.assertTrue(proc.killed)
+        self.assertTrue(proc.stdout.closed and proc.stderr.closed)
+        self.assertEqual(proc.wait_timeouts, [7.0])
+
+        stuck = mock.MagicMock()
+        stuck.wait.side_effect = subprocess.TimeoutExpired("docker run", 1.0)
+        stuck.communicate.side_effect = AssertionError("communicate must never be called")
+        sa_sandbox._kill_and_reap(stuck, timeout=1.0)
+        stuck.kill.assert_called_once()
+        stuck.wait.assert_called_once_with(timeout=1.0)
+        stuck.communicate.assert_not_called()
+
+    def test_drain_bounded_caps_each_stream_and_reports_deadline(self) -> None:
+        import time as _time
+
+        cap = 4096
+        proc = _PipedProc(b"o" * (cap * 50), b"e" * 100)
+        got = sa_sandbox._drain_bounded(
+            proc, deadline=_time.monotonic() + 10, max_stdout=cap, max_stderr=cap  # type: ignore[arg-type]
+        )
+        self.assertTrue(got.overflow)
+        self.assertFalse(got.timed_out)
+        self.assertEqual(len(got.stdout), cap)
+        self.assertTrue(proc.stdout.closed and proc.stderr.closed)
+        proc.kill()
+        proc.wait()
+
+        hung = _PipedProc(b"partial", hang=True)
+        started = _time.monotonic()
+        got = sa_sandbox._drain_bounded(
+            hung, deadline=_time.monotonic() + 0.3, max_stdout=cap, max_stderr=cap  # type: ignore[arg-type]
+        )
+        self.assertTrue(got.timed_out)
+        self.assertFalse(got.overflow)
+        self.assertEqual(got.stdout, b"partial")
+        self.assertLess(_time.monotonic() - started, 5.0)
+        hung.kill()
+        hung.wait()
+
+    def test_read_bounded_stream_with_real_process(self) -> None:
+        ok = [sys.executable, "-c", "import sys; sys.stdout.write('t' * 1000); sys.stderr.write('warn')"]
+        code, data, err = sa_sandbox._read_bounded_stream(ok, limit=2000, timeout=30)
+        self.assertEqual((code, data, err), (0, b"t" * 1000, "warn"))
+        flood = [sys.executable, "-c", "import sys; sys.stdout.write('f' * 500000)"]
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox._read_bounded_stream(flood, limit=1000, timeout=30)
+        slow = [sys.executable, "-c", "import time; time.sleep(30)"]
+        code, data, _ = sa_sandbox._read_bounded_stream(slow, limit=1000, timeout=0.5)
+        self.assertNotEqual(code, 0)
+        self.assertEqual(data, b"")
+
+    def test_calibrated_image_prefers_valid_image_id(self) -> None:
+        good = "sha256:" + "c" * 64
+        cases = [
+            ({"image": "python:3.13-slim", "image_id": good}, good),
+            ({"image": "python:3.13-slim", "image_id": "sha256:short"}, "python:3.13-slim"),
+            ({"image": "python:3.13-slim", "image_id": 42}, "python:3.13-slim"),
+            ({"image": "python:3.13-slim"}, "python:3.13-slim"),
+            ({}, None),
+        ]
+        for config, expected in cases:
+            with self.subTest(config=config):
+                self.assertEqual(sa_sandbox.calibrated_image(config), expected)
+
+    def test_main_uses_calibrated_image_id_unless_image_flag_given(self) -> None:
+        import json as _json
+
+        good = "sha256:" + "d" * 64
+        repo = self.base / "repo"
+        repo.mkdir()
+        run_dir = self.base / "run"
+        (run_dir / "env").mkdir(parents=True)
+        (run_dir / "env" / "sandbox-config.json").write_text(
+            _json.dumps(
+                {"ecosystem": "python-uv", "image": "python:3.13-slim", "image_id": good,
+                 "repo_path": str(repo)}
+            ),
+            encoding="utf-8",
+        )
+        seen: list[object] = []
+
+        def _fake_run_sandbox(**kwargs):  # type: ignore[no-untyped-def]
+            seen.append(kwargs["image"])
+            return sa_sandbox.SandboxResult(0, "", "", "c", [])
+
+        with mock.patch.object(sa_sandbox, "run_sandbox", side_effect=_fake_run_sandbox):
+            self.assertEqual(sa_sandbox.main(["--run-dir", str(run_dir), "--", "true"]), 0)
+            self.assertEqual(
+                sa_sandbox.main(["--run-dir", str(run_dir), "--image", "custom:tag", "--", "true"]), 0
+            )
+        self.assertEqual(seen, [good, "custom:tag"])
+
+    def test_main_reports_output_limit_and_returns_138(self) -> None:
+        import contextlib
+        import io
+
+        repo = self.base / "repo2"
+        repo.mkdir()
+        flooded = sa_sandbox.SandboxResult(
+            sa_sandbox.EXIT_OUTPUT_LIMIT, "A" * 10, "", "c", [], output_limit_exceeded=True
+        )
+        err = io.StringIO()
+        with (
+            mock.patch.object(sa_sandbox, "run_sandbox", return_value=flooded),
+            contextlib.redirect_stderr(err),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            code = sa_sandbox.main(
+                ["--run-dir", str(self.base / "run2"), "--repo", str(repo), "--ecosystem", "python-uv",
+                 "--", "true"]
+            )
+        self.assertEqual(code, 138)
+        self.assertIn("output exceeded", err.getvalue())
 
 
 def _docker_leftovers(prefixes: tuple[str, ...]) -> list[str]:
@@ -1375,6 +1562,34 @@ class RealAllowlistPromotionTests(unittest.TestCase):
                     allowlist=allow,
                 )
         self.assertFalse((self.run_dir / "agents" / "real-reject" / "artifacts" / "link.txt").exists())
+        self._assert_no_leaks()
+
+    def test_output_flood_is_capped_kills_target_and_promotes_nothing(self) -> None:
+        flood = "dd if=/dev/zero bs=65536 count=96 2>/dev/null | tr '\\0' A"
+        for stream, redirect, allow in (
+            ("stdout", "", ["result.json"]),
+            ("stderr", " >&2", None),
+        ):
+            with self.subTest(stream=stream):
+                result = sa_sandbox.run_sandbox(
+                    run_dir=self.run_dir,
+                    repo_path=self.repo,
+                    ecosystem="python-uv",
+                    command=["sh", "-c", f"printf x > /out/result.json; {flood}{redirect}; echo BYPASSED"],
+                    agent_id="real-flood",
+                    timeout=60.0,
+                    allowlist=allow,
+                )
+                self.assertTrue(result.output_limit_exceeded, result.stderr[-200:])
+                self.assertEqual(result.returncode, sa_sandbox.EXIT_OUTPUT_LIMIT)
+                self.assertFalse(result.timed_out)
+                captured = getattr(result, stream)
+                self.assertLessEqual(len(captured), sa_sandbox.MAX_OUTPUT_BYTES)
+                self.assertNotIn("BYPASSED", result.stdout)
+                self.assertEqual(result.promoted_artifacts, ())
+                self.assertFalse(
+                    (self.run_dir / "agents" / "real-flood" / "artifacts" / "result.json").exists()
+                )
         self._assert_no_leaks()
 
     def test_timeout_with_allowlist_leaves_no_containers_or_volumes(self) -> None:

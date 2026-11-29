@@ -304,7 +304,7 @@ def _expected_env_stdout(kwargs: dict) -> str:  # type: ignore[type-arg]
 
 
 def _passing_sandbox_runner(**kwargs) -> sa_sandbox.SandboxResult:
-    """Stub sandbox_runner simulating all 9 OS-enforced limits firing properly."""
+    """Stub sandbox_runner simulating all 10 OS-enforced limits firing properly."""
     cmd_text = " ".join(kwargs["command"])
     if list(kwargs["command"]) == ["env"]:
         return sa_sandbox.SandboxResult(0, _expected_env_stdout(kwargs), "", "c-env", ["env"])
@@ -331,6 +331,15 @@ def _passing_sandbox_runner(**kwargs) -> sa_sandbox.SandboxResult:
     if "DISK_LIMIT_BYPASSED" in cmd_text:
         return sa_sandbox.SandboxResult(
             153, "", "File size limit exceeded", "c-disk", list(kwargs["command"])
+        )
+    if "OUTPUT_LIMIT_BYPASSED" in cmd_text:
+        return sa_sandbox.SandboxResult(
+            sa_sandbox.EXIT_OUTPUT_LIMIT,
+            "A" * sa_sandbox.MAX_OUTPUT_BYTES,
+            "",
+            "c-output",
+            list(kwargs["command"]),
+            output_limit_exceeded=True,
         )
     raise AssertionError(f"unexpected probe command: {cmd_text}")
 
@@ -373,6 +382,7 @@ class CalibrationGateTests(unittest.TestCase):
             "cpu": sa_sandbox.SandboxResult(1, "CPU_QUOTA_UNLIMITED quota=max\n", "", "c", []),
             "deps_ro": sa_sandbox.SandboxResult(1, "DEPS_RO_VIOLATION writable:/src\n", "", "c", []),
             "env": sa_sandbox.SandboxResult(0, "HOME=/tmp\nSA_HOST_ENV_CANARY=host-canary-do-not-leak\n", "", "c", []),
+            "output": sa_sandbox.SandboxResult(0, "AAAA" + "OUTPUT_LIMIT_BYPASSED\n", "", "c", []),
         }
         marker_by_probe = {
             "smoke": "SMOKE_OK",
@@ -383,6 +393,7 @@ class CalibrationGateTests(unittest.TestCase):
             "disk_quota": "DISK_QUOTA_ENFORCED",
             "cpu": "CPU_QUOTA_ENFORCED",
             "deps_ro": "DEPS_RO_ENFORCED",
+            "output": "OUTPUT_LIMIT_BYPASSED",
         }
 
         for failing_probe in prepare_audit_sandbox.CALIBRATION_PROBE_NAMES:
@@ -470,8 +481,19 @@ class RealOfflineDockerCalibrationTests(unittest.TestCase):
         ready_doc = json.loads(ready_path.read_text(encoding="utf-8"))
         self.assertEqual(ready_doc["status"], "READY")
         self.assertEqual(ready_doc["probes"], list(prepare_audit_sandbox.CALIBRATION_PROBE_NAMES))
+        output_probe = {p["name"]: p for p in report["probes"]}["output"]  # type: ignore[union-attr]
+        self.assertTrue(output_probe["passed"], output_probe)
+        self.assertEqual(output_probe["returncode"], sa_sandbox.EXIT_OUTPUT_LIMIT)
+        config = json.loads((self.run_dir / "env" / "sandbox-config.json").read_text(encoding="utf-8"))
+        self.assertEqual((config["log_driver"], config["max_output_bytes"]), ("none", 1024 * 1024))
+        local_id = subprocess.run(
+            ["docker", "image", "inspect", "--format", "{{.Id}}", config["image"]],
+            capture_output=True, text=True, check=True, timeout=15,
+        ).stdout.strip()
+        self.assertEqual(config["image_id"], local_id)
 
-        # Verify sa_sandbox.py CLI reads sandbox-config.json produced by prepare_audit_sandbox.py.
+        # Verify sa_sandbox.py CLI reads sandbox-config.json produced by prepare_audit_sandbox.py
+        # (and runs the calibrated image_id, not the mutable tag).
         completed = subprocess.run(
             [
                 sys.executable,
@@ -1020,13 +1042,41 @@ class ExpandedCalibrationProbeTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.base = Path(self._tmp.name)
 
-    def test_nine_probes_are_built_in_order_and_gate_ready(self) -> None:
+    def test_ten_probes_are_built_in_order_and_gate_ready(self) -> None:
         names = [p.name for p in prepare_audit_sandbox.build_calibration_probes("python-uv")]
         self.assertEqual(
             names,
-            ["smoke", "mem", "pids", "sleep", "disk", "disk_quota", "cpu", "deps_ro", "env"],
+            ["smoke", "mem", "pids", "sleep", "disk", "disk_quota", "cpu", "deps_ro", "env", "output"],
         )
         self.assertEqual(tuple(names), prepare_audit_sandbox.CALIBRATION_PROBE_NAMES)
+
+    def test_output_probe_floods_6mib_and_requires_the_host_cap(self) -> None:
+        probe = {p.name: p for p in prepare_audit_sandbox.build_calibration_probes("node-npm")}[
+            "output"
+        ]
+        self.assertEqual(probe.command[:2], ["sh", "-c"])
+        self.assertIn("bs=65536 count=96", probe.command[2])
+        self.assertGreater(prepare_audit_sandbox.OUTPUT_FLOOD_BYTES, 4 * sa_sandbox.MAX_OUTPUT_BYTES)
+        self.assertIn("OUTPUT_LIMIT_BYPASSED", probe.command[2])
+        cap = sa_sandbox.MAX_OUTPUT_BYTES
+        limit = sa_sandbox.EXIT_OUTPUT_LIMIT
+
+        def _result(code, out, *, exceeded=True, timed_out=False):  # type: ignore[no-untyped-def]
+            return sa_sandbox.SandboxResult(
+                code, out, "", "c", [], timed_out=timed_out, output_limit_exceeded=exceeded
+            )
+
+        cases = {
+            "enforced": (_result(limit, "A" * cap), True),
+            "not-exceeded": (_result(0, "A" * cap, exceeded=False), False),
+            "wrong-exit": (_result(0, "A" * cap), False),
+            "timed-out": (_result(limit, "A", timed_out=True), False),
+            "over-cap": (_result(limit, "A" * (cap + 1)), False),
+            "bypass-marker": (_result(limit, "A" * 8 + "OUTPUT_LIMIT_BYPASSED\n"), False),
+        }
+        for label, (result, expected) in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(probe.evaluator(result)[0], expected)
 
     def test_disk_quota_probe_writes_three_8mib_files_and_checks_mounts(self) -> None:
         probe = {p.name: p for p in prepare_audit_sandbox.build_calibration_probes("node-npm")}[
@@ -1145,10 +1195,13 @@ class ExpandedCalibrationProbeTests(unittest.TestCase):
                     },
                 )
                 ready = json.loads((run_dir / "env" / "SANDBOX_READY").read_text(encoding="utf-8"))
-                self.assertEqual(len(ready["probes"]), 9)
+                self.assertEqual(len(ready["probes"]), 10)
                 calibration = json.loads((run_dir / "env" / "calibration.json").read_text(encoding="utf-8"))
                 for payload in (config, calibration):
                     self.assertEqual(payload["pull_policy"], "never")
+                    self.assertEqual(payload["log_driver"], "none")
+                    self.assertEqual(payload["max_output_bytes"], 1024 * 1024)
+                self.assertEqual(ready["probes"][-1], "output")
 
     def test_readiness_metadata_records_local_image_id_only_when_resolvable(self) -> None:
         image_id = "sha256:" + "ab" * 32
@@ -1200,7 +1253,7 @@ class ExpandedCalibrationProbeTests(unittest.TestCase):
 class RealRustCalibrationTests(unittest.TestCase):
     """Live 9-probe calibration for rust-cargo with a staged /cargo-vendor mount."""
 
-    def test_real_rust_cargo_nine_probes_pass(self) -> None:
+    def test_real_rust_cargo_ten_probes_pass(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             repo = base / "example-org-rs"
@@ -1214,6 +1267,7 @@ class RealRustCalibrationTests(unittest.TestCase):
             self.assertTrue(report["ready"], f"calibration failed: {report}")
             details = {p["name"]: p["detail"] for p in report["probes"]}  # type: ignore[union-attr]
             self.assertIn("/cargo-vendor", details["deps_ro"])
+            self.assertIn("output cap enforced", details["output"])
 
 
 if __name__ == "__main__":

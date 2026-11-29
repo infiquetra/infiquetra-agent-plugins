@@ -28,6 +28,7 @@ import json
 import os
 import re
 import secrets
+import selectors
 import shutil
 import stat
 import io
@@ -35,7 +36,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import threading
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -58,6 +58,11 @@ SLOT_COUNT: int = 6
 LOCK_DIR_ENV_VAR: str = "SA_SANDBOX_LOCK_DIR"
 EXIT_SANDBOX_BUSY: int = 75
 EXIT_TIMEOUT: int = 124
+EXIT_OUTPUT_LIMIT: int = 138
+# Host-side cap on what is read from each of the target's stdout and stderr pipes.
+MAX_OUTPUT_BYTES: int = 1024 * 1024
+PIPE_READ_CHUNK: int = 65536
+DOCKER_CLI_STDERR_MAX_BYTES: int = 64 * 1024
 
 MAX_ARTIFACT_FILE_BYTES: int = 256 * 1024  # 256 KiB per promoted file
 MAX_AGENT_ARTIFACTS_BYTES: int = 4 * 1024 * 1024  # 4 MiB cumulative per agent
@@ -67,6 +72,9 @@ DOCKER_USER: str = "65534:65534"
 # closed (exit 125) instead of reaching a registry.
 PULL_POLICY: str = "never"
 PULL_FLAG: str = f"--pull={PULL_POLICY}"
+# No Docker daemon log storage for sandbox containers; attached output still streams.
+LOG_DRIVER: str = "none"
+LOG_DRIVER_FLAG: str = f"--log-driver={LOG_DRIVER}"
 DOCKER_MEMORY: str = "1g"
 DOCKER_MEMORY_SWAP: str = "1g"
 DOCKER_CPUS: str = "1"
@@ -161,6 +169,7 @@ class SandboxResult:
     duration_seconds: float = 0.0
     out_volume: str = ""
     holder_container: str = ""
+    output_limit_exceeded: bool = False
 
 
 def validate_safe_identifier(value: str, *, label: str) -> str:
@@ -928,6 +937,7 @@ def build_docker_command(
         "docker",
         "run",
         PULL_FLAG,
+        LOG_DRIVER_FLAG,
         "--rm",
         "--name",
         cname,
@@ -1025,17 +1035,100 @@ def _force_remove_container(
     return False
 
 
-def _kill_and_reap(proc: subprocess.Popen[str], *, timeout: float = 30.0) -> tuple[str, str]:
-    """Kill the `docker run` client and collect its output before container cleanup."""
+@dataclasses.dataclass(frozen=True)
+class _BoundedOutput:
+    stdout: bytes
+    stderr: bytes
+    timed_out: bool
+    overflow: bool
+
+
+def _close_pipes(proc: subprocess.Popen[bytes]) -> None:
+    for stream in (proc.stdout, proc.stderr):
+        if stream is not None:
+            try:
+                stream.close()
+            except OSError:
+                pass
+
+
+def _drain_bounded(
+    proc: subprocess.Popen[bytes],
+    *,
+    deadline: float,
+    max_stdout: int,
+    max_stderr: int,
+) -> _BoundedOutput:
+    """Read the child's stdout and stderr incrementally, never holding more than the caps.
+
+    Stops at EOF on both pipes, at the monotonic `deadline` (`timed_out`), or as soon
+    as either stream produces more than its cap (`overflow`; the kept prefix is the
+    cap). Never calls `communicate()`. Both pipes are closed before returning.
+    """
+    stdout_buf = bytearray()
+    stderr_buf = bytearray()
+    buffers: dict[int, bytearray] = {}
+    caps: dict[int, int] = {}
+    selector = selectors.DefaultSelector()
+    timed_out = overflow = False
+    try:
+        for stream, buf, cap in (
+            (proc.stdout, stdout_buf, max_stdout),
+            (proc.stderr, stderr_buf, max_stderr),
+        ):
+            if stream is None:
+                continue
+            fd = stream.fileno()
+            os.set_blocking(fd, False)
+            buffers[fd] = buf
+            caps[fd] = cap
+            selector.register(fd, selectors.EVENT_READ)
+        while selector.get_map() and not overflow:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            for key, _ in selector.select(timeout=min(remaining, 0.5)):
+                fd = int(key.fd)
+                try:
+                    chunk = os.read(fd, PIPE_READ_CHUNK)
+                except BlockingIOError:
+                    continue
+                except OSError:
+                    chunk = b""
+                if not chunk:
+                    selector.unregister(fd)
+                    continue
+                buf = buffers[fd]
+                room = caps[fd] - len(buf)
+                if len(chunk) > room:
+                    buf += chunk[: max(room, 0)]
+                    overflow = True
+                    break
+                buf += chunk
+    finally:
+        selector.close()
+        _close_pipes(proc)
+    return _BoundedOutput(
+        stdout=bytes(stdout_buf), stderr=bytes(stderr_buf), timed_out=timed_out, overflow=overflow
+    )
+
+
+def _kill_and_reap(proc: subprocess.Popen[bytes], *, timeout: float = 30.0) -> None:
+    """Close the pipes, kill the `docker run` client, and reap it with a bounded wait.
+
+    Never calls `communicate()`: a client still holding a flooding container's output
+    must not be read into host memory.
+    """
+    _close_pipes(proc)
     try:
         proc.kill()
     except OSError:
         pass
     try:
-        stdout, stderr = proc.communicate(timeout=timeout)
+        proc.wait(timeout=timeout)
     except (OSError, subprocess.SubprocessError):
-        return "", ""
-    return stdout or "", stderr or ""
+        pass
 
 
 def _force_remove_volume(
@@ -1110,6 +1203,7 @@ def build_holder_command(holder_name: str, volume_name: str, image: str) -> list
         "docker",
         "run",
         PULL_FLAG,
+        LOG_DRIVER_FLAG,
         "-d",
         "--rm",
         "--name",
@@ -1210,34 +1304,28 @@ def inspect_holder_artifact(
 
 def _read_bounded_stream(argv: Sequence[str], *, limit: int, timeout: float) -> tuple[int, bytes, str]:
     """Run `argv`, reading at most `limit` bytes of stdout; kill on overflow or deadline."""
-    proc = subprocess.Popen(list(argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    timer = threading.Timer(timeout, proc.kill)
-    timer.start()
-    chunks: list[bytes] = []
-    total = 0
-    overflow = False
+    proc = subprocess.Popen(
+        list(argv), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
+    deadline = time.monotonic() + timeout
     try:
-        assert proc.stdout is not None
-        while True:
-            chunk = proc.stdout.read(65536)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > limit:
-                overflow = True
-                proc.kill()
-                break
-            chunks.append(chunk)
-        try:
-            _, err = proc.communicate(timeout=DOCKER_CLI_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            _, err = proc.communicate()
+        captured = _drain_bounded(
+            proc, deadline=deadline, max_stdout=limit, max_stderr=DOCKER_CLI_STDERR_MAX_BYTES
+        )
+        if captured.overflow or captured.timed_out:
+            _kill_and_reap(proc, timeout=DOCKER_CLI_TIMEOUT)
+        else:
+            try:
+                proc.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                _kill_and_reap(proc, timeout=DOCKER_CLI_TIMEOUT)
     finally:
-        timer.cancel()
-    if overflow:
+        if proc.poll() is None:
+            _kill_and_reap(proc, timeout=DOCKER_CLI_TIMEOUT)
+    if captured.overflow:
         raise ArtifactPromotionError(f"docker cp stream exceeded {limit} bytes")
-    return proc.returncode, b"".join(chunks), (err or b"").decode("utf-8", "replace")
+    returncode = proc.returncode if proc.returncode is not None else 1
+    return returncode, captured.stdout, captured.stderr.decode("utf-8", "replace")
 
 
 def extract_single_regular_file(
@@ -1402,6 +1490,19 @@ def promote_allowlisted_from_holder(
     return promoted
 
 
+IMAGE_ID_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+def calibrated_image(config: Mapping[str, object]) -> str | None:
+    """Image to run when `--image` is omitted: the calibrated local `image_id` when it is
+    a valid `sha256:` ID (digest-pinned, immune to tag moves), else the `image` tag."""
+    image_id = config.get("image_id")
+    if isinstance(image_id, str) and IMAGE_ID_RE.fullmatch(image_id):
+        return image_id
+    image = config.get("image")
+    return image if isinstance(image, str) and image else None
+
+
 def load_sandbox_config(run_dir: Path) -> dict[str, object]:
     """Load `<run-dir>/env/sandbox-config.json` if present."""
     config_path = run_dir / "env" / "sandbox-config.json"
@@ -1437,9 +1538,11 @@ def run_sandbox(
     without writing anything. `/out` is a 16 MiB tmpfs; nothing is promoted unless
     a predeclared `allowlist` is given, in which case `/out` is an ephemeral tmpfs
     volume held by a read-only holder container and only allowlisted files are
-    promoted after the target exits and is removed. On timeout, the `docker run`
-    client is killed and reaped first, then the container is removed, and exit 124
-    is returned with nothing promoted. Containers, the volume, retained
+    promoted after the target exits and is removed. Each of stdout and stderr is read
+    incrementally and capped at `MAX_OUTPUT_BYTES`; output beyond the cap, or the
+    deadline, kills and reaps the `docker run` client, removes the container, and
+    returns exit 138 (output limit) or 124 (timeout) with nothing promoted. Docker
+    keeps no daemon-side log (`--log-driver=none`). Containers, the volume, retained
     descriptors, and scratch are always cleaned up in `finally`.
     """
     validate_safe_identifier(agent_id, label="agent_id")
@@ -1476,8 +1579,9 @@ def run_sandbox(
     staging_root: Path | None = None
     scratch_fd: int | None = None
     artifacts_fd: int | None = None
-    proc: subprocess.Popen[str] | None = None
+    proc: subprocess.Popen[bytes] | None = None
     timed_out = False
+    output_limit_exceeded = False
     container_removed = False
     started = time.monotonic()
 
@@ -1507,23 +1611,36 @@ def run_sandbox(
             extra_env=extra_env,
         )
 
+        deadline = time.monotonic() + timeout
         proc = subprocess.Popen(
             cmd,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
         )
-        try:
-            stdout, stderr = proc.communicate(timeout=timeout)
-            returncode = proc.returncode if proc.returncode is not None else 1
-        except subprocess.TimeoutExpired:
+        captured = _drain_bounded(
+            proc, deadline=deadline, max_stdout=MAX_OUTPUT_BYTES, max_stderr=MAX_OUTPUT_BYTES
+        )
+        returncode = 1
+        if captured.overflow:
+            output_limit_exceeded = True
+        elif captured.timed_out:
             timed_out = True
-            stdout, stderr = _kill_and_reap(proc)
+        else:
+            try:
+                waited = proc.wait(timeout=max(0.0, deadline - time.monotonic()))
+                returncode = waited if waited is not None else 1
+            except subprocess.TimeoutExpired:
+                timed_out = True
+        if output_limit_exceeded or timed_out:
+            _kill_and_reap(proc)
             container_removed = _force_remove_container(container_name)
-            returncode = EXIT_TIMEOUT
+            returncode = EXIT_OUTPUT_LIMIT if output_limit_exceeded else EXIT_TIMEOUT
+        stdout = captured.stdout.decode("utf-8", "replace")
+        stderr = captured.stderr.decode("utf-8", "replace")
 
         promoted: tuple[Path, ...] = ()
-        if allowed and not timed_out:
+        if allowed and not timed_out and not output_limit_exceeded:
             # The target must be gone before anything is read out of /out.
             if not _force_remove_container(container_name):
                 raise SandboxError(
@@ -1558,12 +1675,14 @@ def run_sandbox(
             duration_seconds=round(time.monotonic() - started, 3),
             out_volume=volume_name,
             holder_container=holder_name,
+            output_limit_exceeded=output_limit_exceeded,
         )
     finally:
         proc_running = proc is not None and proc.poll() is None
         if proc_running and proc is not None:
             _kill_and_reap(proc, timeout=5)
-        if (timed_out or proc_running or (allowed and proc is not None)) and not container_removed:
+        needs_removal = timed_out or output_limit_exceeded or proc_running
+        if (needs_removal or (allowed and proc is not None)) and not container_removed:
             _force_remove_container(container_name)
         if holder_name:
             _force_remove_container(holder_name)
@@ -1696,7 +1815,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     repo_path = Path(str(repo_raw))
 
-    image = args.image or (config.get("image") if isinstance(config.get("image"), str) else None)
+    image = args.image or calibrated_image(config)
     deps_raw = args.deps_dir or config.get("deps_dir")
     deps_dir = Path(str(deps_raw)) if deps_raw else None
 
@@ -1730,6 +1849,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stdout.write(result.stdout)
     if result.stderr:
         sys.stderr.write(result.stderr)
+    if result.output_limit_exceeded:
+        sys.stderr.write(
+            f"\nsa_sandbox: target output exceeded {MAX_OUTPUT_BYTES} bytes on one stream; "
+            "container killed and nothing promoted\n"
+        )
     return result.returncode
 
 

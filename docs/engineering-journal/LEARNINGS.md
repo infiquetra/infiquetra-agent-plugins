@@ -2,6 +2,14 @@
 
 ## 2026-11-29
 
+### `communicate()` on a sandbox's `docker run` client is an unbounded host read
+
+**Evidence.** The run-6 recon of the security-audit sandbox on campps-web-app flagged that `run_sandbox()` read target output with `proc.communicate(timeout=...)` and that sandbox containers used Docker's default log driver. Fixed in `plugins/reviews/scripts/sa_sandbox.py` (`_drain_bounded`, `_kill_and_reap`, `_read_bounded_stream`, `LOG_DRIVER_FLAG`) and proven by the `output` calibration probe in `plugins/reviews/scripts/prepare_audit_sandbox.py`. Live on dev-2 (Docker 29.9.2), a 6 MiB flood on stdout or stderr stopped at exactly 1,048,576 captured bytes with exit 138 in about 3 seconds, and attached `docker run` output still streamed with `--log-driver=none`.
+
+**Mechanism.** `communicate()` buffers everything the child writes until EOF or the timeout, so a target writing at pipe speed fills host memory before the timeout fires, and the timeout path called `communicate()` again with no cap. Separately, the default `json-file` log driver copies the same output into the Docker daemon's log storage, outside every container quota. Reading with `selectors` and non-blocking `os.read` against a byte cap and a deadline, then closing the pipes, killing the client, and calling `wait(timeout=...)`, keeps host memory bounded. `--log-driver=none` drops the daemon copy without affecting what the attached client receives.
+
+**Generalizable rule.** Never call `communicate()` on a process whose output an untrusted party controls: drain it with a per-stream byte cap and a wall-clock deadline, reap with a bounded `wait()`, and turn off any daemon-side copy of the same stream.
+
 ### Root-only lockfile detection fails multi-package repos, and isolated npm staging drops `file:` dependencies
 
 **Evidence.** The security-audit preflight on campps-web-app (commit c851fd9f) exited 2 with `no supported lockfile found` because the repo has no root lockfile, only `app/package-lock.json` and `infra/package-lock.json`. `app/package.json` also depends on `file:vendor/campps-contracts-4.3.0.tgz`, which the old stager would not have copied into its isolated stage directory. Fixed in `plugins/reviews/scripts/prepare_audit_sandbox.py` (`discover_lockfiles`, `copy_local_file_dependencies`, `_stage_node_package`) and `plugins/reviews/scripts/sa_sandbox.py` (`discover_node_module_paths`).
