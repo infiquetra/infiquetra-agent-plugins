@@ -9,6 +9,12 @@
 - `scripts/prepare_audit_sandbox.py`: the post-staging permission pass checks each path once and calls `chmod` only when world read/execute bits are missing, instead of rewriting every inode. The default `--probe-timeout` is now 120 seconds (the sleep probe stays at 5), so container start right after a large staging run does not falsely fail `smoke` or `mem`.
 - `scripts/sa_sandbox.py`: on timeout, the `docker run` client is killed and reaped before `docker rm -f`, which now has a 30-second timeout and one retry for errors other than `No such container`, so timed-out containers are no longer left in the `Created` state.
 
+### Security
+
+- `scripts/sa_sandbox.py`: `/out` is now always kernel-bounded and never a writable host bind mount. By default it is a 16 MiB `noexec` tmpfs whose contents are discarded. Promotion requires a predeclared allowlist (`allowlist=` / repeatable `--allow-artifact <relpath>`, nested safe paths allowed): `/out` then becomes an ephemeral 16 MiB tmpfs volume kept mounted by a read-only holder container. After the target exits and is removed, each allowlisted path is checked with `stat` in the holder, streamed with `docker cp`, verified as a single regular tar member in memory, staged through retained non-inheritable no-follow descriptors, and promoted. Unlisted files are never extracted. The target, holder, volume, descriptors, and scratch are always cleaned up.
+- `scripts/sa_sandbox.py`: `promote_artifact()` repeats `fstat` after the bounded read and rejects a changed device, inode, mode, link count, or size, or a byte count that differs from the verified size. It also accepts nested allowlisted paths and retained `src_dir_fd` / `artifacts_fd` roots, and `promote_directory(..., allowlist=)` promotes only the allowlist. Legacy single-filename calls are unchanged.
+- `scripts/prepare_audit_sandbox.py`: four more OS-enforced probes gate `SANDBOX_READY`. `disk_quota` fills the 16 MiB `/out` with three 8 MiB files until ENOSPC and checks `/out` noexec and `/tmp` 128 MiB. `cpu` checks the cgroup quota is at most one CPU and that two busy workers get throttled. `deps_ro` checks `/`, `/src`, and the deps mount are read-only and `/out` is noexec. `env` requires the container environment to equal the allowlist exactly while a host canary variable is set. `sandbox-config.json` records `writable_quotas` and `artifact_promotion`.
+
 ## [0.4.0] - 2026-11-29
 
 ### Added

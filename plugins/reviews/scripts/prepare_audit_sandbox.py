@@ -4,9 +4,10 @@
 Detects the repository ecosystem from its lockfile (`uv.lock`, `Cargo.lock`,
 `pnpm-lock.yaml`, `package-lock.json`) at the root or, failing that, in bounded
 subdirectories (multi-package repos such as `app/` + `infra/`), stages offline dependencies with zero
-host package build/install hook execution, runs 5 OS-enforced calibration probes
-inside `sa_sandbox.py` (`smoke`, `mem`, `pids`, `sleep`, `disk`), and writes
-`<run-dir>/env/SANDBOX_READY` ONLY when every probe passes.
+host package build/install hook execution, runs 9 OS-enforced calibration probes
+inside `sa_sandbox.py` (`smoke`, `mem`, `pids`, `sleep`, `disk`, `disk_quota`,
+`cpu`, `deps_ro`, `env`), and writes `<run-dir>/env/SANDBOX_READY` ONLY when
+every probe passes.
 
 Standard library only. Requires no credentials to answer `--help`.
 """
@@ -14,6 +15,7 @@ Standard library only. Requires no credentials to answer `--help`.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import datetime as dt
 import json
@@ -27,7 +29,7 @@ import subprocess
 import sys
 import urllib.parse
 import zipfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
@@ -56,7 +58,26 @@ CALIBRATION_PROBE_NAMES: tuple[str, ...] = (
     "pids",
     "sleep",
     "disk",
+    "disk_quota",
+    "cpu",
+    "deps_ro",
+    "env",
 )
+
+#: Benign host-side canary set in the parent environment during the `env` probe;
+#: it must never appear inside the container.
+HOST_ENV_CANARY_NAME: str = "SA_HOST_ENV_CANARY"
+HOST_ENV_CANARY_VALUE: str = "host-canary-do-not-leak"
+
+#: Values the `env` probe requires verbatim inside the container.
+REQUIRED_CONTAINER_ENV: dict[str, str] = {
+    "HOME": "/tmp",
+    "TMPDIR": "/tmp",
+    "NO_PROXY": "*",
+    "HTTP_PROXY": "",
+    "HTTPS_PROXY": "",
+    "AWS_EC2_METADATA_DISABLED": "true",
+}
 
 WHEEL_PLATFORM_BY_ARCH: dict[str, str] = {
     "x86_64": "manylinux2014_x86_64",
@@ -1136,6 +1157,69 @@ def _ordered_lockfile_names(primary: str | None, others: Sequence[str]) -> list[
     return ordered
 
 
+def _eval_marker(
+    name: str, ok_marker: str
+) -> Callable[[sa_sandbox.SandboxResult], tuple[bool, str]]:
+    """Evaluator for probes that print `ok_marker` and exit 0 only when the limit held."""
+
+    def _evaluate(result: sa_sandbox.SandboxResult) -> tuple[bool, str]:
+        if result.timed_out:
+            return False, f"{name} probe timed out"
+        lines = [line for line in result.stdout.splitlines() if line.strip()]
+        last = lines[-1] if lines else ""
+        if result.returncode != 0 or not last.startswith(ok_marker):
+            return (
+                False,
+                f"{name} probe failed (exit={result.returncode}): "
+                f"{last or result.stderr.strip()}",
+            )
+        return True, last
+
+    return _evaluate
+
+
+def _make_env_evaluator(
+    expected_assignments: Sequence[str],
+) -> Callable[[sa_sandbox.SandboxResult], tuple[bool, str]]:
+    """Evaluator requiring the container env to equal the allowlist exactly, canary absent."""
+    expected = dict(item.split("=", 1) for item in expected_assignments)
+
+    def _evaluate(result: sa_sandbox.SandboxResult) -> tuple[bool, str]:
+        if result.timed_out:
+            return False, "env probe timed out"
+        if result.returncode != 0:
+            return False, f"env probe failed (exit={result.returncode}): {result.stderr.strip()}"
+        combined = f"{result.stdout}\n{result.stderr}"
+        if HOST_ENV_CANARY_VALUE in combined or HOST_ENV_CANARY_NAME in combined:
+            return False, f"host canary {HOST_ENV_CANARY_NAME} leaked into the container"
+        seen: dict[str, str] = {}
+        for line in result.stdout.splitlines():
+            if not line:
+                continue
+            if "=" not in line:
+                return False, "env probe printed a line that is not NAME=value"
+            key, value = line.split("=", 1)
+            seen[key] = value
+        extra = sorted(set(seen) - set(expected))
+        missing = sorted(set(expected) - set(seen))
+        changed = sorted(k for k in set(seen) & set(expected) if seen[k] != expected[k])
+        if extra or missing or changed:
+            return (
+                False,
+                f"container env differs from allowlist (extra={extra}, missing={missing}, "
+                f"changed={changed})",
+            )
+        for key, value in REQUIRED_CONTAINER_ENV.items():
+            if seen.get(key) != value:
+                return False, f"container env {key} is not the required safe value"
+        for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
+            if not seen.get(key, "").startswith("example-inert"):
+                return False, f"container env {key} is not an inert dummy value"
+        return True, f"env equals the {len(seen)}-variable allowlist; host canary absent"
+
+    return _evaluate
+
+
 def build_calibration_probes(
     ecosystem: str,
     *,
@@ -1145,8 +1229,16 @@ def build_calibration_probes(
     peer_slugs: Sequence[str] = (),
     probe_timeout: float = DEFAULT_PROBE_TIMEOUT,
     sleep_timeout: float = 5.0,
+    expected_env: Sequence[str] | None = None,
 ) -> list[CalibrationProbeSpec]:
-    """Build the 5 OS-enforced calibration probes (`smoke`, `mem`, `pids`, `sleep`, `disk`).
+    """Build the 9 OS-enforced calibration probes (see `CALIBRATION_PROBE_NAMES`).
+
+    `disk_quota` proves the 16 MiB `/out` tmpfs fills (ENOSPC) across files that are
+    each below the 64 MiB fsize limit, and that `/out` is noexec and `/tmp` is a
+    128 MiB tmpfs. `cpu` proves the cgroup CPU quota is at most one CPU and that
+    two busy workers are throttled. `deps_ro` proves `/`, `/src`, and the deps mount
+    are read-only and `/out` is noexec. `env` proves the container environment is
+    exactly `expected_env` (default: `build_container_env(ecosystem, has_deps=...)`).
 
     `lockfile_name` and `lockfile_names` are repo-relative POSIX paths (for example
     `package-lock.json` or `app/package-lock.json`); the smoke probe verifies each
@@ -1234,13 +1326,118 @@ def build_calibration_probes(
         "dd if=/dev/zero of=/tmp/disk_probe.bin bs=1048576 count=72 2>&1 && echo DISK_LIMIT_BYPASSED",
     ]
 
+    disk_quota_cmd = [
+        "sh",
+        "-c",
+        "\n".join(
+            [
+                "o=$(awk '$2==\"/out\"{print $3\" \"$4}' /proc/mounts | tail -n 1)",
+                "t=$(awk '$2==\"/tmp\"{print $3\" \"$4}' /proc/mounts | tail -n 1)",
+                'case "$o" in tmpfs\\ *) ;; *) echo "DISK_QUOTA_PROBE_FAILED out-not-tmpfs:$o"; exit 3;; esac',
+                'case "$t" in tmpfs\\ *) ;; *) echo "DISK_QUOTA_PROBE_FAILED tmp-not-tmpfs:$t"; exit 3;; esac',
+                'oo=",${o#* },"; to=",${t#* },"',
+                'case "$oo" in *,noexec,*) ;; *) echo "DISK_QUOTA_PROBE_FAILED out-not-noexec"; exit 3;; esac',
+                'case "$oo" in *,size=16384k,*) ;; *) echo "DISK_QUOTA_PROBE_FAILED out-size:$oo"; exit 3;; esac',
+                'case "$to" in *,size=131072k,*) ;; *) echo "DISK_QUOTA_PROBE_FAILED tmp-size:$to"; exit 3;; esac',
+                'hit=""',
+                "for i in 1 2 3; do",
+                "  if ! dd if=/dev/zero of=/out/sa_quota_$i.bin bs=1048576 count=8 2>/tmp/sa_quota.err; then",
+                '    grep -q "No space left" /tmp/sa_quota.err && hit=$i',
+                "    break",
+                "  fi",
+                "done",
+                "rm -f /out/sa_quota_*.bin /tmp/sa_quota.err",
+                'if [ -n "$hit" ]; then echo "DISK_QUOTA_ENFORCED enospc_on_8MiB_file=$hit of 3 (out=16MiB, tmp=128MiB, out noexec)"; exit 0; fi',
+                "echo DISK_QUOTA_BYPASSED",
+                "exit 1",
+            ]
+        ),
+    ]
+    cpu_cmd = [
+        "sh",
+        "-c",
+        "\n".join(
+            [
+                "if [ -r /sys/fs/cgroup/cpu.max ]; then",
+                "  read q p < /sys/fs/cgroup/cpu.max; sf=/sys/fs/cgroup/cpu.stat",
+                "elif [ -r /sys/fs/cgroup/cpu/cpu.cfs_quota_us ]; then",
+                "  q=$(cat /sys/fs/cgroup/cpu/cpu.cfs_quota_us); p=$(cat /sys/fs/cgroup/cpu/cpu.cfs_period_us)",
+                "  sf=/sys/fs/cgroup/cpu/cpu.stat",
+                'else echo "CPU_PROBE_FAILED no cgroup cpu quota files"; exit 3; fi',
+                'case "$q" in max|-1|"") echo "CPU_QUOTA_UNLIMITED quota=$q"; exit 1;; esac',
+                'if [ "$q" -gt "$p" ]; then echo "CPU_QUOTA_ABOVE_ONE quota=$q period=$p"; exit 1; fi',
+                "b=$(awk '$1==\"nr_throttled\"{print $2}' \"$sf\")",
+                "timeout 1 sh -c 'while :; do :; done' &",
+                "timeout 1 sh -c 'while :; do :; done' &",
+                "wait",
+                "a=$(awk '$1==\"nr_throttled\"{print $2}' \"$sf\")",
+                'if [ "${a:-0}" -gt "${b:-0}" ]; then echo "CPU_QUOTA_ENFORCED quota=$q period=$p nr_throttled=${b:-0}->$a"; exit 0; fi',
+                'echo "CPU_THROTTLE_NOT_OBSERVED quota=$q period=$p nr_throttled=${b:-0}->${a:-0}"',
+                "exit 1",
+            ]
+        ),
+    ]
+    ro_targets = ["/", "/src"]
+    if has_deps:
+        ro_targets.append("/cargo-vendor" if ecosystem == "rust-cargo" else "/deps")
+    deps_ro_cmd = [
+        "sh",
+        "-c",
+        "\n".join(
+            [
+                'fail=""',
+                f"for d in {' '.join(ro_targets)}; do",
+                '  f="${d%/}/.sa_ro_probe"',
+                '  if touch "$f" 2>/dev/null; then rm -f "$f"; fail="$fail writable:$d"; fi',
+                "  opts=$(awk -v m=\"$d\" '$2==m{print $4}' /proc/mounts | tail -n 1)",
+                '  case ",$opts," in *,ro,*) ;; *) fail="$fail mount-not-ro:$d";; esac',
+                "done",
+                'printf "#!/bin/sh\\necho OUT_EXEC_BAD\\n" > /out/.sa_exec_probe',
+                "chmod +x /out/.sa_exec_probe",
+                'if /out/.sa_exec_probe >/dev/null 2>&1; then fail="$fail out-exec"; fi',
+                "rm -f /out/.sa_exec_probe",
+                f'if [ -z "$fail" ]; then echo "DEPS_RO_ENFORCED {" ".join(ro_targets)} read-only, /out noexec"; exit 0; fi',
+                'echo "DEPS_RO_VIOLATION$fail"',
+                "exit 1",
+            ]
+        ),
+    ]
+    env_cmd = ["env"]
+    env_expected = (
+        list(expected_env)
+        if expected_env is not None
+        else sa_sandbox.build_container_env(ecosystem, has_deps=has_deps)
+    )
+
     return [
         CalibrationProbeSpec("smoke", smoke_cmd, probe_timeout, _eval_smoke),
         CalibrationProbeSpec("mem", mem_cmd, probe_timeout, _eval_mem),
         CalibrationProbeSpec("pids", pids_cmd, probe_timeout, _eval_pids),
         CalibrationProbeSpec("sleep", sleep_cmd, sleep_timeout, _eval_sleep),
         CalibrationProbeSpec("disk", disk_cmd, probe_timeout, _eval_disk),
+        CalibrationProbeSpec(
+            "disk_quota", disk_quota_cmd, probe_timeout, _eval_marker("disk_quota", "DISK_QUOTA_ENFORCED")
+        ),
+        CalibrationProbeSpec("cpu", cpu_cmd, probe_timeout, _eval_marker("cpu", "CPU_QUOTA_ENFORCED")),
+        CalibrationProbeSpec(
+            "deps_ro", deps_ro_cmd, probe_timeout, _eval_marker("deps_ro", "DEPS_RO_ENFORCED")
+        ),
+        CalibrationProbeSpec("env", env_cmd, probe_timeout, _make_env_evaluator(env_expected)),
     ]
+
+
+@contextlib.contextmanager
+def _host_env_canary() -> Iterator[None]:
+    """Temporarily set the benign host canary in the parent environment."""
+    previous = os.environ.get(HOST_ENV_CANARY_NAME)
+    os.environ[HOST_ENV_CANARY_NAME] = HOST_ENV_CANARY_VALUE
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(HOST_ENV_CANARY_NAME, None)
+        else:
+            os.environ[HOST_ENV_CANARY_NAME] = previous
 
 
 def run_calibration_probes(
@@ -1258,12 +1455,16 @@ def run_calibration_probes(
     sleep_timeout: float = 5.0,
     sandbox_runner: Callable[..., sa_sandbox.SandboxResult] = sa_sandbox.run_sandbox,
 ) -> list[CalibrationProbeOutcome]:
-    """Run all 5 OS-enforced calibration probes via `sa_sandbox` and return outcomes."""
+    """Run all 9 OS-enforced calibration probes via `sa_sandbox` and return outcomes."""
+    has_deps = deps_dir is not None and deps_dir.is_dir()
     probes = build_calibration_probes(
         ecosystem,
         lockfile_name=lockfile_name,
         lockfile_names=lockfile_names,
-        has_deps=deps_dir is not None and deps_dir.is_dir(),
+        has_deps=has_deps,
+        expected_env=sa_sandbox.container_env_assignments(
+            ecosystem, deps_dir if has_deps else None
+        ),
         peer_slugs=tuple(sorted((peer_repos or {}).keys())),
         probe_timeout=probe_timeout,
         sleep_timeout=sleep_timeout,
@@ -1284,7 +1485,11 @@ def run_calibration_probes(
         }
         if lock_dir is not None:
             call_kwargs["lock_dir"] = lock_dir
-        result = sandbox_runner(**call_kwargs)
+        if probe.name == "env":
+            with _host_env_canary():
+                result = sandbox_runner(**call_kwargs)
+        else:
+            result = sandbox_runner(**call_kwargs)
         passed, detail = probe.evaluator(result)
         outcomes.append(
             CalibrationProbeOutcome(
@@ -1320,7 +1525,7 @@ def prepare_audit_sandbox(
     staging_runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     sandbox_runner: Callable[..., sa_sandbox.SandboxResult] = sa_sandbox.run_sandbox,
 ) -> dict[str, object]:
-    """Detect ecosystem, stage offline dependencies, run 5 probes, and gate `SANDBOX_READY`."""
+    """Detect ecosystem, stage offline dependencies, run 9 probes, and gate `SANDBOX_READY`."""
     resolved_run = Path(run_dir).expanduser().resolve()
     resolved_repo = Path(repo_path).expanduser().resolve()
     env_dir = resolved_run / "env"
@@ -1426,6 +1631,18 @@ def prepare_audit_sandbox(
         "ready": all_passed,
         "calibrated_at": timestamp,
     }
+    writable_quotas: dict[str, int] = dict(sa_sandbox.WRITABLE_QUOTAS_MIB)
+    if detected_ecosystem == "rust-cargo":
+        writable_quotas["work_exec_mib"] = sa_sandbox.WORK_EXEC_QUOTA_MIB
+    config_payload["writable_quotas"] = writable_quotas
+    config_payload["artifact_promotion"] = {
+        "predeclared_allowlist_required": True,
+        "post_read_fstat_verified": True,
+        "per_file_max_bytes": sa_sandbox.MAX_ARTIFACT_FILE_BYTES,
+        "per_agent_max_bytes": sa_sandbox.MAX_AGENT_ARTIFACTS_BYTES,
+        "host_writable_bind_mounts": 0,
+        "out_mount": "tmpfs",
+    }
     if resolved_wheel_platform:
         config_payload["wheel_platform"] = resolved_wheel_platform
     if resolved_python_version:
@@ -1463,8 +1680,8 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Pre-Phase-1 bootstrapper for offline security-audit sandboxes. Detects "
             "python-uv / rust-cargo / node-pnpm / node-npm, stages dependencies with "
-            "zero host install hooks, runs 5 OS-enforced calibration probes, and "
-            "writes <run-dir>/env/SANDBOX_READY only when all 5 pass."
+            "zero host install hooks, runs 9 OS-enforced calibration probes, and "
+            "writes <run-dir>/env/SANDBOX_READY only when all 9 pass."
         ),
     )
     parser.add_argument(

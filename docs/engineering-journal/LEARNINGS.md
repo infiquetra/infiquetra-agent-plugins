@@ -10,6 +10,14 @@
 
 **Generalizable rule.** When staging a package away from its source tree, mirror the repository layout for every local `file:` reference, validate both the lexical and the symlink-resolved path stay inside the repository, and treat nested packages as separate install roots.
 
+### A tmpfs Docker volume needs a holder container, and the holder needs room for `docker exec`
+
+**Evidence.** Live checks on dev-2 (Docker 29.9.2, cgroup v2) while hardening `/out` in `plugins/reviews/scripts/sa_sandbox.py` (`build_holder_command`, `inspect_holder_artifact`, `promote_allowlisted_from_holder`). A `local` volume with `type=tmpfs` filled to ENOSPC at 16 MiB. `docker exec` into a holder with `--pids-limit 4` failed with `procReady not received` at both 32 MB and 64 MB, but worked with `--pids-limit 8`. `docker cp holder:/out/<path> -` returned a symlink leaf as a symlink tar member.
+
+**Mechanism.** A tmpfs-backed volume is unmounted, and its contents lost, when the last container using it stops, so a parked read-only container has to keep it mounted between target exit and extraction. `docker exec` starts an extra runc init process inside the holder's pids cgroup, so a limit sized only for `sleep` blocks it. `docker cp` resolves symlinks in the middle of a path inside the container, so only a per-segment no-follow `stat` catches a symlinked parent directory.
+
+**Generalizable rule.** To read results out of an isolated tmpfs, park a read-only holder with enough PID headroom for `exec`, check every path segment with a no-follow stat, and treat the `docker cp` tar stream as untrusted input: one regular member, exact size.
+
 ### A permission pass over a fresh dependency tree can stall Docker container start
 
 **Evidence.** Live run 2 of the security-audit preflight on campps-web-app staged about 53,000 npm files (app/ 418M, infra/ 238M, npm cache 151M). Right after staging, the `smoke` and `mem` probes timed out at 60 seconds with their containers stuck in `Created`, while later probes got faster; rerunning with `--skip-deps` a minute later passed all five. Fixed in `plugins/reviews/scripts/prepare_audit_sandbox.py` (`_ensure_mode`, `DEFAULT_PROBE_TIMEOUT`) and `plugins/reviews/scripts/sa_sandbox.py` (`_kill_and_reap`, `_force_remove_container`).

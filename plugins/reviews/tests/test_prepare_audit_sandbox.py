@@ -298,9 +298,26 @@ class EcosystemDetectionAndStagingTests(unittest.TestCase):
             prepare_audit_sandbox._unpack_wheels_safely(wheels_dir, site_packages)
 
 
+def _expected_env_stdout(kwargs: dict) -> str:  # type: ignore[type-arg]
+    deps = kwargs.get("deps_dir")
+    return "\n".join(sa_sandbox.container_env_assignments(kwargs["ecosystem"], deps)) + "\n"
+
+
 def _passing_sandbox_runner(**kwargs) -> sa_sandbox.SandboxResult:
-    """Stub sandbox_runner simulating all 5 OS-enforced limits firing properly."""
+    """Stub sandbox_runner simulating all 9 OS-enforced limits firing properly."""
     cmd_text = " ".join(kwargs["command"])
+    if list(kwargs["command"]) == ["env"]:
+        return sa_sandbox.SandboxResult(0, _expected_env_stdout(kwargs), "", "c-env", ["env"])
+    if "DISK_QUOTA_ENFORCED" in cmd_text:
+        return sa_sandbox.SandboxResult(
+            0, "DISK_QUOTA_ENFORCED enospc_on_8MiB_file=3 of 3\n", "", "c-quota", list(kwargs["command"])
+        )
+    if "CPU_QUOTA_ENFORCED" in cmd_text:
+        return sa_sandbox.SandboxResult(
+            0, "CPU_QUOTA_ENFORCED quota=100000 period=100000 nr_throttled=0->9\n", "", "c-cpu", []
+        )
+    if "DEPS_RO_ENFORCED" in cmd_text:
+        return sa_sandbox.SandboxResult(0, "DEPS_RO_ENFORCED / /src read-only\n", "", "c-ro", [])
     if "SMOKE_OK" in cmd_text:
         return sa_sandbox.SandboxResult(0, "SMOKE_OK\n", "", "c-smoke", list(kwargs["command"]))
     if "MEM_LIMIT_BYPASSED" in cmd_text:
@@ -352,6 +369,10 @@ class CalibrationGateTests(unittest.TestCase):
             "pids": sa_sandbox.SandboxResult(0, "PIDS_LIMIT_BYPASSED\n", "", "c", []),
             "sleep": sa_sandbox.SandboxResult(0, "SLEEP_LIMIT_BYPASSED\n", "", "c", [], timed_out=False),
             "disk": sa_sandbox.SandboxResult(0, "DISK_LIMIT_BYPASSED\n", "", "c", []),
+            "disk_quota": sa_sandbox.SandboxResult(1, "DISK_QUOTA_BYPASSED\n", "", "c", []),
+            "cpu": sa_sandbox.SandboxResult(1, "CPU_QUOTA_UNLIMITED quota=max\n", "", "c", []),
+            "deps_ro": sa_sandbox.SandboxResult(1, "DEPS_RO_VIOLATION writable:/src\n", "", "c", []),
+            "env": sa_sandbox.SandboxResult(0, "HOME=/tmp\nSA_HOST_ENV_CANARY=host-canary-do-not-leak\n", "", "c", []),
         }
         marker_by_probe = {
             "smoke": "SMOKE_OK",
@@ -359,6 +380,9 @@ class CalibrationGateTests(unittest.TestCase):
             "pids": "PIDS_LIMIT_BYPASSED",
             "sleep": "SLEEP_LIMIT_BYPASSED",
             "disk": "DISK_LIMIT_BYPASSED",
+            "disk_quota": "DISK_QUOTA_ENFORCED",
+            "cpu": "CPU_QUOTA_ENFORCED",
+            "deps_ro": "DEPS_RO_ENFORCED",
         }
 
         for failing_probe in prepare_audit_sandbox.CALIBRATION_PROBE_NAMES:
@@ -371,7 +395,10 @@ class CalibrationGateTests(unittest.TestCase):
 
                 def _fail_one(**kwargs):
                     cmd_text = " ".join(kwargs["command"])
-                    if marker_by_probe[failing_probe] in cmd_text:
+                    if failing_probe == "env":
+                        if list(kwargs["command"]) == ["env"]:
+                            return failing_results["env"]
+                    elif marker_by_probe[failing_probe] in cmd_text:
                         return failing_results[failing_probe]
                     return _passing_sandbox_runner(**kwargs)
 
@@ -412,7 +439,7 @@ class CalibrationGateTests(unittest.TestCase):
     "Docker daemon or python:3.13-slim image not available in this environment",
 )
 class RealOfflineDockerCalibrationTests(unittest.TestCase):
-    """Live 5-probe OS calibration and config handoff on real Docker."""
+    """Live 9-probe OS calibration and config handoff on real Docker."""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -973,10 +1000,176 @@ class PostStagingWritebackTests(unittest.TestCase):
                 self.assertEqual(params["probe_timeout"].default, 120.0)
                 self.assertEqual(params["sleep_timeout"].default, 5.0)
         probes = {p.name: p.timeout for p in prepare_audit_sandbox.build_calibration_probes("node-npm")}
-        self.assertEqual(probes, {"smoke": 120.0, "mem": 120.0, "pids": 120.0, "sleep": 5.0, "disk": 120.0})
+        expected = {name: 120.0 for name in prepare_audit_sandbox.CALIBRATION_PROBE_NAMES}
+        expected["sleep"] = 5.0
+        self.assertEqual(probes, expected)
         args = prepare_audit_sandbox.build_parser().parse_args(["--run-dir", "/tmp/x"])
         self.assertEqual(args.probe_timeout, 120.0)
         self.assertEqual(args.sleep_probe_timeout, 5.0)
+
+
+
+class ExpandedCalibrationProbeTests(unittest.TestCase):
+    """Verify the 4 added OS-enforced probes (disk_quota, cpu, deps_ro, env) and metadata."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+
+    def test_nine_probes_are_built_in_order_and_gate_ready(self) -> None:
+        names = [p.name for p in prepare_audit_sandbox.build_calibration_probes("python-uv")]
+        self.assertEqual(
+            names,
+            ["smoke", "mem", "pids", "sleep", "disk", "disk_quota", "cpu", "deps_ro", "env"],
+        )
+        self.assertEqual(tuple(names), prepare_audit_sandbox.CALIBRATION_PROBE_NAMES)
+
+    def test_disk_quota_probe_writes_three_8mib_files_and_checks_mounts(self) -> None:
+        probe = {p.name: p for p in prepare_audit_sandbox.build_calibration_probes("node-npm")}[
+            "disk_quota"
+        ]
+        script = probe.command[2]
+        self.assertIn("for i in 1 2 3", script)
+        self.assertIn("bs=1048576 count=8", script)  # 8 MiB < 64 MiB fsize ulimit
+        self.assertIn("size=16384k", script)
+        self.assertIn("size=131072k", script)
+        self.assertIn("noexec", script)
+        self.assertIn("No space left", script)
+        ok = sa_sandbox.SandboxResult(0, "DISK_QUOTA_ENFORCED enospc_on_8MiB_file=3 of 3\n", "", "c", [])
+        bypass = sa_sandbox.SandboxResult(1, "DISK_QUOTA_BYPASSED\n", "", "c", [])
+        rc0_bypass = sa_sandbox.SandboxResult(0, "DISK_QUOTA_BYPASSED\n", "", "c", [])
+        self.assertTrue(probe.evaluator(ok)[0])
+        self.assertFalse(probe.evaluator(bypass)[0])
+        self.assertFalse(probe.evaluator(rc0_bypass)[0])
+
+    def test_cpu_probe_checks_quota_and_throttling(self) -> None:
+        probe = {p.name: p for p in prepare_audit_sandbox.build_calibration_probes("python-uv")}["cpu"]
+        script = probe.command[2]
+        for needle in ("/sys/fs/cgroup/cpu.max", "cpu.cfs_quota_us", "nr_throttled", 'if [ "$q" -gt "$p" ]'):
+            self.assertIn(needle, script)
+        self.assertEqual(script.count("timeout 1 sh -c 'while :; do :; done' &"), 2)
+        self.assertTrue(
+            probe.evaluator(sa_sandbox.SandboxResult(0, "CPU_QUOTA_ENFORCED quota=1 period=1 nr_throttled=0->9\n", "", "c", []))[0]
+        )
+        for bad in ("CPU_QUOTA_UNLIMITED quota=max", "CPU_THROTTLE_NOT_OBSERVED nr_throttled=0->0"):
+            with self.subTest(bad=bad):
+                self.assertFalse(probe.evaluator(sa_sandbox.SandboxResult(1, bad + "\n", "", "c", []))[0])
+        self.assertFalse(
+            probe.evaluator(sa_sandbox.SandboxResult(124, "", "", "c", [], timed_out=True))[0]
+        )
+
+    def test_deps_ro_probe_targets_per_ecosystem(self) -> None:
+        def _script(ecosystem: str, has_deps: bool) -> str:
+            probes = prepare_audit_sandbox.build_calibration_probes(ecosystem, has_deps=has_deps)
+            return {p.name: p for p in probes}["deps_ro"].command[2]
+
+        self.assertIn("for d in / /src /deps; do", _script("node-npm", True))
+        self.assertIn("for d in / /src /cargo-vendor; do", _script("rust-cargo", True))
+        self.assertIn("for d in / /src; do", _script("python-uv", False))
+        self.assertIn("/out/.sa_exec_probe", _script("python-uv", False))
+
+    def test_env_probe_requires_exact_allowlist_and_absent_canary(self) -> None:
+        expected = sa_sandbox.build_container_env("node-npm", has_deps=True)
+        probe = {
+            p.name: p
+            for p in prepare_audit_sandbox.build_calibration_probes(
+                "node-npm", has_deps=True, expected_env=expected
+            )
+        }["env"]
+        self.assertEqual(probe.command, ["env"])
+        exact = "\n".join(expected) + "\n"
+        self.assertTrue(probe.evaluator(sa_sandbox.SandboxResult(0, exact, "", "c", []))[0])
+        cases = {
+            "extra-var": exact + "HOSTNAME=leaky\n",
+            "missing-var": "\n".join(e for e in expected if not e.startswith("HOME=")) + "\n",
+            "changed-var": exact.replace("NO_PROXY=*", "NO_PROXY=example.invalid"),
+            "canary": exact + "SA_HOST_ENV_CANARY=host-canary-do-not-leak\n",
+        }
+        for name, stdout in cases.items():
+            with self.subTest(case=name):
+                passed, detail = probe.evaluator(sa_sandbox.SandboxResult(0, stdout, "", "c", []))
+                self.assertFalse(passed)
+                self.assertNotIn("example-inert", detail)  # never echo env values
+
+    def test_env_canary_is_set_only_during_env_probe(self) -> None:
+        repo = self.base / "example-org-py"
+        repo.mkdir()
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        seen: dict[str, str | None] = {}
+
+        def _runner(**kwargs):  # type: ignore[no-untyped-def]
+            key = "env" if list(kwargs["command"]) == ["env"] else " ".join(kwargs["command"])[:20]
+            seen[key] = os.environ.get(prepare_audit_sandbox.HOST_ENV_CANARY_NAME)
+            return _passing_sandbox_runner(**kwargs)
+
+        os.environ.pop(prepare_audit_sandbox.HOST_ENV_CANARY_NAME, None)
+        report = prepare_audit_sandbox.prepare_audit_sandbox(
+            run_dir=self.base / "run", repo_path=repo, skip_deps=True, sandbox_runner=_runner
+        )
+        self.assertTrue(report["ready"])
+        self.assertEqual(seen["env"], prepare_audit_sandbox.HOST_ENV_CANARY_VALUE)
+        self.assertEqual(
+            [v for k, v in seen.items() if k != "env"], [None] * (len(seen) - 1)
+        )
+        self.assertNotIn(prepare_audit_sandbox.HOST_ENV_CANARY_NAME, os.environ)
+
+    def test_sandbox_config_records_quotas_and_promotion_contract(self) -> None:
+        for ecosystem, lock in (("python-uv", "uv.lock"), ("rust-cargo", "Cargo.lock")):
+            with self.subTest(ecosystem=ecosystem):
+                repo = self.base / f"repo-{ecosystem}"
+                repo.mkdir()
+                (repo / lock).write_text("version = 1\n", encoding="utf-8")
+                run_dir = self.base / f"run-{ecosystem}"
+                report = prepare_audit_sandbox.prepare_audit_sandbox(
+                    run_dir=run_dir, repo_path=repo, skip_deps=True, sandbox_runner=_passing_sandbox_runner
+                )
+                self.assertTrue(report["ready"])
+                config = json.loads((run_dir / "env" / "sandbox-config.json").read_text(encoding="utf-8"))
+                expected_quotas = {"tmp_mib": 128, "out_mib": 16}
+                if ecosystem == "rust-cargo":
+                    expected_quotas["work_exec_mib"] = 512
+                self.assertEqual(config["writable_quotas"], expected_quotas)
+                self.assertEqual(
+                    config["artifact_promotion"],
+                    {
+                        "predeclared_allowlist_required": True,
+                        "post_read_fstat_verified": True,
+                        "per_file_max_bytes": 256 * 1024,
+                        "per_agent_max_bytes": 4 * 1024 * 1024,
+                        "host_writable_bind_mounts": 0,
+                        "out_mount": "tmpfs",
+                    },
+                )
+                ready = json.loads((run_dir / "env" / "SANDBOX_READY").read_text(encoding="utf-8"))
+                self.assertEqual(len(ready["probes"]), 9)
+
+
+@unittest.skipUnless(
+    _docker_python_image_available()
+    and subprocess.run(
+        ["docker", "image", "inspect", "rust:1.85-slim"], capture_output=True, check=False, timeout=15
+    ).returncode
+    == 0,
+    "Docker daemon or rust:1.85-slim image not available in this environment",
+)
+class RealRustCalibrationTests(unittest.TestCase):
+    """Live 9-probe calibration for rust-cargo with a staged /cargo-vendor mount."""
+
+    def test_real_rust_cargo_nine_probes_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "example-org-rs"
+            repo.mkdir(mode=0o755)
+            (repo / "Cargo.lock").write_text("version = 3\n", encoding="utf-8")
+            os.chmod(repo / "Cargo.lock", 0o644)
+            run_dir = base / "run"
+            report = prepare_audit_sandbox.prepare_audit_sandbox(
+                run_dir=run_dir, repo_path=repo, skip_deps=True
+            )
+            self.assertTrue(report["ready"], f"calibration failed: {report}")
+            details = {p["name"]: p["detail"] for p in report["probes"]}  # type: ignore[union-attr]
+            self.assertIn("/cargo-vendor", details["deps_ro"])
 
 
 if __name__ == "__main__":

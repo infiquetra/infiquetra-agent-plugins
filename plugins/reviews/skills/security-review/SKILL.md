@@ -40,9 +40,9 @@ When a repository needs deeper multi-agent security auditing and local runtime v
 
 ### 1. Pre-Phase-1 calibration (`scripts/prepare_audit_sandbox.py`)
 
-`prepare_audit_sandbox.py` auto-detects the ecosystem from the committed lockfile (`uv.lock` -> `python-uv`, `Cargo.lock` -> `rust-cargo`, `pnpm-lock.yaml` -> `node-pnpm`, `package-lock.json` -> `node-npm`), stages offline dependencies with zero host package install/build hooks (`--only-binary :all: --require-hashes` for Python, `cargo fetch --locked` + `cargo vendor --locked` for Rust, `--ignore-scripts` for Node), and runs 5 OS-enforced calibration probes inside Docker (`smoke`, `mem`, `pids`, `sleep`, `disk`).
+`prepare_audit_sandbox.py` auto-detects the ecosystem from the committed lockfile (`uv.lock` -> `python-uv`, `Cargo.lock` -> `rust-cargo`, `pnpm-lock.yaml` -> `node-pnpm`, `package-lock.json` -> `node-npm`), stages offline dependencies with zero host package install/build hooks (`--only-binary :all: --require-hashes` for Python, `cargo fetch --locked` + `cargo vendor --locked` for Rust, `--ignore-scripts` for Node), and runs 9 OS-enforced calibration probes inside Docker (`smoke`, `mem`, `pids`, `sleep`, `disk`, `disk_quota`, `cpu`, `deps_ro`, `env`). `sandbox-config.json` records the writable quotas and the artifact-promotion contract.
 
-`<run-dir>/env/SANDBOX_READY` is written **only** when all 5 probes pass. Do not execute untrusted target code before `SANDBOX_READY` exists.
+`<run-dir>/env/SANDBOX_READY` is written **only** when all 9 probes pass. Do not execute untrusted target code before `SANDBOX_READY` exists.
 
 ```bash
 if [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; then
@@ -73,15 +73,17 @@ Every verification harness or target test runs through `sa_sandbox.py` with unco
 - `--network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534`
 - `--memory 1g --memory-swap 1g --cpus 1 --pids-limit 64 --ulimit fsize=67108864:67108864`
 - Bounded `/tmp` tmpfs (`rw,noexec,nosuid,nodev,size=128m`), plus a separate bounded `/work-exec` tmpfs (`rw,exec,nosuid,nodev,size=512m`) strictly for `rust-cargo` so `cargo test --offline` executes while `/tmp` remains `noexec` and `/src` + `/cargo-vendor` stay read-only
+- Bounded `/out` (`noexec`, 16 MiB tmpfs); no writable host directory is ever bind-mounted
 - `env -i` inert allowlist (zero host credentials)
 - Read-only `/src:ro` and optional `/peers/<slug>:ro` mounts via `--peer-repo <slug>=<path>`
 - 6 host-wide per-user concurrency slot locks (defaulting to a mode `0700` per-UID lock directory under the system temp root, overridable via `--lock-dir` or `SA_SANDBOX_LOCK_DIR`, so concurrent audit runs contend on the same 6 host slots and a 7th exits `75` without writing to `scratch/` or `artifacts/`)
 - Hard timeout enforcement with `docker rm -f` cleanup in `finally`
-- 11-step descriptor-relative `O_NOFOLLOW` artifact promotion from `/out` into `<run-dir>/agents/<agent-id>/artifacts/` (rejecting symlinks, symlinked `agents/<id>` directories, hardlinks, duplicates, path traversal, files over 256 KiB, and cumulative per-agent outputs over 4 MiB)
+- Allowlist-only artifact promotion: nothing leaves `/out` unless predeclared with repeatable `--allow-artifact <relpath>`. With an allowlist, `/out` is an ephemeral 16 MiB tmpfs volume kept mounted by a read-only holder container; after the target exits and is removed, each allowlisted file alone is inspected, streamed with `docker cp`, verified as a single regular tar member, staged through retained no-follow descriptors, and promoted into `<run-dir>/agents/<agent-id>/artifacts/` with a post-read `fstat` identity and size check (rejecting symlinks or symlinked path segments, hardlinks, FIFOs, devices, duplicates, path traversal, files over 256 KiB, and cumulative per-agent outputs over 4 MiB)
 
 ```bash
-python3 "$SANDBOX" --run-dir <run-dir> --agent-id verifier-1 --timeout 60 -- \
-  python3 -m pytest -q
+python3 "$SANDBOX" --run-dir <run-dir> --agent-id verifier-1 --timeout 60 \
+  --allow-artifact result.json -- \
+  sh -c 'python3 -m pytest -q > /out/result.json'
 ```
 
 Suggest `code-review` for a change range, `doc-review` for a plan, spec, or issue, and `review-setup` when a pin or the Semgrep rule-pack digest is missing.

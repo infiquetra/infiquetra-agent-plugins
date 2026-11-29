@@ -472,6 +472,7 @@ class RealOfflineDockerSandboxTests(unittest.TestCase):
             agent_id="verifier-live",
             peer_repos={"contracts": self.peer_dir},
             timeout=60.0,
+            allowlist=["proof.json"],
         )
         self.assertEqual(result.returncode, 0, f"stderr={result.stderr}\nstdout={result.stdout}")
         self.assertIn("REAL_DOCKER_OK", result.stdout)
@@ -489,6 +490,7 @@ class RealOfflineDockerSandboxTests(unittest.TestCase):
                 command=["sh", "-c", "ln -s /etc/passwd /out/evil-link"],
                 agent_id="verifier-live",
                 timeout=60.0,
+                allowlist=["evil-link"],
             )
         self.assertFalse(
             (self.run_dir / "agents" / "verifier-live" / "artifacts" / "evil-link").exists()
@@ -723,6 +725,603 @@ class TimeoutContainerCleanupTests(unittest.TestCase):
                     self.assertEqual(call.args[0], ["docker", "rm", "-f", "c1"])
                     self.assertEqual(call.kwargs["timeout"], 30.0)
                 self.assertEqual(sleep.call_count, expected_calls - 1)
+
+
+
+import io  # noqa: E402
+import tarfile  # noqa: E402
+
+
+def _tar_bytes(members: list[tuple[tarfile.TarInfo, bytes | None]]) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as archive:
+        for info, data in members:
+            archive.addfile(info, io.BytesIO(data) if data is not None else None)
+    return buf.getvalue()
+
+
+def _reg(name: str, data: bytes) -> tuple[tarfile.TarInfo, bytes]:
+    info = tarfile.TarInfo(name)
+    info.size = len(data)
+    return info, data
+
+
+def _special(name: str, kind: bytes, linkname: str = "") -> tuple[tarfile.TarInfo, None]:
+    info = tarfile.TarInfo(name)
+    info.type = kind
+    info.linkname = linkname
+    return info, None
+
+
+class AllowlistValidationTests(unittest.TestCase):
+    """Verify predeclared artifact path and allowlist validation."""
+
+    def test_clean_relative_paths_are_accepted(self) -> None:
+        self.assertEqual(sa_sandbox.validate_artifact_relpath("result.json"), ("result.json",))
+        self.assertEqual(
+            sa_sandbox.validate_artifact_relpath("sub/result.json"), ("sub", "result.json")
+        )
+        self.assertEqual(
+            sa_sandbox.validate_artifact_allowlist(["result.json", "sub/result.json"]),
+            ("result.json", "sub/result.json"),
+        )
+        self.assertEqual(sa_sandbox.validate_artifact_allowlist(None), ())
+
+    def test_unsafe_paths_are_rejected(self) -> None:
+        for bad in (
+            "",
+            "/etc/passwd",
+            ".",
+            "..",
+            "../escape.json",
+            "sub/../x.json",
+            "sub\\x.json",
+            "a\x00b",
+            ".hidden",
+            "sub/.hidden",
+            "a//b",
+            "sub/",
+            "a/" * 9 + "x",
+        ):
+            with self.subTest(bad=bad), self.assertRaises(sa_sandbox.ArtifactPromotionError):
+                sa_sandbox.validate_artifact_relpath(bad)
+
+    def test_allowlist_rejects_duplicates_parent_conflicts_and_strings(self) -> None:
+        for bad in (["a.json", "a.json"], ["sub", "sub/x.json"], "result.json"):
+            with self.subTest(bad=bad), self.assertRaises(sa_sandbox.ArtifactPromotionError):
+                sa_sandbox.validate_artifact_allowlist(bad)  # type: ignore[arg-type]
+        too_many = [f"f{i}.json" for i in range(sa_sandbox.MAX_ALLOWLIST_ENTRIES + 1)]
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.validate_artifact_allowlist(too_many)
+
+
+class AllowlistPromotionTests(unittest.TestCase):
+    """Verify nested allowlisted promotion, retained descriptors, and post-read fstat checks."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.run_dir = self.base / "audit-run"
+        self.run_dir.mkdir()
+        self.src = self.run_dir / "scratch" / "agent-x"
+        (self.src / "sub").mkdir(parents=True)
+        (self.src / "result.json").write_bytes(b'{"ok": true}\n')
+        (self.src / "sub" / "result.json").write_bytes(b'{"nested": true}\n')
+        (self.src / "unlisted.txt").write_bytes(b"never promote\n")
+        self.artifacts = self.run_dir / "agents" / "agent-x" / "artifacts"
+
+    def test_nested_allowlisted_path_promotes_and_legacy_nested_is_rejected(self) -> None:
+        allow = ["sub/result.json"]
+        promoted = sa_sandbox.promote_artifact(
+            self.run_dir, "agent-x", self.src, "sub/result.json", allowlist=allow
+        )
+        self.assertEqual(promoted, self.artifacts / "sub" / "result.json")
+        self.assertEqual(promoted.read_bytes(), b'{"nested": true}\n')
+        self.assertEqual(stat.S_IMODE((self.artifacts / "sub").stat().st_mode), 0o700)
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.promote_artifact(self.run_dir, "agent-x", self.src, "sub/result.json")
+        with self.assertRaisesRegex(sa_sandbox.ArtifactPromotionError, "not in the predeclared"):
+            sa_sandbox.promote_artifact(
+                self.run_dir, "agent-x", self.src, "result.json", allowlist=allow
+            )
+        # Cumulative cap counts nested artifacts (regression: listdir used to reject dirs).
+        with self.assertRaisesRegex(sa_sandbox.ArtifactPromotionError, "cumulative"):
+            sa_sandbox.promote_artifact(
+                self.run_dir,
+                "agent-x",
+                self.src,
+                "result.json",
+                allowlist=["result.json"],
+                max_agent_bytes=len(b'{"nested": true}\n') + 1,
+            )
+
+    def test_symlinked_source_parent_segment_is_rejected(self) -> None:
+        outside = self.base / "outside"
+        outside.mkdir()
+        (outside / "result.json").write_text("secret", encoding="utf-8")
+        (self.src / "linkdir").symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(sa_sandbox.ArtifactPromotionError, "symlink"):
+            sa_sandbox.promote_artifact(
+                self.run_dir, "agent-x", self.src, "linkdir/result.json", allowlist=["linkdir/result.json"]
+            )
+
+    def test_retained_descriptors_are_used_and_left_open(self) -> None:
+        src_fd = os.open(self.src, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        self.artifacts.mkdir(parents=True)
+        art_fd = os.open(self.artifacts, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            sa_sandbox.promote_artifact(
+                self.run_dir,
+                "agent-x",
+                None,
+                "result.json",
+                allowlist=["result.json"],
+                src_dir_fd=src_fd,
+                artifacts_fd=art_fd,
+            )
+            os.fstat(src_fd)
+            os.fstat(art_fd)  # still open: promote_artifact never closes retained fds
+        finally:
+            os.close(src_fd)
+            os.close(art_fd)
+        self.assertEqual((self.artifacts / "result.json").read_bytes(), b'{"ok": true}\n')
+
+    def test_post_read_fstat_identity_and_size_mismatch_is_rejected(self) -> None:
+        real_read = os.read
+        target = self.src / "result.json"
+
+        grew = {"done": False}
+
+        def _growing_read(fd, n):  # type: ignore[no-untyped-def]
+            data = real_read(fd, n)
+            if data and not grew["done"]:
+                grew["done"] = True
+                with target.open("ab") as handle:  # file grows once during the read
+                    handle.write(b"X")
+            return data
+
+        def _short_read_factory():  # type: ignore[no-untyped-def]
+            state = {"calls": 0}
+
+            def _short_read(fd, n):  # type: ignore[no-untyped-def]
+                state["calls"] += 1
+                data = real_read(fd, n)
+                return data[:-1] if state["calls"] == 1 and data else b""
+
+            return _short_read
+
+        for name, fake_read, pattern in (
+            ("grows", _growing_read, "changed identity"),
+            ("short", _short_read_factory(), "fstat verified"),
+        ):
+            with self.subTest(case=name):
+                target.write_bytes(b'{"ok": true}\n')
+                with mock.patch.object(sa_sandbox.os, "read", side_effect=fake_read):
+                    with self.assertRaisesRegex(sa_sandbox.ArtifactPromotionError, pattern):
+                        sa_sandbox.promote_artifact(
+                            self.run_dir, "agent-x", self.src, "result.json", allowlist=["result.json"]
+                        )
+                self.assertFalse((self.artifacts / "result.json").exists())
+
+        ino_calls = {"n": 0}
+        real_fstat = os.fstat
+
+        def _swapped_fstat(fd):  # type: ignore[no-untyped-def]
+            st = real_fstat(fd)
+            if stat.S_ISREG(st.st_mode) and st.st_size == len(b'{"ok": true}\n'):
+                ino_calls["n"] += 1
+                if ino_calls["n"] == 2:  # post-read fstat of the source
+                    fields = list(st)
+                    fields[stat.ST_INO] = st.st_ino + 1
+                    return os.stat_result(fields)
+            return st
+
+        target.write_bytes(b'{"ok": true}\n')
+        with mock.patch.object(sa_sandbox.os, "fstat", side_effect=_swapped_fstat):
+            with self.assertRaisesRegex(sa_sandbox.ArtifactPromotionError, "changed identity"):
+                sa_sandbox.promote_artifact(
+                    self.run_dir, "agent-x", self.src, "result.json", allowlist=["result.json"]
+                )
+
+    def test_promote_directory_with_allowlist_ignores_unlisted_and_skips_missing(self) -> None:
+        promoted = sa_sandbox.promote_directory(
+            self.run_dir,
+            "agent-x",
+            self.src,
+            allowlist=["result.json", "sub/result.json", "absent.json"],
+        )
+        self.assertEqual(
+            sorted(p.relative_to(self.artifacts).as_posix() for p in promoted),
+            ["result.json", "sub/result.json"],
+        )
+        self.assertFalse((self.artifacts / "unlisted.txt").exists())
+
+
+class OutMountAndHolderCommandTests(unittest.TestCase):
+    """Verify /out is always kernel-bounded and never a writable host bind mount."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = Path(self._tmp.name) / "repo"
+        self.repo.mkdir()
+
+    @staticmethod
+    def _bind_mounts(cmd: list[str]) -> list[str]:
+        return [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-v"]
+
+    def test_default_out_is_16m_noexec_tmpfs_with_no_writable_host_bind(self) -> None:
+        for ecosystem in sa_sandbox.SUPPORTED_ECOSYSTEMS:
+            with self.subTest(ecosystem=ecosystem):
+                cmd, _ = sa_sandbox.build_docker_command(
+                    ecosystem=ecosystem, repo_path=self.repo, command=["true"]
+                )
+                tmpfs = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "--tmpfs"]
+                self.assertIn("/out:rw,noexec,nosuid,nodev,size=16m,mode=1777", tmpfs)
+                self.assertTrue(all(m.endswith(":ro") for m in self._bind_mounts(cmd)))
+
+    def test_out_volume_mount_and_name_validation(self) -> None:
+        cmd, _ = sa_sandbox.build_docker_command(
+            ecosystem="python-uv", repo_path=self.repo, command=["true"], out_volume="sa-out-x-1-ab"
+        )
+        self.assertIn("sa-out-x-1-ab:/out:rw", cmd)
+        self.assertNotIn("/out:rw,noexec,nosuid,nodev,size=16m,mode=1777", cmd)
+        writable = [m for m in self._bind_mounts(cmd) if not m.endswith(":ro")]
+        self.assertEqual(writable, ["sa-out-x-1-ab:/out:rw"])  # a named volume, not a host path
+        for bad in ("/host/path", "../x", "a:b", ""):
+            with self.subTest(bad=bad), self.assertRaises(sa_sandbox.SandboxError):
+                sa_sandbox.build_docker_command(
+                    ecosystem="python-uv", repo_path=self.repo, command=["true"], out_volume=bad
+                )
+
+    def test_volume_and_holder_commands(self) -> None:
+        self.assertEqual(
+            sa_sandbox.build_out_volume_create_command("sa-out-v"),
+            [
+                "docker", "volume", "create", "--driver", "local",
+                "--opt", "type=tmpfs", "--opt", "device=tmpfs",
+                "--opt", "o=size=16m,noexec,nosuid,nodev,mode=1777", "sa-out-v",
+            ],
+        )
+        holder = sa_sandbox.build_holder_command("sa-holder-h", "sa-out-v", "python:3.13-slim")
+        for flag, value in (
+            ("--network", "none"),
+            ("--cap-drop", "ALL"),
+            ("--security-opt", "no-new-privileges"),
+            ("--user", "65534:65534"),
+            ("--memory", "32m"),
+            ("--pids-limit", "8"),
+            ("-v", "sa-out-v:/out:ro"),
+        ):
+            self.assertEqual(holder[holder.index(flag) + 1], value)
+        self.assertIn("--read-only", holder)
+        self.assertEqual(holder[-3:], ["python:3.13-slim", "sleep", "3600"])
+
+
+class TarExtractionTests(unittest.TestCase):
+    """Verify in-memory docker cp tar parsing accepts only one regular member."""
+
+    def test_single_regular_member_is_returned(self) -> None:
+        data = _tar_bytes([_reg("result.json", b"{}\n")])
+        self.assertEqual(
+            sa_sandbox.extract_single_regular_file(data, expected_name="result.json", expected_size=3),
+            b"{}\n",
+        )
+
+    def test_unsafe_archives_are_rejected(self) -> None:
+        cases = {
+            "symlink": _tar_bytes([_special("result.json", tarfile.SYMTYPE, "/etc/passwd")]),
+            "hardlink": _tar_bytes([_special("result.json", tarfile.LNKTYPE, "other")]),
+            "directory": _tar_bytes([_special("result.json", tarfile.DIRTYPE)]),
+            "fifo": _tar_bytes([_special("result.json", tarfile.FIFOTYPE)]),
+            "chardev": _tar_bytes([_special("result.json", tarfile.CHRTYPE)]),
+            "two-members": _tar_bytes([_reg("result.json", b"{}\n"), _reg("extra", b"x")]),
+            "wrong-name": _tar_bytes([_reg("other.json", b"{}\n")]),
+            "size-mismatch": _tar_bytes([_reg("result.json", b"{}\n{}\n")]),
+            "garbage": b"not a tar archive" * 10,
+        }
+        for name, data in cases.items():
+            with self.subTest(case=name), self.assertRaises(sa_sandbox.ArtifactPromotionError):
+                sa_sandbox.extract_single_regular_file(data, expected_name="result.json", expected_size=3)
+        big = _tar_bytes([_reg("result.json", b"A" * 11)])
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.extract_single_regular_file(
+                big, expected_name="result.json", expected_size=11, max_file_bytes=10
+            )
+
+
+class HolderInspectionTests(unittest.TestCase):
+    """Verify holder-side stat inspection of allowlisted paths."""
+
+    def _inspect(self, stdout: str, stderr: str = "", rc: int = 0, parts=("sub", "result.json")):  # type: ignore[no-untyped-def]
+        completed = subprocess.CompletedProcess([], rc, stdout, stderr)
+        with mock.patch.object(sa_sandbox.subprocess, "run", return_value=completed) as run:
+            value = sa_sandbox.inspect_holder_artifact("holder", parts, max_file_bytes=100)
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[:2], ["docker", "exec"])
+        self.assertEqual(argv[-2:], ["/out/sub", "/out/sub/result.json"][-len(parts):] if len(parts) == 2 else argv[-2:])
+        return value
+
+    def test_regular_file_returns_size_and_missing_returns_none(self) -> None:
+        ok = "/out/sub|directory|2|40\n/out/sub/result.json|regular file|1|12\n"
+        self.assertEqual(self._inspect(ok), 12)
+        missing = "/out/sub|directory|2|40\n"
+        self.assertIsNone(
+            self._inspect(missing, "stat: cannot statx '/out/sub/result.json': No such file or directory", 1)
+        )
+        self.assertIsNone(self._inspect("", "stat: cannot statx: No such file or directory", 1))
+
+    def test_violations_are_rejected(self) -> None:
+        cases = {
+            "symlink-segment": "/out/sub|symbolic link|1|7\n/out/sub/result.json|regular file|1|12\n",
+            "leaf-symlink": "/out/sub|directory|2|40\n/out/sub/result.json|symbolic link|1|11\n",
+            "leaf-fifo": "/out/sub|directory|2|40\n/out/sub/result.json|fifo|1|0\n",
+            "hardlink": "/out/sub|directory|2|40\n/out/sub/result.json|regular file|2|12\n",
+            "too-big": "/out/sub|directory|2|40\n/out/sub/result.json|regular file|1|101\n",
+        }
+        for name, stdout in cases.items():
+            with self.subTest(case=name), self.assertRaises(sa_sandbox.ArtifactPromotionError):
+                self._inspect(stdout)
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            self._inspect("", "Error response from daemon: container is not running", 1)
+
+
+class AllowlistRunOrchestrationTests(unittest.TestCase):
+    """Verify run_sandbox ordering, allowlist-only extraction, and cleanup with mocked Docker."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.repo = self.base / "repo"
+        self.repo.mkdir()
+        self.run_dir = self.base / "run"
+        self.events: list[str] = []
+
+    def _fake_run(self, argv, **kwargs):  # type: ignore[no-untyped-def]
+        argv = list(argv)
+        if argv[:3] == ["docker", "volume", "create"]:
+            self.events.append("volume-create")
+        elif argv[:3] == ["docker", "run", "-d"]:
+            self.events.append("holder-start")
+        elif argv[:3] == ["docker", "rm", "-f"]:
+            self.events.append(f"rm:{argv[3].split('-')[1]}")
+        elif argv[:4] == ["docker", "volume", "rm", "-f"]:
+            self.events.append("volume-rm")
+        elif argv[:2] == ["docker", "exec"]:
+            paths = argv[argv.index("--") + 1 :]
+            self.events.append(f"inspect:{paths[-1]}")
+            lines = [f"{p}|directory|2|40" for p in paths[:-1]] + [f"{paths[-1]}|regular file|1|3"]
+            return subprocess.CompletedProcess(argv, 0, "\n".join(lines) + "\n", "")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    def _fake_stream(self, argv, **kwargs):  # type: ignore[no-untyped-def]
+        source = argv[2].split(":", 1)[1]
+        self.events.append(f"cp:{source}")
+        return 0, _tar_bytes([_reg(source.rsplit("/", 1)[1], b"{}\n")]), ""
+
+    def _run(self, *, timeout_first: bool = False):  # type: ignore[no-untyped-def]
+        test = self
+
+        class _Proc:
+            returncode = 0
+
+            def __init__(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+                self._calls = 0
+                self._done = False
+                test.events.append("target-run")
+
+            def communicate(self, timeout=None):  # type: ignore[no-untyped-def]
+                self._calls += 1
+                if timeout_first and self._calls == 1:
+                    raise subprocess.TimeoutExpired("docker run", timeout)
+                self._done = True
+                return "", ""
+
+            def kill(self) -> None:
+                test.events.append("kill")
+                self._done = True
+
+            def poll(self):  # type: ignore[no-untyped-def]
+                return 0 if self._done else None
+
+        fds_before = set(os.listdir("/proc/self/fd"))
+        with (
+            mock.patch.object(sa_sandbox.subprocess, "run", side_effect=self._fake_run),
+            mock.patch.object(sa_sandbox.subprocess, "Popen", _Proc),
+            mock.patch.object(sa_sandbox, "_read_bounded_stream", side_effect=self._fake_stream),
+        ):
+            result = sa_sandbox.run_sandbox(
+                run_dir=self.run_dir,
+                repo_path=self.repo,
+                ecosystem="python-uv",
+                command=["true"],
+                agent_id="agent-x",
+                timeout=5.0,
+                lock_dir=self.base / "locks",
+                allowlist=["result.json", "sub/result.json"],
+            )
+        self.assertEqual(set(os.listdir("/proc/self/fd")) - fds_before, set())
+        return result
+
+    def test_promotes_only_allowlist_after_target_removed_and_cleans_up(self) -> None:
+        result = self._run()
+        self.assertEqual(
+            self.events,
+            [
+                "volume-create",
+                "holder-start",
+                "target-run",
+                "rm:sandbox",
+                "inspect:/out/result.json",
+                "cp:/out/result.json",
+                "inspect:/out/sub/result.json",
+                "cp:/out/sub/result.json",
+                "rm:holder",
+                "volume-rm",
+            ],
+        )
+        artifacts = self.run_dir / "agents" / "agent-x" / "artifacts"
+        self.assertEqual(
+            sorted(p.relative_to(artifacts).as_posix() for p in result.promoted_artifacts),
+            ["result.json", "sub/result.json"],
+        )
+        self.assertTrue(result.out_volume.startswith("sa-out-agent-x-"))
+        self.assertTrue(result.holder_container.startswith("sa-holder-agent-x-"))
+        self.assertEqual(list((self.run_dir / "scratch").iterdir()), [])  # scratch removed
+
+    def test_timeout_promotes_nothing_and_still_removes_holder_and_volume(self) -> None:
+        result = self._run(timeout_first=True)
+        self.assertTrue(result.timed_out)
+        self.assertEqual(result.promoted_artifacts, ())
+        self.assertFalse(any(e.startswith(("inspect:", "cp:")) for e in self.events))
+        self.assertEqual(self.events[-3:], ["rm:sandbox", "rm:holder", "volume-rm"])
+        self.assertLess(self.events.index("kill"), self.events.index("rm:sandbox"))
+
+    def test_allowlist_requires_stage_artifacts_and_cli_rejects_conflict(self) -> None:
+        with self.assertRaises(sa_sandbox.SandboxError):
+            sa_sandbox.run_sandbox(
+                run_dir=self.run_dir,
+                repo_path=self.repo,
+                ecosystem="python-uv",
+                command=["true"],
+                stage_artifacts=False,
+                allowlist=["a.json"],
+                lock_dir=self.base / "locks",
+            )
+        with self.assertRaises(sa_sandbox.ArtifactPromotionError):
+            sa_sandbox.run_sandbox(
+                run_dir=self.run_dir,
+                repo_path=self.repo,
+                ecosystem="python-uv",
+                command=["true"],
+                allowlist=["../a.json"],
+                lock_dir=self.base / "locks",
+            )
+        self.assertFalse((self.run_dir / "scratch").exists())
+        with self.assertRaises(SystemExit):
+            sa_sandbox.main(
+                [
+                    "--run-dir", str(self.run_dir), "--repo", str(self.repo),
+                    "--ecosystem", "python-uv", "--allow-artifact", "a.json",
+                    "--no-stage-artifacts", "--", "true",
+                ]
+            )
+
+
+def _docker_leftovers(prefixes: tuple[str, ...]) -> list[str]:
+    names = subprocess.run(
+        ["docker", "ps", "-a", "--format", "{{.Names}}"], capture_output=True, text=True, check=False
+    ).stdout.split()
+    volumes = subprocess.run(
+        ["docker", "volume", "ls", "--format", "{{.Name}}"], capture_output=True, text=True, check=False
+    ).stdout.split()
+    return [n for n in names + volumes if n.startswith(prefixes)]
+
+
+@unittest.skipUnless(
+    _docker_python_image_available(),
+    "Docker daemon or python:3.13-slim image not available in this environment",
+)
+class RealAllowlistPromotionTests(unittest.TestCase):
+    """Live tmpfs /out quota, allowlist-only promotion, and zero leaked containers/volumes."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.run_dir = self.base / "audit-run"
+        self.repo = self.base / "example-org-app"
+        self.repo.mkdir(mode=0o755)
+
+    def _assert_no_leaks(self, result: sa_sandbox.SandboxResult | None = None) -> None:
+        prefixes = ("sa-holder-real-", "sa-out-real-", "sa-sandbox-real-")
+        self.assertEqual(_docker_leftovers(prefixes), [])
+
+    def test_out_tmpfs_quota_hits_enospc_at_16mib(self) -> None:
+        for allow in (None, ["marker.txt"]):
+            with self.subTest(allowlist=allow):
+                result = sa_sandbox.run_sandbox(
+                    run_dir=self.run_dir,
+                    repo_path=self.repo,
+                    ecosystem="python-uv",
+                    command=[
+                        "sh",
+                        "-c",
+                        "dd if=/dev/zero of=/out/a bs=1048576 count=10 2>/dev/null && "
+                        "if dd if=/dev/zero of=/out/b bs=1048576 count=10 2>/tmp/e; then echo QUOTA_BYPASSED; "
+                        "else grep -q 'No space left' /tmp/e && echo QUOTA_ENOSPC; fi",
+                    ],
+                    agent_id="real-quota",
+                    timeout=60.0,
+                    allowlist=allow,
+                )
+                self.assertIn("QUOTA_ENOSPC", result.stdout, result.stderr)
+                self.assertEqual(result.promoted_artifacts, ())
+        self._assert_no_leaks()
+
+    def test_only_allowlisted_files_are_promoted(self) -> None:
+        result = sa_sandbox.run_sandbox(
+            run_dir=self.run_dir,
+            repo_path=self.repo,
+            ecosystem="python-uv",
+            command=[
+                "sh",
+                "-c",
+                "mkdir /out/sub && printf '{\"ok\":1}' > /out/result.json && "
+                "printf '{\"n\":2}' > /out/sub/result.json && printf secret > /out/unlisted.txt && "
+                "ln -s /etc/hostname /out/link.txt",
+            ],
+            agent_id="real-allow",
+            timeout=60.0,
+            allowlist=["result.json", "sub/result.json", "absent.json"],
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        artifacts = self.run_dir / "agents" / "real-allow" / "artifacts"
+        self.assertEqual(
+            sorted(p.relative_to(artifacts).as_posix() for p in result.promoted_artifacts),
+            ["result.json", "sub/result.json"],
+        )
+        self.assertEqual((artifacts / "result.json").read_text(encoding="utf-8"), '{"ok":1}')
+        self.assertFalse((artifacts / "unlisted.txt").exists())
+        self.assertFalse((artifacts / "link.txt").exists())
+        self.assertEqual(list((self.run_dir / "scratch").iterdir()), [])
+        self.assertEqual(_docker_leftovers((result.holder_container, result.out_volume)), [])
+
+        for bad_cmd, allow in (
+            ("ln -s /etc/hostname /out/link.txt", ["link.txt"]),
+            ("mkdir /out/real && printf x > /out/real/f && ln -s real /out/sub", ["sub/f"]),
+            ("printf x > /out/a && ln /out/a /out/b", ["a"]),
+            ("mkfifo /out/p", ["p"]),
+            ("head -c 300000 /dev/zero > /out/big", ["big"]),
+        ):
+            with self.subTest(cmd=bad_cmd), self.assertRaises(sa_sandbox.ArtifactPromotionError):
+                sa_sandbox.run_sandbox(
+                    run_dir=self.run_dir,
+                    repo_path=self.repo,
+                    ecosystem="python-uv",
+                    command=["sh", "-c", bad_cmd],
+                    agent_id="real-reject",
+                    timeout=60.0,
+                    allowlist=allow,
+                )
+        self.assertFalse((self.run_dir / "agents" / "real-reject" / "artifacts" / "link.txt").exists())
+        self._assert_no_leaks()
+
+    def test_timeout_with_allowlist_leaves_no_containers_or_volumes(self) -> None:
+        result = sa_sandbox.run_sandbox(
+            run_dir=self.run_dir,
+            repo_path=self.repo,
+            ecosystem="python-uv",
+            command=["sh", "-c", "printf x > /out/result.json; sleep 60"],
+            agent_id="real-timeout",
+            timeout=3.0,
+            allowlist=["result.json"],
+        )
+        self.assertTrue(result.timed_out)
+        self.assertEqual(result.promoted_artifacts, ())
+        self._assert_no_leaks()
 
 
 if __name__ == "__main__":
