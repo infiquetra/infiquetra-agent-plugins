@@ -53,6 +53,8 @@ def _no_ambient_switch_or_key(monkeypatch: pytest.MonkeyPatch) -> None:
     """An operator shell's switch or key must not change what these tests observe or reach."""
     monkeypatch.delenv(staffing.TIERING_ENV, raising=False)
     monkeypatch.delenv(tc.KEY_ENV, raising=False)
+    monkeypatch.delenv(staffing.MODEL_LOCK_ENV, raising=False)
+    monkeypatch.delenv(staffing.SECURITY_AUDIT_ENV, raising=False)
 
 
 def _unit(
@@ -699,3 +701,167 @@ def test_probabilities_with_no_known_choice_add_no_text() -> None:
     block = _consult({"worker": _unit()}, _fake_ask(_ok(answers)))["judgments"]["worker"]
     assert "probabilities" not in block["reason"]
     assert "it's" not in block["reason"]
+
+
+# ---------------------------------------------------------------------------
+# Issue #370: Codex Daybreak Blue model-lock preservation across work shapes.
+# ---------------------------------------------------------------------------
+
+
+def test_codex_daybreak_model_lock_preserved_against_tier_translation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An active Codex ``gpt-daybreak-*`` lock survives work-shape translation while resolving effort."""
+    monkeypatch.chdir(tmp_path)
+
+    # 1. Explicit model_lock preserves gpt-daybreak-blue-latest across haiku and opus work shapes,
+    #    including explicit medium/high/xhigh reasoning effort resolution.
+    expected_shapes = [
+        ("read-only-survey", None, "max"),
+        ("read-only-survey", {"model": "haiku", "effort": "medium"}, "medium"),
+        ("judgment", None, "high"),
+        ("second-opinion", None, "high"),
+        ("second-opinion", {"model": "opus", "effort": "xhigh"}, "xhigh"),
+        ("purely-mechanical", None, "medium"),
+        ("mechanical", None, "xhigh"),
+    ]
+    for shape, answer, expected_effort in expected_shapes:
+        decision = staffing.resolve_shape(
+            shape,
+            root=tmp_path,
+            vendor="codex",
+            answer=answer,
+            model_lock="gpt-daybreak-blue-latest",
+        )
+        assert decision.vendor == "codex"
+        assert decision.model == "gpt-daybreak-blue-latest"
+        assert decision.effort == expected_effort
+
+    # Case-insensitive prefix match preserves the exact lock string.
+    assert staffing.translate_for_vendor(
+        "codex", "haiku", "medium", model_lock="GPT-Daybreak-Blue-Latest"
+    ) == ("GPT-Daybreak-Blue-Latest", "medium")
+    assert staffing.translate_for_vendor(
+        "codex", "opus", "xhigh", model_lock="gpt-daybreak-blue-latest"
+    ) == ("gpt-daybreak-blue-latest", "xhigh")
+
+    # 2. AGENT_MODEL_LOCK fallback when model_lock is omitted.
+    monkeypatch.setenv(staffing.MODEL_LOCK_ENV, "gpt-daybreak-blue-latest")
+    for shape, expected_effort in (
+        ("read-only-survey", "max"),
+        ("judgment", "high"),
+        ("second-opinion", "high"),
+    ):
+        decision = staffing.resolve_shape(shape, root=tmp_path, vendor="codex")
+        assert (decision.vendor, decision.model, decision.effort) == (
+            "codex",
+            "gpt-daybreak-blue-latest",
+            expected_effort,
+        )
+
+    # Claude remains unaffected by Codex Daybreak env locks.
+    claude_decision = staffing.resolve_shape("read-only-survey", root=tmp_path, vendor="claude")
+    assert (claude_decision.vendor, claude_decision.model, claude_decision.effort) == (
+        "claude",
+        "haiku",
+        "max",
+    )
+
+    # 3. AGENT_SECURITY_AUDIT=1 fallback defaults to gpt-daybreak-blue-latest on Codex.
+    monkeypatch.delenv(staffing.MODEL_LOCK_ENV, raising=False)
+    monkeypatch.setenv(staffing.SECURITY_AUDIT_ENV, "1")
+    for shape, expected_effort in (
+        ("read-only-survey", "max"),
+        ("judgment", "high"),
+        ("second-opinion", "high"),
+    ):
+        decision = staffing.resolve_shape(shape, root=tmp_path, vendor="codex")
+        assert (decision.vendor, decision.model, decision.effort) == (
+            "codex",
+            "gpt-daybreak-blue-latest",
+            expected_effort,
+        )
+
+    # 4. CLI --model-lock and --vendor surface the preserved lock in JSON and short forms.
+    monkeypatch.delenv(staffing.SECURITY_AUDIT_ENV, raising=False)
+    assert (
+        staffing.main(
+            [
+                "resolve",
+                "--shape",
+                "read-only-survey",
+                "--vendor",
+                "codex",
+                "--model-lock",
+                "gpt-daybreak-blue-latest",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["vendor"] == "codex"
+    assert payload["model"] == "gpt-daybreak-blue-latest"
+    assert payload["effort"] == "max"
+    assert payload["tier"] == "gpt-daybreak-blue-latest/max"
+
+
+def test_non_daybreak_codex_resolution_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a Daybreak lock, Codex translation keeps GPT-5.6 Sol / GPT-5.6 Terra / GPT-5.5."""
+    monkeypatch.chdir(tmp_path)
+
+    codex_models = staffing.vendors()["codex"]["models"]
+    assert codex_models == {
+        "gpt-5.6-sol": "gpt-5.6-sol",
+        "gpt-5.6-terra": "gpt-5.6-terra",
+        "gpt-5.5": "gpt-5.5",
+    }
+    assert all(not m.startswith("gpt-daybreak-") for m in codex_models.values())
+
+    assert staffing.translate_for_vendor("codex", "fable", "xhigh") == ("gpt-5.6-sol", "xhigh")
+    assert staffing.translate_for_vendor("codex", "opus", "high") == ("gpt-5.6-terra", "high")
+    assert staffing.translate_for_vendor("codex", "sonnet", "medium") == ("gpt-5.5", "medium")
+
+    judgment = staffing.resolve_shape("judgment", root=tmp_path, vendor="codex")
+    assert (judgment.vendor, judgment.model, judgment.effort) == ("codex", "gpt-5.6-terra", "high")
+
+    second_opinion = staffing.resolve_shape("second-opinion", root=tmp_path, vendor="codex")
+    assert (second_opinion.vendor, second_opinion.model, second_opinion.effort) == (
+        "codex",
+        "gpt-5.6-terra",
+        "high",
+    )
+
+    targeted = staffing.resolve_shape("targeted-review", root=tmp_path, vendor="codex")
+    assert (targeted.vendor, targeted.model, targeted.effort) == ("codex", "gpt-5.5", "high")
+
+    fable_override = staffing.resolve_shape(
+        "judgment",
+        root=tmp_path,
+        vendor="codex",
+        answer={"model": "fable", "effort": "xhigh"},
+    )
+    assert (fable_override.vendor, fable_override.model, fable_override.effort) == (
+        "codex",
+        "gpt-5.6-sol",
+        "xhigh",
+    )
+
+    # Non-Daybreak explicit model_lock leaves translation unchanged (does not engage Daybreak).
+    assert staffing.translate_for_vendor(
+        "codex", "sonnet", "high", model_lock="gpt-5.6-terra"
+    ) == ("gpt-5.5", "high")
+
+    # Explicit non-Daybreak AGENT_MODEL_LOCK does not silently fall back to Daybreak even under
+    # AGENT_SECURITY_AUDIT=1.
+    monkeypatch.setenv(staffing.SECURITY_AUDIT_ENV, "1")
+    monkeypatch.setenv(staffing.MODEL_LOCK_ENV, "gpt-5.6-terra")
+    assert staffing.translate_for_vendor("codex", "sonnet", "high") == ("gpt-5.5", "high")
+
+    # Without an active Daybreak lock, haiku shapes still fail loud for Codex as before.
+    monkeypatch.delenv(staffing.SECURITY_AUDIT_ENV, raising=False)
+    monkeypatch.delenv(staffing.MODEL_LOCK_ENV, raising=False)
+    with pytest.raises(staffing.StaffingError, match="no portable execution-class name"):
+        staffing.resolve_shape("read-only-survey", root=tmp_path, vendor="codex")

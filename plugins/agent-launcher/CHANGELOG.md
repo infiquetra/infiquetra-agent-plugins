@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.0] - 2026-11-29
+
+### Added
+
+- Document `agents --security-audit [--audit-run <dir>]` in `skills/agent-launcher/SKILL.md` for single-engine and dual-engine (`gpt-daybreak-blue-latest` + `claude-opus-5-5`) defensive security audits (#370).
+- The roles library stays pinned to SDLC `1d2e33e`.
+
 ## [3.0.1] - 2026-11-19
 
 ### Changed
