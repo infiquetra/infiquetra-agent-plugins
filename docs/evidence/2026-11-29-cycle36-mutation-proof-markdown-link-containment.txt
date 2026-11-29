@@ -1,0 +1,24 @@
+# Cycle 36 mutation proof for Markdown link containment (issue #358)
+# Previous proof: 2026-11-28-cycle35-mutation-proof-repository-scope.txt
+#
+# Python 3 with -B compiled scripts/check_repo.py in memory. Each trial
+# replaced one unique expression in the original source, then ran the six
+# RepositoryValidationTests with markdown_link or markdown_target in the name.
+# The proof-binding test was excluded. Baseline and restored source both
+# passed all six tests. The source on disk remained byte-identical.
+#
+# Mutation                                                 Failed tests
+# Replace the containment condition with False              3
+# Omit .resolve() from the destination calculation         3
+# Reject any target with ".." among its path components    2
+# Check containment only when destination.exists()         1
+#
+# All four mutations were detected. The last one diagnosed a missing
+# external target as a broken local link. The parent-component mutation
+# rejected a valid parent link and accepted an escape through a symlink.
+# The other four graded files match their cycle-35 digests.
+scripts/port_config.py sha256: 56fe0f0cb8d35d5c6f5e7528636e9593689525406021eb5499800ffefba6d035
+scripts/check_repo.py sha256: 44a462464a8fe5f8f4a53376b07b5ad63a9e81c3d88940f3a9b57b0047745df6
+scripts/check_compatibility_matrix.py sha256: 6ecb965db77a89c3c7e7f1029326c665d18b0d69549a901299289ef8e2993389
+scripts/assess_clients.py sha256: 703d0bc6333de7db888b6b05d1db03fdf7ab2493c280b09dcf656019e0eab79b
+plugins/unifi/scripts/site_profile.py sha256: 31c9695fbc2ebdbe3401c7a06b9d40b284991ece5f380f1b0c4413d3427e5b09
