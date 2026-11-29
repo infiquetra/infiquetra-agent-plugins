@@ -26,6 +26,7 @@
       "approve",
       "archive",
       "assign-mimir",
+      "audit-ingest",
       "auto-label",
       "close",
       "comment",

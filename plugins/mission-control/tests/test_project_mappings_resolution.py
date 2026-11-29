@@ -10,6 +10,7 @@ _VENDORED_PROJECT_MAPPINGS_PATH constant — no renaming the real vendored
 file (which would be racy under pytest-xdist + leave orphans on crash).
 """
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -108,9 +109,9 @@ def test_returns_empty_dict_when_all_three_fail(tmp_path, fake_vendored_path) ->
     assert result == {}
 
 
-def test_vendored_project_mappings_has_expected_canonical_state() -> None:
-    """The vendored project-mappings.json must declare the canonical 10-board
-    per-project state (#4 CAMPPS plus Projects #10-#18). Retired boards
+def test_project_mappings_match_canonical_infiquetra_sdlc_registry() -> None:
+    """The vendored project-mappings.json must declare the canonical 16-board
+    per-project state (#4 CAMPPS plus Projects #10-#24). Retired boards
     (Mount Olympus #1, Asgard #2, Operations #3) must NOT appear as active
     projects, and each active repository maps to at most one project board."""
     vendored = sdlc_manager._VENDORED_PROJECT_MAPPINGS_PATH
@@ -133,6 +134,12 @@ def test_vendored_project_mappings_has_expected_canonical_state() -> None:
         "eve-mimir": 16,
         "cognitive-ai-research": 17,
         "ai-native-engine": 18,
+        "caliber": 19,
+        "infiquetra-website": 20,
+        "pip-learning-studio": 21,
+        "infiquetra-sdlc": 22,
+        "voice-platform": 23,
+        "eval-foundry": 24,
     }
     assert set(data["projects"].keys()) == set(expected_numbers.keys())
     seen_repos: set[str] = set()
@@ -143,7 +150,15 @@ def test_vendored_project_mappings_has_expected_canonical_state() -> None:
         assert repos, f"Per-project board {key!r} must declare its mapped repositories"
         overlap = seen_repos & set(repos)
         assert not overlap, f"Duplicate repository mapping on {key!r}: {overlap}"
+        for repo in repos:
+            assert sdlc_manager.get_projects_for_repo({"project_mappings": data}, repo) == [proj]
         seen_repos.update(repos)
+    # Pin the routing pairs from upstream 0adf4e1177c7cf4810290f9470c72d286b73ac4a.
+    # Board counts alone cannot detect moving a repository to another valid board.
+    routes = sorted((repo, p["number"]) for p in data["projects"].values() for repo in p["repositories"])
+    assert hashlib.sha256(json.dumps(routes).encode()).hexdigest() == (
+        "2bb2395483be434fa2125c1212922dd5bbd4bcb94c7797df17d672d997618489"
+    )
 
 
 def test_sdlc_schema_remote_main_wins_over_local_and_vendored(

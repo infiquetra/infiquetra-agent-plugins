@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.22.0] - 2026-11-28
+
+- Add `audit-ingest` to preview and file validated security audit findings. Confirmed
+  defects and open research questions follow their respective issue and board workflows.
+  Rejected findings can retire matching explorations with a recorded disposition.
+- Sync repository mappings and the workflow schema with infiquetra-sdlc revision
+  `0adf4e1177c7cf4810290f9470c72d286b73ac4a`. Refresh the live census for all 16 boards.
+
 ## [2.21.8] - 2026-11-23
 
 ### Changed
