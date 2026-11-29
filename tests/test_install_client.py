@@ -11,6 +11,7 @@ import json
 import os
 import shlex
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -2266,14 +2267,12 @@ FULL_PACKAGES = (
     "agent-launcher",
     "brainstorm",
     "deploy",
-    "home-lab-ops",
     "ideate",
     "investigate",
     "mission-control",
     "plan",
     "reviews",
     "strategy",
-    "unifi",
 )
 LEAN_PACKAGES = ("investigate", "plan", "reviews")
 
@@ -2300,6 +2299,142 @@ class HarnessTierTest(InstallFixture):
                 if not installer.is_library_package(package)
             ]
             self.assertEqual(names, list(FULL_PACKAGES), client)
+
+    def test_repo_scoped_packages_are_global_only_by_explicit_name(self) -> None:
+        code, out, err = self.invoke_root("--client", "all", "--dry-run")
+        self.assertEqual(code, 0, err)
+        for client in installer.CLIENTS:
+            for name in ("home-lab-ops", "unifi"):
+                self.assertIn(f"{client} {name} not-applicable (repo-scoped)", out)
+        code, out, err = self.invoke_root("--client", "grok", "--profile", "full")
+        self.assertEqual(code, 0, err)
+        self.assertIn("grok unifi not-applicable (repo-scoped)", out)
+        for name in ("unifi", "home-lab-ops"):
+            code, out, err = self.invoke_root("--client", "grok", "--package", name)
+            self.assertEqual(code, 0, err)
+            self.assertIn(str(ROOT / "plugins" / name), out)
+
+    def test_repo_install_preserves_settings_and_syncs_runnable_skills(self) -> None:
+        repo = self.base / "consumer"
+        settings = repo / ".claude/settings.json"
+        original = {"worktree": {"bgIsolation": "none"}, "enabledPlugins": {"other@local": False},
+                    "extraKnownMarketplaces": {"local": {"source": {"source": "directory"}}}}
+        write_json(settings, original)
+        args = ("--target-repo", str(repo), "--package", "home-lab-ops", "--package", "unifi")
+        code, out, err = self.invoke_root(*args, "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("unifi-network", out)
+        self.assertFalse((repo / ".agents").exists())
+        self.assertEqual(json.loads(settings.read_text()), original)
+        self.assertEqual(self.invoke_root(*args, "--check")[0], 1)
+        code, out, err = self.invoke_root(*args, "--execute")
+        self.assertEqual(code, 0, err)
+        merged = json.loads(settings.read_text())
+        self.assertEqual(merged["worktree"], original["worktree"])
+        self.assertFalse(merged["enabledPlugins"]["other@local"])
+        self.assertEqual(merged["extraKnownMarketplaces"]["local"], original["extraKnownMarketplaces"]["local"])
+        market = installer.marketplace_name(ROOT)
+        self.assertEqual(merged["extraKnownMarketplaces"][market]["source"]["repo"], installer.CATALOG_SLUG)
+        for name in ("unifi", "home-lab-ops"):
+            self.assertIs(merged["enabledPlugins"][f"{name}@{market}"], True)
+            for skill in (ROOT / "plugins" / name / "skills").iterdir():
+                link = repo / ".claude/skills" / skill.name
+                self.assertEqual(os.readlink(link), f"../../.agents/skills/{skill.name}")
+                self.assertEqual((link / "SKILL.md").read_bytes(), (skill / "SKILL.md").read_bytes())
+        script = repo / ".agents/skills/unifi-network/scripts/unifi_network_client.py"
+        # The transport libraries are optional in baseline CI. --help only needs their imports.
+        (self.bin / "requests.py").touch()
+        (self.bin / "urllib3.py").write_text(
+            "class exceptions:\n    InsecureRequestWarning = Warning\ndef disable_warnings(*args): pass\n"
+        )
+        result = subprocess.run([sys.executable, str(script), "--help"], cwd=repo,
+                                env={**os.environ, "PYTHONPATH": str(self.bin)},
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("usage:", result.stdout)
+        self.assertEqual(self.invoke_root(*args, "--check")[0], 0)
+        self.assertEqual(self.invoke_root(*args, "--execute")[0], 0)
+        script.write_text("stale")
+        self.assertEqual(self.invoke_root(*args, "--check")[0], 1)
+        self.assertEqual(self.invoke_root(*args, "--execute")[0], 0)
+        self.assertEqual(self.invoke_root(*args, "--check")[0], 0)
+
+    def test_repo_default_matches_origin_and_invalid_settings_are_never_overwritten(self) -> None:
+        repo = self.base / "consumer"
+        _write_git_origin(repo, "https://github.com/infiquetra/home-lab.git")
+        args = ("--target-repo", str(repo))
+        code, out, err = self.invoke_root(*args)
+        self.assertEqual(code, 0, err)
+        self.assertIn("unifi-network", out)
+        for content in ("{", "null", '{"enabledPlugins": []}', '{"x": NaN}', '{"a":1,"a":2}'):
+            settings = repo / ".claude/settings.json"
+            settings.parent.mkdir(exist_ok=True)
+            settings.write_text(content)
+            code, _, err = self.invoke_root(*args, "--execute")
+            self.assertNotEqual(code, 0)
+            self.assertIn("settings.json", err)
+            self.assertEqual(settings.read_text(), content)
+            self.assertFalse((repo / ".agents").exists())
+        settings.unlink()
+        (repo / ".agents").symlink_to(self.home)
+        code, _, err = self.invoke_root(*args, "--execute")
+        self.assertNotEqual(code, 0)
+        self.assertIn("symlink", err)
+        self.assertFalse((self.home / "skills").exists())
+
+    def test_unmatched_repository_requires_explicit_package(self) -> None:
+        repo = self.base / "home-lab"
+        _write_git_origin(repo, "https://github.com/example/home-lab.git")
+        args = ("--target-repo", str(repo), "--execute")
+        self.assertNotEqual(self.invoke_root(*args)[0], 0)
+        self.assertNotEqual(self.invoke_root(*args, "--package", "reviews")[0], 0)
+        self.assertFalse((repo / ".agents").exists())
+        self.assertEqual(self.invoke_root(*args, "--package", "unifi")[0], 0)
+        self.assertFalse((repo / ".agents/skills/vault-helper").exists())
+
+    def test_repo_prune_checks_marketplace_source_and_user_scope(self) -> None:
+        user = [{"scope": "user"}]
+        project = [{"scope": "project"}]
+        write_json(self.home / ".claude/plugins/installed_plugins.json", {"plugins": {
+            "unifi@catalog": user, "unifi@other": user, "home-lab-ops@catalog": project,
+            "reviews@catalog": user, "saga@catalog": user,
+        }})
+        write_json(self.home / ".claude/plugins/known_marketplaces.json", {
+            "catalog": {"source": {"source": "github", "repo": installer.CATALOG_SLUG}},
+            "other": {"source": {"source": "github", "repo": "example/elsewhere"}},
+        })
+        code, out, err = self.invoke_root("--client", "claude", "--prune-repo-scoped")
+        self.assertEqual(code, 0, err)
+        self.assertIn("plugin uninstall unifi@catalog --scope user", out)
+        for kept in ("unifi@other", "home-lab-ops", "reviews", "saga"):
+            self.assertNotIn(kept, out)
+
+    def test_prune_repo_scoped_keeps_foreign_and_unsourced_placements(self) -> None:
+        skills = self.home / ".hermes/skills"
+        skills.mkdir(parents=True)
+        owned = skills / "unifi-network"
+        owned.symlink_to(ROOT / "plugins/unifi/skills/unifi-network")
+        foreign = skills / "unifi-protect"
+        foreign.symlink_to(self.base / "elsewhere")
+        manifest = self.home / ".hermes/.infiquetra-skills.json"
+        write_json(manifest, {"schema": installer.HERMES_SCHEMA, "links": [
+            {"link": str(owned), "target": str(owned.resolve())},
+            {"link": str(foreign), "target": str(ROOT / "plugins/unifi/skills/unifi-protect")},
+        ]})
+        (skills / "vault-helper").mkdir()
+        args = ("--client", "hermes", "--prune-repo-scoped", "--prune-retired")
+        code, out, err = self.invoke_root(*args)
+        self.assertEqual(code, 0, err)
+        self.assertIn(str(owned), out)
+        self.assertTrue(owned.is_symlink())
+        self.assertEqual(self.invoke_root(*args, "--execute")[0], 0)
+        self.assertFalse(owned.is_symlink())
+        self.assertEqual([item["link"] for item in json.loads(manifest.read_text())["links"]],
+                         [str(foreign)])
+        self.assertTrue(foreign.is_symlink())
+        self.assertTrue((skills / "vault-helper").is_dir())
+
+    def test_full_tier_plans_include_strategy(self) -> None:
         for client in ("opencode", "hermes", "agy", "claude", "codex"):
             code, out, err = self.invoke_root("--client", client, "--dry-run")
             self.assertEqual(code, 0, err)

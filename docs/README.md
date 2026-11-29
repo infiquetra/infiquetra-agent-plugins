@@ -1,5 +1,14 @@
 # Documentation
 
+## Installing skills for one repository
+
+Run `python3 scripts/install_client.py --target-repo ../home-lab` from the catalog
+to preview the skills selected for that checkout's GitHub origin. Add `--execute`
+to install or `--check` to verify. To preview removal of their former global
+placements, run `python3 scripts/install_client.py --client all --prune-repo-scoped`.
+The installer runbook covers explicit package selection and cleanup.
+[Repository-scoped installs](runbooks/install-clients.md#repository-scoped-installs)
+
 ## Architecture
 
 - [Cross-vendor plugin architecture brief](cross-vendor-plugin-architecture-brief.md)

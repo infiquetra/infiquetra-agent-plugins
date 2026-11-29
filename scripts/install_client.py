@@ -3,7 +3,7 @@
 
 The eight placements follow the harness installation map in
 ``schemas/harness-installation.json``. Full-tier seats (Claude, Agy, Codex,
-OpenCode, Hermes) install every active package. Lean-tier seats (Cursor, Muse,
+OpenCode, Hermes) install every globally scoped active package. Lean-tier seats (Cursor, Muse,
 Grok) install ``reviews``, ``plan``, and ``investigate`` unless ``--package``
 or ``--profile full`` says otherwise. Qwen CLI and Gemini CLI are retired
 targets. Cursor registers the whole GitHub repository marketplace; this script
@@ -55,6 +55,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -244,21 +245,25 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
             "The default prints the plan and changes nothing."
         )
     )
-    parser.add_argument(
+    destination = parser.add_mutually_exclusive_group(required=True)
+    destination.add_argument(
         "--client",
         action="append",
-        required=True,
         help=(
             "Harness name, a comma-separated list, or all eight. Repeatable. "
             "qwen and gemini are retired targets and are accepted only with "
             "--prune-retired"
         ),
     )
+    destination.add_argument(
+        "--target-repo", type=Path, metavar="PATH",
+        help="Sync repository skills and Claude settings. Defaults to packages for its GitHub origin",
+    )
     parser.add_argument(
         "--profile",
         choices=("full",),
         help=(
-            "Install every active package. On a lean harness this overrides the "
+            "Install every global active package. On a lean harness this overrides the "
             "default of reviews, plan, and investigate"
         ),
     )
@@ -340,10 +345,17 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
             "entries are left in place. The default prints the plan; --execute performs it"
         ),
     )
+    parser.add_argument(
+        "--prune-repo-scoped", action="store_true",
+        help="Remove catalog-owned global placements of repository-scoped packages",
+    )
     args = parser.parse_args(argv)
+    if args.target_repo and (args.prune_retired or args.prune_repo_scoped or args.uninstall_legacy
+                             or args.profile or args.staging_dir or args.binary or args.scope != "user"):
+        parser.error("--target-repo accepts --package, --catalog, --execute, --dry-run and --check")
     installation = port_config.load_harness_installation(default_catalog())
     clients, client_all = resolve_client_selection(
-        args.client,
+        args.client or [],
         retired=installation["retired_clients"],
         prune_retired=args.prune_retired,
         parser=parser,
@@ -364,6 +376,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         parser.error("--prune-retired and --check are separate runs")
     if args.prune_retired and args.uninstall_legacy:
         parser.error("--prune-retired and --uninstall-legacy are separate runs")
+    if args.prune_repo_scoped and (args.check or args.uninstall_legacy):
+        parser.error("--prune-repo-scoped is separate from --check and --uninstall-legacy")
     if args.check and args.dry_run:
         # --check is already read-only. Accept the flag so a plan that adds it is not an error.
         pass
@@ -544,7 +558,7 @@ def marketplace_plugin_names(catalog: Path) -> set[str]:
     return names
 
 
-def github_repo(value: str) -> str | None:
+def github_repo(value: str, *, exact: bool = False) -> str | None:
     """``owner/repo`` out of a GitHub URL or ``owner/repo`` shorthand. Nothing else."""
     text = value.strip().rstrip("/")
     if text.endswith(".git"):
@@ -558,6 +572,8 @@ def github_repo(value: str) -> str | None:
     ):
         if text.startswith(prefix):
             rest = text[len(prefix) :]
+            if exact:
+                return rest if port_config.GITHUB_SLUG.fullmatch(rest) else None
             parts = [part for part in rest.split("/") if part]
             if len(parts) >= 2:
                 return f"{parts[0]}/{parts[1]}"
@@ -593,7 +609,7 @@ def _git_config_origin(config: Path) -> str | None:
     return None
 
 
-def _enclosing_git(path: Path) -> tuple[Path, str] | None:
+def _enclosing_git(path: Path, *, exact: bool = False) -> tuple[Path, str] | None:
     """``(checkout root, origin slug)`` for the nearest git checkout around ``path``.
 
     A checkout with no GitHub origin yields an empty slug. No enclosing checkout
@@ -613,9 +629,12 @@ def _enclosing_git(path: Path) -> tuple[Path, str] | None:
             if not resolved.is_absolute():
                 resolved = (candidate / resolved).resolve()
             config = resolved / "config"
+            common = resolved / "commondir"
+            if common.is_file():
+                config = resolved / common.read_text(encoding="utf-8").strip() / "config"
         elif git.is_dir():
             config = git / "config"
-        slug = github_repo(_git_config_origin(config) or "") if config is not None else None
+        slug = github_repo(_git_config_origin(config) or "", exact=exact) if config is not None else None
         return candidate, slug or ""
     return None
 
@@ -763,13 +782,12 @@ def client_tier(client: str) -> str:
 def tier_exclusion_reason(
     client: str, package: Package, catalog: Path, options: InstallOptions
 ) -> str | None:
-    """``tier`` when a lean harness is not installing this package by default.
-
-    ``--package`` and ``--profile full`` both override that default. A catalog
-    with no port descriptor for the package is not tier-filtered, so a fixture
-    catalog keeps its current packages.
-    """
-    if options.profile == "full" or options.filtered:
+    """Only explicit package selection overrides both the global scope and the seat's tier."""
+    if options.filtered:
+        return None
+    if port_config.package_installation_scope(catalog, package.name) == "repo":
+        return "repo-scoped"
+    if options.profile == "full":
         return None
     if client_tier(client) != "lean":
         return None
@@ -959,7 +977,9 @@ def format_action(action: Action) -> str:
         return text
     if action.kind == "symlink":
         return f"{action.client}: symlink: {action.path} -> {action.target}"
-    if action.kind == "write-json":
+    if action.kind == "copy-skill":
+        return f"{action.client}: copy: {action.target} -> {action.path}"
+    if action.kind in {"write-json", "repo-settings"}:
         return f"{action.client}: write: {action.path}"
     if action.kind == "merge-link":
         return f"{action.client}: write: {action.path} target={action.target} link={action.message}"
@@ -967,7 +987,7 @@ def format_action(action: Action) -> str:
         return (
             f"{action.client}: write: {action.path} package={action.message} source={action.target}"
         )
-    if action.kind == "remove":
+    if action.kind in {"remove", "unlink-skill"}:
         return f"{action.client}: remove: {action.path}"
     if action.kind == "drop-link":
         return f"{action.client}: write: {action.path} drop={action.message}"
@@ -2967,7 +2987,12 @@ def perform_muse_removals(action: Action) -> None:
                         "--scope",
                         payload["scope"],
                     ),
-                    retry=muse_cli.fallback_argv,
+                    # Older Muse removes by bare name. Only use that fallback
+                    # when every record with the name belongs to this marketplace.
+                    retry=muse_cli.fallback_argv if all(
+                        other["id"].partition("@")[0] != name or owner == alias
+                        for other, owner in attributed
+                    ) else None,
                 )
             )
             removed.add(name)
@@ -2993,23 +3018,16 @@ def perform_muse_removals(action: Action) -> None:
                 )
 
 
-def ensure_company_contained(
+def ensure_contained(
     root: Path, path: Path, *, allow_leaf_symlink: bool = False
 ) -> None:
-    """Reject a company path that is a symlink or resolves outside ``root``.
-
-    Every existing component from the company Gemini root through ``path`` has
-    to be a real directory or file. A symlinked ``config``, ``plugins``,
-    ``skills``, or manifest would make a later read, write, or unlink follow
-    into the personal Agy tree. The leaf may be a symlink only when the caller
-    is about to unlink that leaf itself and not follow it.
-    """
+    """Keep reads and writes under the selected root without following symlinks."""
     if root.is_symlink():
-        raise InstallError(f"{root} is a symlink; refusing company prune")
+        raise InstallError(f"{root} is a symlink")
     try:
         relative = path.relative_to(root)
     except ValueError as exc:
-        raise InstallError(f"{path} is outside {root}; refusing company prune") from exc
+        raise InstallError(f"{path} is outside {root}") from exc
     root_real = root.resolve()
     current = root
     parts = relative.parts
@@ -3019,25 +3037,21 @@ def ensure_company_contained(
         if current.is_symlink():
             if allow_leaf_symlink and leaf:
                 return
-            raise InstallError(
-                f"{current} is a symlink; refusing company prune that would "
-                f"follow it out of {root}"
-            )
+            raise InstallError(f"{current} is a symlink; refusing to follow it under {root}")
         if not current.exists():
             continue
+        if not leaf and not current.is_dir():
+            raise InstallError(f"{current} is not a directory")
         resolved = current.resolve()
         if resolved != root_real and root_real not in resolved.parents:
-            raise InstallError(
-                f"{current} resolves to {resolved}, outside {root}; "
-                "refusing company prune"
-            )
+            raise InstallError(f"{current} resolves to {resolved}, outside {root}")
 
 
 def _company_path_error(
     root: Path, path: Path, *, allow_leaf_symlink: bool = False
 ) -> str | None:
     try:
-        ensure_company_contained(root, path, allow_leaf_symlink=allow_leaf_symlink)
+        ensure_contained(root, path, allow_leaf_symlink=allow_leaf_symlink)
     except InstallError as exc:
         return str(exc)
     return None
@@ -3054,18 +3068,50 @@ def _enforce_action_containment(action: Action) -> None:
     if not action.containment:
         return
     root = Path(action.containment)
-    if action.target:
-        ensure_company_contained(root, Path(action.target))
+    if action.target and action.kind != "unlink-skill":
+        ensure_contained(root, Path(action.target))
     if action.path:
-        ensure_company_contained(
+        ensure_contained(
             root,
             Path(action.path),
-            allow_leaf_symlink=action.kind == "remove",
+            allow_leaf_symlink=action.kind in {"remove", "unlink-skill"},
         )
 
 
 def perform(action: Action) -> None:
     _enforce_action_containment(action)
+    if action.kind == "unlink-skill":
+        dest = Path(action.path)
+        if _symlink_target(dest) != Path(action.target):
+            raise InstallError(f"{dest} changed since planning; refusing to unlink")
+        dest.unlink()
+        return
+    if action.kind == "copy-skill":
+        dest = Path(action.path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+            staged, previous = Path(tmp) / "skill", Path(tmp) / "previous"
+            shutil.copytree(action.target, staged, symlinks=True,
+                            ignore=shutil.ignore_patterns("__pycache__"))
+            if dest.exists():
+                dest.rename(previous)
+            try:
+                staged.rename(dest)
+            except OSError:
+                if previous.exists():
+                    previous.rename(dest)
+                raise
+        return
+    if action.kind == "repo-settings":
+        dest = Path(action.path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+            staged = Path(tmp) / "settings.json"
+            write_json(staged, action.payload)
+            if dest.exists():
+                shutil.copymode(dest, staged)
+            staged.replace(dest)
+        return
     if action.kind == "not-applicable":
         return
     if action.kind == "fail":
@@ -3216,12 +3262,33 @@ def _symlink_target(link: Path) -> Path | None:
     return _resolved_path(raw, link.parent)
 
 
+@dataclass(frozen=True)
+class PruneSelection:
+    retired: bool = True
+    repo_packages: tuple[Package, ...] = ()
+
+    def owns_package(self, name: str, source: str, catalog: Path) -> bool:
+        if self.retired and name in RETIRED_PACKAGES:
+            return _owned_source(source, catalog)
+        for package in self.repo_packages:
+            if name == package.name:
+                return (github_repo(source, exact=True) == CATALOG_SLUG
+                        or _resolved_path(source) in (catalog, package.root))
+        return False
+
+    def owns_skill(self, path: Path, catalog: Path) -> bool:
+        if self.retired and _retired_owned_target(path, catalog):
+            return True
+        return any(path in p.skills for p in self.repo_packages)
+
+
 def plan_prune_skill_tree(
     client: str,
     skills_root: Path,
     manifest_path: Path,
     schema: str,
     catalog: Path,
+    selection: PruneSelection = PruneSelection(),
 ) -> list[Action]:
     """Unlink catalog-owned retired skill symlinks. Foreign and unsourced entries stay."""
     actions: list[Action] = []
@@ -3237,14 +3304,14 @@ def plan_prune_skill_tree(
         link = item.get("link") if isinstance(item.get("link"), str) else ""
         base = Path(link).parent if link else None
         recorded = _resolved_path(target, base)
-        recorded_owned = recorded is not None and _retired_owned_target(recorded, catalog)
+        recorded_owned = recorded is not None and selection.owns_skill(recorded, catalog)
         if link:
             dest = Path(link)
             if dest.is_symlink():
                 # The sidecar can still name a retired target after the operator
                 # retargets the symlink. The live target decides.
                 live = _symlink_target(dest)
-                if live is None or not _retired_owned_target(live, catalog):
+                if live is None or not selection.owns_skill(live, catalog):
                     if recorded_owned:
                         actions.append(
                             Action(
@@ -3258,7 +3325,7 @@ def plan_prune_skill_tree(
                     continue
                 if direct_child(dest, skills_root):
                     actions.append(
-                        Action("remove", client, path=str(dest), target=str(skills_root))
+                        Action("unlink-skill", client, path=str(dest), target=str(live))
                     )
                 removed.add(str(dest))
                 actions.append(
@@ -3278,13 +3345,14 @@ def plan_prune_skill_tree(
             if not direct_child(child, skills_root):
                 continue
             resolved = _symlink_target(child)
-            if resolved is not None and _retired_owned_target(resolved, catalog):
-                actions.append(Action("remove", client, path=str(child), target=str(skills_root)))
+            if resolved is not None and selection.owns_skill(resolved, catalog):
+                actions.append(Action("unlink-skill", client, path=str(child), target=str(resolved)))
     return actions
 
 
 def plan_prune_claude(
-    catalog: Path, home: Path, overrides: dict[str, str], *, required: bool
+    catalog: Path, home: Path, overrides: dict[str, str], *, required: bool,
+    selection: PruneSelection = PruneSelection(),
 ) -> list[Action]:
     actions: list[Action] = []
     try:
@@ -3295,16 +3363,24 @@ def plan_prune_claude(
     plugins = installed.get("plugins") if isinstance(installed.get("plugins"), dict) else {}
     for plugin_id in sorted(key for key in plugins if isinstance(key, str)):
         name, separator, marketplace = plugin_id.partition("@")
-        if not separator or name not in RETIRED_PACKAGES:
+        if not separator:
             continue
         entry = known.get(marketplace)
         source = claude_source_url(entry) if isinstance(entry, dict) else ""
-        if not _owned_source(source, catalog):
+        if not selection.owns_package(name, source, catalog):
             continue
+        scope = ()
+        if name not in RETIRED_PACKAGES:
+            rows = plugins[plugin_id]
+            if not isinstance(rows, list) or not any(
+                isinstance(row, dict) and row.get("scope") == "user" for row in rows
+            ):
+                continue
+            scope = ("--scope", "user")
         actions.append(
             command_action(
                 "claude",
-                ("plugin", "uninstall", plugin_id),
+                ("plugin", "uninstall", plugin_id, *scope),
                 overrides,
                 required=required,
             )
@@ -3313,7 +3389,8 @@ def plan_prune_claude(
 
 
 def plan_prune_codex(
-    catalog: Path, home: Path, overrides: dict[str, str], *, required: bool
+    catalog: Path, home: Path, overrides: dict[str, str], *, required: bool,
+    selection: PruneSelection = PruneSelection(),
 ) -> list[Action]:
     try:
         marketplaces, enabled = read_codex_config(home / ".codex" / "config.toml")
@@ -3322,10 +3399,10 @@ def plan_prune_codex(
     actions: list[Action] = []
     for plugin_id in sorted(enabled):
         name, separator, marketplace = plugin_id.partition("@")
-        if not separator or name not in RETIRED_PACKAGES:
+        if not separator:
             continue
         source = marketplaces.get(marketplace, "")
-        if not _owned_source(source, catalog):
+        if not selection.owns_package(name, source, catalog):
             continue
         actions.append(
             command_action(
@@ -3336,7 +3413,8 @@ def plan_prune_codex(
 
 
 def plan_prune_grok(
-    catalog: Path, home: Path, overrides: dict[str, str], *, required: bool
+    catalog: Path, home: Path, overrides: dict[str, str], *, required: bool,
+    selection: PruneSelection = PruneSelection(),
 ) -> list[Action]:
     try:
         entries = grok_entries(home)
@@ -3345,15 +3423,17 @@ def plan_prune_grok(
     by_name: dict[str, list[tuple[str, str, list[str], str]]] = {}
     for entry in entries:
         for name in entry[2]:
-            if name in RETIRED_PACKAGES:
-                by_name.setdefault(name, []).append(entry)
+            by_name.setdefault(name, []).append(entry)
     actions: list[Action] = []
     for name, owners in sorted(by_name.items()):
         # ``grok plugin uninstall <name>`` resolves a bare name to whichever
         # registry entry lists it first, so a foreign plugin of the same name
         # would be the one removed. Skip the name entirely when any copy is
         # unowned.
-        if any(not _owned_source(source, catalog) for _repo, source, _names, _market in owners):
+        owned = [selection.owns_package(name, source, catalog) for _, source, _, _ in owners]
+        if not any(owned):
+            continue
+        if not all(owned):
             actions.append(
                 Action(
                     "skip",
@@ -3364,8 +3444,6 @@ def plan_prune_grok(
                     ),
                 )
             )
-            continue
-        if not any(_owned_source(source, catalog) for _repo, source, _names, _market in owners):
             continue
         actions.append(
             command_action(
@@ -3379,16 +3457,18 @@ def plan_prune_grok(
 
 
 def _agy_plugin_removal_actions(
-    catalog: Path, plugins_root: Path, manifest_path: Path, document: dict
+    catalog: Path, plugins_root: Path, manifest_path: Path, document: dict, selection: PruneSelection
 ) -> list[Action]:
     recorded = document.get("packages") if isinstance(document.get("packages"), dict) else {}
     actions: list[Action] = []
-    for name in RETIRED_PACKAGES:
-        entry = recorded.get(name)
+    for name, entry in recorded.items():
         source = entry.get("source") if isinstance(entry, dict) else ""
-        if not isinstance(source, str) or not _owned_source(source, catalog):
+        if not isinstance(source, str) or not selection.owns_package(name, source, catalog):
             continue
         directory = plugins_root / name
+        if (name not in RETIRED_PACKAGES and directory.is_symlink()
+                and _symlink_target(directory) != catalog / "plugins" / name):
+            continue
         if (directory.exists() or directory.is_symlink()) and direct_child(directory, plugins_root):
             actions.append(Action("remove", "agy", path=str(directory), target=str(plugins_root)))
         if name in recorded:
@@ -3419,7 +3499,8 @@ def _company_skills_blocked(
 
 
 def plan_prune_agy(
-    catalog: Path, home: Path, company_gemini_dir: Path | None = None
+    catalog: Path, home: Path, company_gemini_dir: Path | None = None,
+    selection: PruneSelection = PruneSelection(),
 ) -> list[Action]:
     """Prune Agy plugins, and company skill links when a company dir is selected.
 
@@ -3437,7 +3518,7 @@ def plan_prune_agy(
             document = agy_manifest(manifest_path) if manifest_path.is_file() else {"packages": {}}
         except InstallError as exc:
             return [Action("note", "agy", message=str(exc))]
-        return _agy_plugin_removal_actions(catalog, plugins_root, manifest_path, document)
+        return _agy_plugin_removal_actions(catalog, plugins_root, manifest_path, document, selection)
 
     actions: list[Action] = []
     failures: list[str] = []
@@ -3453,7 +3534,7 @@ def plan_prune_agy(
         if document is not None:
             actions.extend(
                 _stamp_containment(
-                    _agy_plugin_removal_actions(catalog, plugins_root, manifest_path, document),
+                    _agy_plugin_removal_actions(catalog, plugins_root, manifest_path, document, selection),
                     company_gemini_dir,
                 )
             )
@@ -3464,7 +3545,7 @@ def plan_prune_agy(
     else:
         actions.extend(
             _stamp_containment(
-                plan_prune_skill_tree("agy", skills, skill_manifest, schema, catalog),
+                plan_prune_skill_tree("agy", skills, skill_manifest, schema, catalog, selection),
                 company_gemini_dir,
             )
         )
@@ -3583,36 +3664,50 @@ def plan_prune_client(
     *,
     required: bool,
     company_gemini_dir: Path | None = None,
+    selection: PruneSelection = PruneSelection(),
 ) -> list[Action]:
     if client == "claude":
-        return plan_prune_claude(catalog, home, overrides, required=required)
+        return plan_prune_claude(catalog, home, overrides, required=required, selection=selection)
     if client == "codex":
-        return plan_prune_codex(catalog, home, overrides, required=required)
+        return plan_prune_codex(catalog, home, overrides, required=required, selection=selection)
     if client == "cursor":
         return [
             Action(
                 "note",
                 "cursor",
-                message="prune-retired leaves the marketplace cache in place; " + CURSOR_MARKETPLACE_NOTE,
+                message="pruning leaves the marketplace cache in place; " + CURSOR_MARKETPLACE_NOTE,
             )
         ]
     if client == "grok":
-        return plan_prune_grok(catalog, home, overrides, required=required)
-    if client == "opencode":
-        skills, manifest, schema = skill_destinations("opencode", home)
-        return plan_prune_skill_tree("opencode", skills, manifest, schema, catalog)
-    if client == "hermes":
-        skills, manifest, schema = skill_destinations("hermes", home)
-        return plan_prune_skill_tree("hermes", skills, manifest, schema, catalog)
+        return plan_prune_grok(catalog, home, overrides, required=required, selection=selection)
+    if client in SKILL_CLIENTS:
+        skills, manifest, schema = skill_destinations(client, home)
+        return plan_prune_skill_tree(client, skills, manifest, schema, catalog, selection)
     if client == "agy":
-        return plan_prune_agy(catalog, home, company_gemini_dir=company_gemini_dir)
+        return plan_prune_agy(catalog, home, company_gemini_dir, selection)
     if client == "muse":
         skills, manifest, schema = skill_destinations("muse", home)
-        return (
-            plan_prune_muse_staging(catalog)
-            + plan_prune_muse_installations(catalog, home, overrides, required=required)
-            + plan_prune_skill_tree("muse", skills, manifest, schema, catalog)
-        )
+        actions = plan_prune_skill_tree("muse", skills, manifest, schema, catalog, selection)
+        if selection.repo_packages:
+            entries = muse_registrations(home)
+            for alias, entry in entries.items():
+                source = muse_cli.registration_source(entry)
+                packages = list(selection.repo_packages)
+                if github_repo(source, exact=True) != CATALOG_SLUG and _resolved_path(source) != catalog:
+                    if not source or not Path(source).is_absolute():
+                        continue
+                    try:
+                        owned = sync_marketplace.muse_staging_ownership(catalog, Path(source))
+                    except sync_marketplace.MarketplaceError:
+                        continue
+                    packages = [p for p in packages if p.name in owned]
+                if packages:
+                    actions.append(muse_remove_action(packages, home, entries, [alias], overrides,
+                                                      required=required, remove_empty=False))
+        if selection.retired:
+            actions.extend(plan_prune_muse_staging(catalog))
+            actions.extend(plan_prune_muse_installations(catalog, home, overrides, required=required))
+        return actions
     if client == "qwen":
         return plan_prune_qwen_extensions(catalog, home)
     if client == "gemini":
@@ -3629,6 +3724,7 @@ def _run_prune(
     required: bool,
     continue_on_error: bool,
     company_gemini_dir: Path | None = None,
+    selection: PruneSelection = PruneSelection(),
 ) -> int:
     """Prune each selected client on its own.
 
@@ -3652,6 +3748,7 @@ def _run_prune(
                     overrides,
                     required=required,
                     company_gemini_dir=company_gemini_dir,
+                    selection=selection,
                 )
                 if action.kind != "note" or action.message
             ]
@@ -3677,7 +3774,7 @@ def _run_prune(
                     _print_failures(failures)
                     return exc.code if isinstance(exc, InstallError) else 1
     if not printed and not failures:
-        print("prune-retired: nothing to remove")
+        print("prune: nothing to remove")
         return 0
     if failures:
         _print_failures(failures)
@@ -3691,12 +3788,137 @@ def _print_failures(failures: list[str]) -> None:
         print(f"  {failure}", file=sys.stderr)
 
 
+def repo_skill_matches(source: Path, dest: Path) -> bool:
+    """Compare the installed tree, including executable bits and symlink targets."""
+    if source.is_symlink() or dest.is_symlink():
+        return source.is_symlink() and dest.is_symlink() and source.readlink() == dest.readlink()
+    if source.is_file():
+        return (
+            dest.is_file()
+            and (source.stat().st_mode & 0o111) == (dest.stat().st_mode & 0o111)
+            and source.read_bytes() == dest.read_bytes()
+        )
+    if not source.is_dir() or not dest.is_dir():
+        return False
+    names = {p.name for p in source.iterdir() if p.name != "__pycache__"}
+    return names == {p.name for p in dest.iterdir() if p.name != "__pycache__"} and all(
+        repo_skill_matches(source / name, dest / name) for name in names
+    )
+
+
+def read_repo_settings(path: Path) -> dict:
+    if not path.exists():
+        return {}
+
+    def object_pairs(pairs: list[tuple]) -> dict:
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("duplicate JSON key")
+        return result
+
+    def invalid_constant(token: str) -> None:
+        raise ValueError(f"invalid JSON constant {token}")
+
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=object_pairs,
+                           parse_constant=invalid_constant)
+    except ValueError as exc:
+        raise InstallError(f"{path} is not valid JSON ({exc})") from exc
+    if not isinstance(value, dict):
+        raise InstallError(f"{path} must contain a JSON object")
+    return value
+
+
+def repo_install_actions(repo: Path, catalog: Path, packages: list[Package]) -> list[Action]:
+    """Validate every destination and settings value before changing the checkout."""
+    settings = repo / ".claude/settings.json"
+    ensure_contained(repo, settings)
+    document = read_repo_settings(settings)
+    markets = document.setdefault("extraKnownMarketplaces", {})
+    enabled = document.setdefault("enabledPlugins", {})
+    if not isinstance(markets, dict) or not isinstance(enabled, dict):
+        raise InstallError(f"{settings}: extraKnownMarketplaces and enabledPlugins must be objects")
+    market = marketplace_name(catalog)
+    if market in markets and not (
+        isinstance(markets[market], dict) and registration_is_catalog(markets[market], catalog)
+    ):
+        raise InstallError(f"{settings}: {market} already names a different marketplace")
+    settings_changed = market not in markets
+    markets.setdefault(market, {"source": {"source": "github", "repo": CATALOG_SLUG}})
+    actions = []
+    for package in packages:
+        plugin = f"{package.name}@{market}"
+        was_enabled = enabled.get(plugin) is True
+        settings_changed = settings_changed or not was_enabled
+        enabled[plugin] = True
+        for skill in package.skills:
+            dest = repo / ".agents/skills" / skill.name
+            link = repo / ".claude/skills" / skill.name
+            relative = os.path.relpath(dest, link.parent)
+            ensure_contained(repo, dest)
+            ensure_contained(repo, link, allow_leaf_symlink=True)
+            linked = link.is_symlink() and os.readlink(link) == relative
+            if not linked and (link.is_symlink() or link.exists()):
+                raise InstallError(f"refusing to replace {link}")
+            if repo.is_relative_to(skill.resolve()):
+                raise InstallError(f"{repo} is inside source skill {skill}")
+            if not repo_skill_matches(skill, dest):
+                if dest.exists() and not (dest.is_dir() and linked and was_enabled):
+                    raise InstallError(f"refusing to replace unmanaged skill {dest}")
+                actions.append(Action("copy-skill", "repo", path=str(dest), target=str(skill)))
+            if not linked:
+                actions.append(Action("symlink", "repo", path=str(link), target=relative))
+    if settings_changed:
+        actions.append(Action("repo-settings", "repo", path=str(settings), payload=document))
+    return actions
+
+
+def install_target_repo(args: argparse.Namespace, catalog: Path, packages: list[Package]) -> int:
+    # Global placement can still run on systems without Unix directory locks.
+    try:
+        import fcntl
+    except ImportError as exc:
+        raise InstallError("--target-repo requires Unix filesystem locking") from exc
+
+    repo = args.target_repo.resolve()
+    if not repo.is_dir():
+        raise InstallError(f"--target-repo {repo} is not a directory")
+    origin = _enclosing_git(repo, exact=True)
+    slug = origin[1].lower() if origin and origin[0] == repo else ""
+    selected = []
+    for package in dict.fromkeys(packages):
+        targets = port_config.package_target_repos(catalog, package.name)
+        if args.package and not targets:
+            raise InstallError(f"{package.name} is not repo-scoped")
+        if args.package or slug in {target.lower() for target in targets}:
+            selected.append(package)
+    if not selected:
+        raise InstallError(f"no packages target the GitHub origin of {repo}; select with --package")
+    require_unique_skills(selected)
+    # Lock the directory itself so concurrent settings merges keep both selections.
+    fd = os.open(repo, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX if args.execute else fcntl.LOCK_SH)
+        actions = repo_install_actions(repo, catalog, selected)
+        for action in actions:
+            print(format_action(action))
+            if args.execute:
+                perform(action)
+        if not actions:
+            print(f"repo: {repo} is up to date")
+        return int(args.check and bool(actions))
+    finally:
+        os.close(fd)
+
+
 def run(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     catalog = (args.catalog or default_catalog()).resolve()
     if not catalog.is_dir():
         raise InstallError(f"--catalog {catalog} is not a directory")
     packages = select_packages(catalog, args.package)
+    if args.target_repo:
+        return install_target_repo(args, catalog, packages)
     clients = args.clients
     is_all = args.client_all
     # One named harness fails fast. all, and any explicit list of more than
@@ -3713,7 +3935,7 @@ def run(argv: list[str] | None = None) -> int:
             )
         # Prune edits the company Gemini directory directly. Install would
         # invoke the vendor binary, which follows the personal account.
-        if args.execute and not args.prune_retired:
+        if args.execute and not (args.prune_retired or args.prune_repo_scoped):
             raise InstallError(
                 "company Agy --execute is not supported: the vendor binary would run "
                 "against the personal account; use --dry-run or --check for company"
@@ -3731,8 +3953,10 @@ def run(argv: list[str] | None = None) -> int:
     overrides = parse_binaries(args.binary)
     home = Path.home()
     required = bool(args.execute) and not args.check
-    if args.prune_retired:
-        prune_clients = (*clients, "qwen", "gemini") if is_all else clients
+    if args.prune_retired or args.prune_repo_scoped:
+        prune_clients = (*clients, "qwen", "gemini") if is_all and args.prune_retired else clients
+        scoped = tuple(p for p in packages if args.prune_repo_scoped
+                       and port_config.package_installation_scope(catalog, p.name) == "repo")
         return _run_prune(
             prune_clients,
             catalog,
@@ -3741,6 +3965,7 @@ def run(argv: list[str] | None = None) -> int:
             required=bool(args.execute),
             continue_on_error=multi,
             company_gemini_dir=company_gemini_dir,
+            selection=PruneSelection(args.prune_retired, scoped),
         )
     # An explicit package Muse cannot install is refused only when Muse is the
     # sole client. A multi-client run reports that package as not-applicable
@@ -3829,6 +4054,9 @@ def main(argv: list[str] | None = None) -> int:
     except (InstallError, muse_cli.MuseCLIError) as exc:
         print(f"install_client: {exc}", file=sys.stderr)
         return exc.code if isinstance(exc, InstallError) else 1
+    except (port_config.PortConfigError, OSError, UnicodeError) as exc:
+        print(f"install_client: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
