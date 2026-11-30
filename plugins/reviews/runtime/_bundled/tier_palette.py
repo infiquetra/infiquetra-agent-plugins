@@ -1,6 +1,6 @@
 # --- generated bundle stamp: do not edit ---
 # generated-by: scripts/bundle_fleet_module.py
-# source-version: 0.35.0
+# source-version: 0.36.0
 # source-commit: authored
 # source-path: scripts/fleet_commons/tier_palette.py
 # source-sha256: 998640c5484cc59ea218ad12c107768c3063dc6aca4313e4269ab85d8a92f3e3

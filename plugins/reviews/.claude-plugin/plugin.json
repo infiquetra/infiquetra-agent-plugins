@@ -1,7 +1,7 @@
 {
   "name": "reviews",
-  "version": "0.3.0",
-  "description": "Standalone code review, security review, document review, and review-tool setup. Skills are the command surface.",
+  "version": "0.4.0",
+  "description": "Standalone code review, security review, document review, visual review, and review-tool setup. Skills are the command surface.",
   "author": {
     "name": "Infiquetra",
     "email": "hello@infiquetra.com"

@@ -2,6 +2,61 @@
 
 ## 2026-11-29
 
+### Visual review judges in two System-1 calls and promotes only a win that survives the swap
+
+**Decision.** `plugins/reviews/scripts/visual_review.py evaluate` sends two requests per view.
+Call 1 carries `[Reference, Candidate]` with the `noul` defect and `score` questions. Call 2
+carries the candidate alone with the `boxes` questions, and each located region is cut out,
+zoomed to at least 280 pixels on its short side, and asked about once more, at most four times
+per view. The verdict blends the System-1 score and the deterministic hygiene score (0.7 and
+0.3), caps the result at 2.0 when a critical contrast, palette or canvas finding or a failing
+alignment or text-density check fires, and fails on any defect question at 0.70 or more. Every
+question, weight and threshold lives in `plugins/reviews/references/visual-rubric.json`.
+`compare` asks the same choice question as `(Before, After)` and `(After, Before)` and returns
+PROMOTE only when After wins, or ties with a hygiene gain, in both orders. A missing key exits 2
+with status `degraded`. `--offline-hygiene-only` is the explicit way to run without one.
+
+**Rationale.** Liquid accepts exactly one image in a request with a `box` or `boxes` question,
+so a single call cannot both compare against the reference and localise defects. PerceptUI
+(2026) measured up to 98% preference for one slot position in single-order UI comparisons, so
+a one-order "After is better" is not evidence. Pattern over Pixels (2026) found vision judges
+miss repeated sibling defects unless asked to localise them and shown the region up close,
+which is what the boxes call and the zoomed follow-up do. Keeping thresholds in a data file lets
+calibration runs with real keys change them without a code review of the scoring path.
+
+**Rejected alternatives.** One call with both images and every question (Liquid refuses it); a
+single-order comparison (position bias decides it); averaging the two orders' probabilities
+(a strong slot preference in one order can outvote a real loss in the other); exiting 0 with a
+hygiene-only result when the key is missing (an unjudged view would read as a pass).
+
+**Revisit when.** Live calibration runs show the 3.8 pass floor or the 0.70 defect threshold
+misjudge real screens, a provider accepts several images with box questions, or TypeSafe
+documents a `boxes` question type.
+
+**Refs.** `infiquetra/infiquetra-agent-plugins#383`, `plugins/reviews/references/visual-rubric.md`,
+`plugins/reviews/skills/visual-review/SKILL.md`.
+
+### The Sobel panel-edge scan requires the centre line to agree
+
+**Decision.** `plugins/reviews/scripts/design_twin.py` counts a pixel as a panel edge only when
+the Sobel response reaches `EDGE_THRESHOLD` (24 on 0 to 255 luma) and the centre line's own
+central difference reaches `CENTRE_THRESHOLD` (a quarter of that).
+
+**Rationale.** The Sobel kernel smooths across three lines with weights 1, 2 and 1. Above a line
+of text, the smoothing spreads each stroke's top edge sideways until neighbouring strokes join
+into one long horizontal edge, which the projection then reports as a panel boundary. Requiring
+the centre line itself to change keeps real panel edges and drops those false ones.
+`test_sobel_projection_flags_near_miss_panel_edges` fails when the centre rule is removed.
+
+**Rejected alternatives.** A higher single threshold (it also drops low-contrast panel edges on
+dark themes); excluding text regions before the scan (needs text detection the package does not
+have).
+
+**Revisit when.** The scan has to handle rotated or anti-aliased panel edges that a centre
+difference misses.
+
+**Refs.** `infiquetra/infiquetra-agent-plugins#381` (PR #386, deferred its journal entry to #383).
+
 ### Multimodal System One is one client over two vendors, with TypeSafe images opt-in
 
 **Decision.** Add `plugins/fleet-core/scripts/fleet_commons/systemone_client.py` as a separate

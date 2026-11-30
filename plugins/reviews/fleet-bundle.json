@@ -45,6 +45,12 @@
       ]
     },
     {
+      "name": "systemone_client",
+      "destinations": [
+        "runtime/_bundled/systemone_client.py"
+      ]
+    },
+    {
       "name": "tier_palette",
       "destinations": [
         "runtime/_bundled/tier_palette.py"
@@ -60,6 +66,12 @@
       "name": "typesafe_client",
       "destinations": [
         "runtime/_bundled/typesafe_client.py"
+      ]
+    },
+    {
+      "name": "visual_verdict_log",
+      "destinations": [
+        "runtime/_bundled/visual_verdict_log.py"
       ]
     }
   ],

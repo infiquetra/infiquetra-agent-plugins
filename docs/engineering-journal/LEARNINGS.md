@@ -2,6 +2,40 @@
 
 ## 2026-11-29
 
+### A fixture that fails for two reasons proves neither rule
+
+**Evidence.** While writing `plugins/reviews/tests/test_visual_review_evaluate.py` for #383, the
+offline-mode test used a candidate whose off-palette sidebar is a critical finding. Removing the
+rule "offline mode fails when hygiene fails" from `visual_review.py` left every test green,
+because the same candidate also fell under the pass floor once the hygiene cap applied.
+`test_offline_mode_fails_a_major_hygiene_finding_the_composite_would_pass` now uses a candidate
+with only a major finding, and fails when the rule is removed.
+
+**Mechanism.** When one input trips two independent failure rules, deleting either rule leaves
+the outcome unchanged, so the test cannot tell whether each rule exists.
+
+**Generalizable rule.** For each failure rule, test an input that only that rule fails, and
+confirm by deleting the rule.
+
+### A pure-Python PNG decoder is fast on UI captures and slow only on noise
+
+**Evidence.** PR #386 (`plugins/reviews/scripts/visual_image.py`) measured on dev-3, Python
+3.12.3, best of three, decode plus a full hygiene pass: 0.54 s for a 1440x900 RGBA capture with
+Paeth on every row, 0.71 s at 2880x1800 (analysed at half resolution), and 2.96 s for 1440x900
+random noise, the worst case. `test_1440x900_rgba_paeth_decode_and_hygiene_meet_the_budget`
+pins its fixture to Paeth and RGBA by reading the raw IDAT stream.
+
+**Mechanism.** Up and Sub are undone with SWAR arithmetic: a whole row becomes one Python
+integer with eight-bit lanes, and masks stop carries crossing lanes, so CPython does one big
+addition instead of one per byte (0.03 s and 0.07 s on 1440x900 noise). Paeth is sequential, but
+once the left neighbour equals the byte above, a run of zero filter bytes can be copied from the
+row above in one slice. Flat UI rows are mostly such runs. Noise has none, so the per-byte loop
+runs at about 400 ns a byte, and decoding sets the floor.
+
+**Generalizable rule.** In a standard-library image decoder, turn per-byte filter loops into
+whole-row integer arithmetic or slice copies, and measure the worst case with a noise fixture
+using the slowest filter, not with a typical capture.
+
 ### Refuse forbidden content before redacting it
 
 **Evidence.** Review of PR #385 found that `record_visual_verdict` in
