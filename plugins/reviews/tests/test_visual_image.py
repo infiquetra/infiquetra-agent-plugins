@@ -317,6 +317,31 @@ def test_short_and_oversized_image_data_fail_closed() -> None:
         vi.decode_png(cut)
 
 
+def test_unknown_critical_chunk_is_rejected_and_ancillary_is_ignored() -> None:
+    blob = _valid_blob()
+    after_header = len(vi.PNG_SIGNATURE) + 25
+    critical = blob[:after_header] + _chunk(b"ZZZZ", b"data") + blob[after_header:]
+    with pytest.raises(vi.VisualInputError, match="unknown critical chunk ZZZZ") as caught:
+        vi.decode_png(critical)
+    assert caught.value.exit_code == 2
+    ancillary = blob[:after_header] + _chunk(b"zzZz", b"data") + blob[after_header:]
+    assert vi.decode_png(ancillary).data == vi.decode_png(blob).data
+
+
+def test_palette_index_outside_plte_is_rejected() -> None:
+    blob = _naive_png(
+        bytes([0, 1, 5, 1]),
+        2,
+        2,
+        color_type=3,
+        filters=[0],
+        extra=[_chunk(b"PLTE", bytes([255, 0, 0, 0, 255, 0]))],
+    )
+    with pytest.raises(vi.VisualInputError, match="outside PLTE") as caught:
+        vi.decode_png(blob)
+    assert caught.value.exit_code == 2
+
+
 def test_unsupported_message_names_the_supported_format() -> None:
     with pytest.raises(vi.VisualInputError) as caught:
         vi.decode_png(_with_header(interlace=1))

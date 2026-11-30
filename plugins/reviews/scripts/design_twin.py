@@ -74,6 +74,9 @@ EDGE_THRESHOLD = 24
 CENTRE_THRESHOLD = EDGE_THRESHOLD // 4
 #: Lines sampled along each axis for the Sobel projection.
 SAMPLED_LINES = 225
+#: The widest gap between sampled rows. Text blocks are judged from sampled rows, so a tall
+#: full-page capture (over 900 rows) samples more rows instead of skipping whole 16 pixel blocks.
+MAX_ROW_STEP = 4
 #: A panel edge's contiguous run must cover this share of the sampled lines (and at least 3).
 EDGE_MIN_RUN_FRACTION = 0.08
 BLOCK = 16
@@ -229,7 +232,56 @@ def load_twin(path: str | Path) -> dict:
         )
     if not isinstance(twin.get("summary"), dict) or not isinstance(twin.get("palette"), dict):
         raise VisualInputError(f"design twin {path} has no summary or palette")
+    _check_twin(twin, f"design twin {path}")
     return twin
+
+
+def _is_share(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and 0 <= value <= 1
+    )
+
+
+def _check_twin(twin: dict, origin: str) -> None:
+    """Refuse wrong-typed twin fields here, so they exit 2 instead of failing mid-analysis."""
+    summary, palette = twin["summary"], twin["palette"]
+    for name in ("primary_canvas_ratio", "text_wall_ratio", "off_palette_area_share"):
+        value = summary.get(name)
+        if value is not None and not _is_share(value):
+            raise VisualInputError(f"{origin}: summary.{name} must be a number from 0 to 1")
+    token = summary.get("primary_canvas_token")
+    if token is not None and not isinstance(token, str):
+        raise VisualInputError(f"{origin}: summary.primary_canvas_token must be a string or null")
+    shares = summary.get("token_shares", {})
+    if not isinstance(shares, dict) or not all(
+        isinstance(k, str) and _is_share(v) for k, v in shares.items()
+    ):
+        raise VisualInputError(f"{origin}: summary.token_shares must map names to 0..1 shares")
+    regions = summary.get("regions", [])
+    if not isinstance(regions, list):
+        raise VisualInputError(f"{origin}: summary.regions must be a list")
+    for index, region in enumerate(regions):
+        box = region.get("box") if isinstance(region, dict) else None
+        if (
+            not isinstance(region, dict)
+            or not isinstance(region.get("id"), str)
+            or not isinstance(box, list)
+            or len(box) != 4
+            or not all(_is_share(v) for v in box)
+        ):
+            raise VisualInputError(
+                f"{origin}: summary.regions[{index}] needs a string id and a box of four 0..1 "
+                "numbers"
+            )
+    tokens = palette.get("tokens")
+    if not isinstance(tokens, list) or not all(
+        isinstance(t, dict) and isinstance(t.get("name"), str) and isinstance(t.get("hex"), str)
+        for t in tokens
+    ):
+        raise VisualInputError(f"{origin}: palette.tokens must be a list of {{name, hex}} objects")
 
 
 def palette_from_twin(twin: dict) -> Palette:
@@ -483,8 +535,10 @@ def _edge_clusters(masks: dict[int, int], samples: int) -> list[EdgeCluster]:
     return clusters
 
 
-def _sample_positions(length: int) -> range:
+def _sample_positions(length: int, max_step: int | None = None) -> range:
     step = max(1, length // SAMPLED_LINES)
+    if max_step is not None:
+        step = min(step, max_step)
     return range(1, length - 1, step)
 
 
@@ -532,7 +586,7 @@ def analyze_layout(image: Any, palette: Palette | None = None) -> Layout:
             return list(map(get, pixels[x::width]))
 
         x_masks, row_strokes, x_samples = (
-            _sobel_scan(row, _sample_positions(height), EDGE_THRESHOLD)
+            _sobel_scan(row, _sample_positions(height, MAX_ROW_STEP), EDGE_THRESHOLD)
             if width >= 3
             else ({}, [], 0)
         )

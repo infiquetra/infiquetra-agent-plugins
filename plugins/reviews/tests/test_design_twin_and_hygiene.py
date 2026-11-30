@@ -385,6 +385,54 @@ def test_sobel_projection_flags_near_miss_panel_edges(workspace, capsys) -> None
     assert "panel_misalignment" not in _checks(report)
 
 
+def test_contrast_floor_compares_the_unrounded_ratio(workspace, capsys) -> None:
+    """#77767c on white is 4.4999:1, which shows as 4.5 but is below the 4.5:1 floor."""
+    image = vi.new_image(W, H, (255, 255, 255, 255))
+    _text(image, (40, 40, 240, 60), (119, 118, 124, 255), seed=31, pitch=40)
+    candidate = _write_png(workspace["root"] / "edge.png", image)
+    bounds = _write_json(
+        workspace["root"] / "edge-bounds.json",
+        {"elements": [{"id": "body", "role": "text", "bounds": [40, 40, 200, 20]}]},
+    )
+    code, report = _hygiene(capsys, candidate, "--bounds", str(bounds))
+    assert code == 1
+    (finding,) = [f for f in report["findings"] if f["check"] == "wcag_contrast"]
+    assert finding["severity"] == "critical"
+    assert finding["evidence"]["contrast"] == 4.5
+    assert 4.495 <= finding["evidence"]["contrast_exact"] < 4.5
+
+
+def test_contrast_weights_red_green_and_blue_differently() -> None:
+    black = vi.new_image(60, 20, (0, 0, 0, 255))
+    ratios = {}
+    for name, color in (("red", (255, 0, 0)), ("green", (0, 255, 0)), ("blue", (0, 0, 255))):
+        image = black.copy()
+        vi.fill_rect(image, (10, 5, 30, 15), color)
+        result = hygiene.element_contrast(image, (0, 0, 60, 20))
+        assert result["foreground"] == vi.hex_color(color)
+        ratios[name] = result["contrast_exact"]
+    assert ratios["green"] == pytest.approx(15.304, abs=1e-3)
+    assert ratios["red"] == pytest.approx(5.252, abs=1e-3)
+    assert ratios["blue"] == pytest.approx(2.444, abs=1e-3)
+
+
+def test_tall_full_page_capture_keeps_every_text_block_row_sampled() -> None:
+    """A 4000-row page reads the same text-wall share as a 900-row capture of the same text.
+
+    With an unbounded stride (4000 // 225 = 17 rows, wider than a 16 pixel block) whole block
+    rows went unsampled and the tall page read about 0.58 against 0.65.
+    """
+
+    def ratio(height: int) -> float:
+        image = vi.new_image(400, height, GROUND)
+        _text(image, (8, 8, 392, height - 8), TEXT, seed=41)
+        return design_twin.analyze_layout(image).text_wall_ratio
+
+    short, tall = ratio(900), ratio(4000)
+    assert short > 0.6
+    assert abs(tall - short) < 0.03, (short, tall)
+
+
 def _text_wall():
     image = _screen(seed=5, chart=False)
     _text(image, (104, 32, W - 8, H - 4), TEXT, seed=21)
@@ -488,6 +536,15 @@ def test_missing_and_corrupt_inputs_exit_2(workspace, capsys) -> None:
         {"scope": "window", "windows": [{"app": "Finder"}]},
         {"scope": "window", "windows": [{"app": "Talaria"}, {"app": "Signal"}]},
         {"isolated": False},
+        {"scope": "window", "windows": [{"owner_name": "Dock"}]},
+        {"scope": "window", "windows": [{"owner_name": "Finder"}]},
+        {"scope": "window", "windows": [{"name": "Dock"}]},
+        {"scope": "window", "windows": [{"title": "Desktop"}]},
+        {"scope": "window", "windows": ["Finder"]},
+        {"scope": "window", "windows": ["Talaria", "Signal"]},
+        {},
+        {"scope": "banana"},
+        {"app": "Talaria"},
     ],
 )
 def test_isolated_capture_guard_refuses_host_desktop_markers(workspace, capsys, metadata) -> None:
@@ -519,7 +576,23 @@ def test_isolated_capture_guard_reads_png_text_metadata(workspace, capsys) -> No
     )
     code, report = _hygiene(capsys, isolated, "--tokens", str(workspace["tokens"]))
     assert code == 0
-    assert report["capture_isolation"] == "verified: no host markers"
+    assert report["capture_isolation"] == "verified: isolated capture"
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"scope": "window", "app": "Talaria"},
+        {"isolated": True, "app": "Talaria"},
+        {"scope": "window", "windows": [{"owner_name": "Talaria", "title": "Talaria - run 42"}]},
+    ],
+)
+def test_isolated_capture_guard_verifies_positive_isolation(workspace, capsys, metadata) -> None:
+    candidate = _write_png(workspace["root"] / "isolated.png", _screen(seed=5))
+    _write_json(workspace["root"] / "isolated.capture.json", metadata)
+    code, report = _hygiene(capsys, candidate, "--tokens", str(workspace["tokens"]))
+    assert code == 0, report
+    assert report["capture_isolation"] == "verified: isolated capture"
 
 
 # --- contact-sheet ------------------------------------------------------------------------------
@@ -609,6 +682,45 @@ def test_malformed_bounds_and_boxes_exit_2_not_a_traceback(workspace, capsys) ->
     ]
     assert visual_review.main(args) == 2
     assert "non-finite" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "value"),
+    [
+        ("summary", "primary_canvas_ratio", "big"),
+        ("summary", "text_wall_ratio", [0.1]),
+        ("summary", "token_shares", {"ground": "most"}),
+        ("summary", "regions", [{"id": "sidebar", "box": "left"}]),
+        ("summary", "primary_canvas_token", 7),
+        ("palette", "tokens", "ground"),
+        ("palette", "tolerance", "tight"),
+    ],
+)
+def test_wrong_typed_twin_fields_exit_2_from_the_cli(workspace, tmp_path, section, field, value):
+    twin = json.loads(workspace["twin"].read_text(encoding="utf-8"))
+    twin[section][field] = value
+    broken = _write_json(tmp_path / "broken-twin.json", twin)
+    candidate = _write_png(tmp_path / "c.png", _screen(seed=5))
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            str(CLI),
+            "hygiene",
+            "--candidate",
+            str(candidate),
+            "--twin",
+            str(broken),
+        ],
+        capture_output=True,
+        text=True,
+        env=_bare_env(tmp_path),
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 2, result.stderr
+    assert "Traceback" not in result.stderr
+    assert json.loads(result.stdout)["verdict"] == "degraded"
 
 
 # --- offline help -------------------------------------------------------------------------------

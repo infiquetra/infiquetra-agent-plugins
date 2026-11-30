@@ -33,9 +33,12 @@ score under the gate (4.0 by default).
 
 The isolated-capture guard runs before any analysis. It reads a ``<capture>.capture.json``
 sidecar (or ``--capture-meta``) and the PNG's ``infiquetra:capture`` text chunk, and refuses a
-capture that declares a desktop scope, shows a host window such as the Dock or Finder, or shows
-more than one application. The refusal never echoes application names other than those host
-markers. A capture with no metadata is reported as unverified, not as isolated.
+capture that declares a desktop scope, shows a host window such as the Dock or Finder (by owner,
+window name or title, or a plain string window entry), or shows more than one application. Present
+metadata must positively declare isolation (a scope such as ``window`` or ``headless``, or
+``"isolated": true``): an empty or unrecognised object is refused, never verified. The refusal
+never echoes application names other than those host markers. A capture with no metadata at all
+is reported as unverified, not as isolated.
 """
 
 from __future__ import annotations
@@ -131,7 +134,30 @@ HOST_MARKERS = frozenset(
     }
 )
 _SCOPE_KEYS = ("scope", "capture_scope", "kind", "capture_kind", "capture_type", "mode")
-_APP_KEYS = ("app", "application", "owner", "owner_name")
+_OWNER_KEYS = ("app", "application", "owner", "owner_name")
+_LABEL_KEYS = ("name", "title")
+ISOLATED_SCOPES = frozenset(
+    {
+        "window",
+        "app",
+        "application",
+        "app-window",
+        "region",
+        "element",
+        "component",
+        "demo",
+        "page",
+        "viewport",
+        "canvas",
+        "headless",
+        "offscreen",
+        "test",
+    }
+)
+NOT_DECLARED = (
+    "capture metadata does not declare an isolated capture (give a scope such as window, app, "
+    "region or headless, or isolated: true)"
+)
 CAPTURE_TEXT_KEY = "infiquetra:capture"
 
 
@@ -157,29 +183,62 @@ def _scope(value: str) -> str:
     return "-".join(value.strip().lower().replace("_", "-").split())
 
 
-def check_isolation(metadata: dict) -> list[str]:
-    """Return why ``metadata`` describes a capture that is not isolated (empty when it is)."""
+def _names(values: Sequence[str]) -> set[str]:
+    return {" ".join(value.strip().lower().split()) for value in values if value.strip()}
+
+
+def isolation_evidence(metadata: dict) -> tuple[list[str], bool]:
+    """Return why ``metadata`` is not isolated, and whether it positively declares isolation.
+
+    Host markers are looked for in every owner field (``app``, ``application``, ``owner``,
+    ``owner_name``), in window labels (``name``, ``title``) and in plain string window entries.
+    Only owners count towards the one-application rule, since one application may show several
+    titled windows. Isolation is positive only for a recognised isolated scope or
+    ``"isolated": true``.
+    """
     violations: list[str] = []
+    positive = metadata.get("isolated") is True
     for key in _SCOPE_KEYS:
         value = metadata.get(key)
-        if isinstance(value, str) and _scope(value) in DESKTOP_SCOPES:
-            violations.append(f"capture {key} is {_scope(value)!r}, a full-desktop capture")
+        if not isinstance(value, str):
+            continue
+        scope = _scope(value)
+        if scope in DESKTOP_SCOPES:
+            violations.append(f"capture {key} is {scope!r}, a full-desktop capture")
+        elif scope in ISOLATED_SCOPES:
+            positive = True
+        else:
+            violations.append(f"capture {key} {scope!r} is not a recognised isolated scope")
     if metadata.get("isolated") is False:
         violations.append("capture metadata says the capture is not isolated")
-    apps = [metadata[k] for k in _APP_KEYS if isinstance(metadata.get(k), str)]
+    owners = [metadata[k] for k in _OWNER_KEYS if isinstance(metadata.get(k), str)]
+    labels = [metadata[k] for k in _LABEL_KEYS if isinstance(metadata.get(k), str)]
     windows = metadata.get("windows", metadata.get("visible_windows"))
     if windows is not None:
         if not isinstance(windows, list):
             violations.append("capture metadata lists windows in an unreadable form")
             windows = []
         for window in windows:
-            if isinstance(window, dict):
-                apps.extend(window[k] for k in _APP_KEYS[:3] if isinstance(window.get(k), str))
-    names = {" ".join(app.strip().lower().split()) for app in apps if app.strip()}
-    for marker in sorted(names & HOST_MARKERS):
+            if isinstance(window, str):
+                owners.append(window)
+            elif isinstance(window, dict):
+                owners.extend(window[k] for k in _OWNER_KEYS if isinstance(window.get(k), str))
+                labels.extend(window[k] for k in _LABEL_KEYS if isinstance(window.get(k), str))
+            else:
+                violations.append("capture metadata lists a window in an unreadable form")
+    owner_names = _names(owners)
+    for marker in sorted((owner_names | _names(labels)) & HOST_MARKERS):
         violations.append(f"host window {marker!r} is visible")
-    if len(names) > 1:
-        violations.append(f"{len(names)} different applications are visible in the capture")
+    if len(owner_names) > 1:
+        violations.append(f"{len(owner_names)} different applications are visible in the capture")
+    return violations, positive
+
+
+def check_isolation(metadata: dict) -> list[str]:
+    """Return why ``metadata`` alone does not prove an isolated capture (empty when it does)."""
+    violations, positive = isolation_evidence(metadata)
+    if not violations and not positive:
+        violations.append(NOT_DECLARED)
     return violations
 
 
@@ -216,21 +275,30 @@ def guard_capture(
 ) -> str:
     """Apply the isolated-capture guard and return the status to report.
 
-    Raises :class:`CaptureIsolationError` when metadata shows a full desktop or host windows.
+    Raises :class:`CaptureIsolationError` when metadata shows a full desktop or host windows, or
+    when metadata is present but no source positively declares an isolated capture (an empty or
+    unrecognised object is never reported as verified).
     """
     if not required:
         return "not required"
     sources = capture_metadata(image, path, explicit)
     if not sources:
         return "unverified: no capture metadata"
-    violations = [reason for _source, data in sources for reason in check_isolation(data)]
+    violations: list[str] = []
+    positive = False
+    for _source, data in sources:
+        found, declared = isolation_evidence(data)
+        violations.extend(found)
+        positive = positive or declared
+    if not violations and not positive:
+        violations.append(NOT_DECLARED)
     if violations:
         raise CaptureIsolationError(
             "capture is not isolated: "
             + "; ".join(violations)
             + " (capture one app window or demo, or pass --no-require-isolated-capture)"
         )
-    return "verified: no host markers"
+    return "verified: isolated capture"
 
 
 # --- checks ----------------------------------------------------------------------------------
@@ -260,7 +328,23 @@ def _drift(layout: Any) -> list[Finding]:
 
 
 def element_contrast(image: Any, box: Sequence[int]) -> dict | None:
-    """Background, strongest foreground and their WCAG contrast inside ``box``."""
+    """Background, strongest foreground and their WCAG contrast inside ``box``, for display."""
+    measured = measure_contrast(image, box)
+    if measured is None:
+        return None
+    ratio, foreground, background = measured
+    return {
+        "contrast": round(ratio, 2),
+        "contrast_exact": round(ratio, 4),
+        "foreground": visual_image.hex_color(foreground),
+        "background": visual_image.hex_color(background),
+    }
+
+
+def measure_contrast(
+    image: Any, box: Sequence[int]
+) -> tuple[float, tuple[int, int, int], tuple[int, int, int]] | None:
+    """The unrounded WCAG ratio, foreground and background inside ``box``."""
     left, top, right, bottom = box
     width = image.width
     step = max(1, int(math.sqrt((right - left) * (bottom - top) / 40_000)))
@@ -283,11 +367,7 @@ def element_contrast(image: Any, box: Sequence[int]) -> dict | None:
             best = (ratio, value)
     if best is None:
         return None
-    return {
-        "contrast": round(best[0], 2),
-        "foreground": visual_image.hex_color(visual_image.pixel_rgb(best[1])),
-        "background": visual_image.hex_color(background_rgb),
-    }
+    return best[0], visual_image.pixel_rgb(best[1]), background_rgb
 
 
 def _contrast(image: Any, elements: Sequence[Any]) -> tuple[list[Finding], int]:
@@ -296,9 +376,11 @@ def _contrast(image: Any, elements: Sequence[Any]) -> tuple[list[Finding], int]:
     for element in elements:
         if not (element.is_text or element.is_ui):
             continue
-        result = element_contrast(image, element.box)
-        if result is None:
+        measured_ratio = measure_contrast(image, element.box)
+        if measured_ratio is None:
             continue
+        ratio = measured_ratio[0]
+        result = element_contrast(image, element.box)
         measured += 1
         if element.is_text:
             required = LARGE_TEXT_MIN if element.large else BODY_TEXT_MIN
@@ -306,12 +388,13 @@ def _contrast(image: Any, elements: Sequence[Any]) -> tuple[list[Finding], int]:
             kind = "large text" if element.large else "body text"
         else:
             required, severity, kind = UI_MIN, "major", "UI chrome"
-        if result["contrast"] < required:
+        # Compare the unrounded ratio: 4.4999:1 rounds to 4.5 for display but fails 4.5:1.
+        if ratio < required:
             findings.append(
                 Finding(
                     "wcag_contrast",
                     severity,
-                    f"{kind} {element.id!r} has {result['contrast']}:1 contrast; WCAG 2.1 "
+                    f"{kind} {element.id!r} has {result['contrast_exact']}:1 contrast; WCAG 2.1 "
                     f"needs {required}:1",
                     {
                         "element": element.id,
