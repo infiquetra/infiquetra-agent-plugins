@@ -38,7 +38,7 @@ With `--offline-hygiene-only` only step 1 runs. The composite is the capped hygi
 | `zoom.question` | text | Follow-up question; `{label}` is replaced with the region's label |
 | `state.*` | text | The context sent with each call. `{reference_note}` in `state.compare` says which image is which |
 
-The default cap checks are `wcag_contrast` and `off_palette_drift` and `collapsed_focal_canvas` at `critical`, and `panel_misalignment` and `excessive_text_wall` at `major`. Those two are never reported as critical, so a failing alignment or text-density check caps the score.
+The default cap checks are `wcag_contrast` and `off_palette_drift` and `collapsed_focal_canvas` at `critical`, and `panel_misalignment` and `excessive_text_wall` at `major`. Those two are never reported as critical, so a failing alignment or text-density check caps the score. The loader refuses a check name that `visual_hygiene.py` does not report, so a misspelt name cannot silently switch the cap off. It also refuses a `zoom.question` with any placeholder other than `{label}`, and `provider.models` entries other than `liquid` or `typesafe` mapped to a model name or `null`.
 
 ## Questions
 

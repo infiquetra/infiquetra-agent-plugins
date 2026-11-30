@@ -169,7 +169,7 @@ class FakeSystemOne:
         self,
         *,
         noul: dict[str, float] | None = None,
-        level: float = 5.0,
+        level: float | dict[str, float] = 5.0,
         boxes: dict[str, list] | None = None,
         zoom: float | Callable[[int], float] = 0.1,
         choose: Callable[[list[str]], str] | None = None,
@@ -201,7 +201,8 @@ class FakeSystemOne:
             elif kind == "noul":
                 answers[key] = {"type": "noul", "noul": self.noul.get(key, 0.05)}
             elif kind == "score":
-                answers[key] = _score(self.level, len(question["criteria"]))
+                level = self.level.get(key, 5.0) if isinstance(self.level, dict) else self.level
+                answers[key] = _score(level, len(question["criteria"]))
             elif kind == "boxes":
                 answers[key] = _boxes(self.boxes.get(key, []))
             elif kind == "choice":
@@ -884,3 +885,247 @@ def test_visual_review_and_its_bundle_import_only_the_standard_library() -> None
         imported, loaded = _imports(BUNDLED / f"{name}.py")
         assert not imported - allowed, f"{name}: {sorted(imported - allowed)}"
         assert loaded <= bundled, f"{name} loads {sorted(loaded - bundled)} outside the bundle"
+
+
+# --- R1 repairs: operational failures, rubric validation, stale crops, surviving mutants ---------
+
+
+def _run_main(argv: list[str], capsys) -> tuple[int, dict]:
+    code = visual_review.main(argv)
+    return code, json.loads(capsys.readouterr().out)
+
+
+def _evaluate_argv(env, *extra: str, view: str = "home", candidate: str = "good") -> list[str]:
+    return [
+        "evaluate",
+        "--view",
+        view,
+        "--reference",
+        str(env["reference"]),
+        "--candidate",
+        str(env[candidate]),
+        "--out-root",
+        str(env["out"]),
+        *extra,
+    ]
+
+
+def test_an_unwritable_ledger_degrades_evaluate_and_compare(env, capsys, monkeypatch):
+    blocked = env["root"] / "ledger-is-a-file"
+    blocked.write_text("not a directory", encoding="utf-8")
+    _use(monkeypatch, FakeSystemOne())
+    argv = _evaluate_argv(env, "--ledger-dir", str(blocked), "--no-require-isolated-capture")
+    code, summary = _run_main(argv, capsys)
+    run = json.loads((env["out"] / "home" / "visual-run.json").read_text(encoding="utf-8"))
+    assert code == 2 and summary["status"] == run["status"] == "degraded"
+    assert "not recorded in the ledger" in run["reason"]
+    assert "scores" not in run and "verdict_hash" not in run, "an unrecorded run is not a pass"
+    assert capsys.readouterr().err == ""
+    fake = _use(monkeypatch, FakeSystemOne(choose=_prefers("after")))
+    fake.names = {
+        _sha(env["muddy"].read_bytes()): "before",
+        _sha(env["good"].read_bytes()): "after",
+    }
+    code, summary = _run_main(
+        [
+            "compare",
+            "--view",
+            "cmp",
+            "--before",
+            str(env["muddy"]),
+            "--after",
+            str(env["good"]),
+            "--out-root",
+            str(env["out"]),
+            "--ledger-dir",
+            str(blocked),
+        ],
+        capsys,
+    )
+    assert code == 2 and summary["status"] == "degraded" and summary["decision"] is None
+
+
+def test_an_unreadable_ledger_cache_degrades_instead_of_crashing(env, capsys, monkeypatch):
+    if os.geteuid() == 0:
+        pytest.skip("root reads files regardless of mode")
+    env["ledger"].mkdir()
+    cache = env["ledger"] / "visual-cache.jsonl"
+    cache.write_text("", encoding="utf-8")
+    cache.chmod(0)
+    try:
+        fake = _use(monkeypatch, FakeSystemOne())
+        argv = _evaluate_argv(
+            env, "--ledger-dir", str(env["ledger"]), "--no-require-isolated-capture"
+        )
+        code, summary = _run_main(argv, capsys)
+    finally:
+        cache.chmod(0o600)
+    assert code == 2 and summary["status"] == "degraded"
+    assert "Permission denied" in summary["reason"]
+    assert fake.requests == []
+
+
+def test_hygiene_check_names_match_the_hygiene_module() -> None:
+    tree = ast.parse((SCRIPTS / "visual_hygiene.py").read_text(encoding="utf-8"))
+    reported = {
+        node.args[0].value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "id", None) == "Finding"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+    }
+    assert reported == visual_review.HYGIENE_CHECKS
+    assert set(RUBRIC_DATA["hygiene_cap"]["checks"]) <= reported
+
+
+@pytest.mark.parametrize(
+    ("breakage", "message"),
+    [
+        (lambda r: r["hygiene_cap"]["checks"].update(wcag_contrst="critical"), "unknown hygiene"),
+        (lambda r: r["provider"].update(models=["d1.2"]), "provider.models"),
+        (lambda r: r["provider"]["models"].update(liquid=7), "provider.models"),
+        (lambda r: r["provider"]["models"].update(openai="gpt"), "provider.models"),
+        (lambda r: r["zoom"].update(question="Is {label} in {region}?"), "only the {label}"),
+        (lambda r: r["zoom"].update(question=["{label}"]), "zoom.question"),
+    ],
+)
+def test_the_rubric_loader_refuses_names_that_would_silently_do_nothing(
+    tmp_path, breakage, message
+) -> None:
+    broken = json.loads(json.dumps(RUBRIC_DATA))
+    breakage(broken)
+    path = tmp_path / "rubric.json"
+    path.write_text(json.dumps(broken), encoding="utf-8")
+    with pytest.raises(visual_review.VisualInputError, match=message.replace("{", "\\{")):
+        visual_review.load_rubric(path)
+
+
+def test_a_misspelt_cap_check_exits_2_before_sending(env, capsys, monkeypatch, tmp_path):
+    fake = _use(monkeypatch, FakeSystemOne())
+    broken = json.loads(json.dumps(RUBRIC_DATA))
+    broken["hygiene_cap"]["checks"]["off_palete_drift"] = "critical"
+    path = tmp_path / "typo.json"
+    path.write_text(json.dumps(broken), encoding="utf-8")
+    code, run, _packet = _evaluate(env, capsys, "--rubric", str(path), candidate="muddy")
+    assert code == 2 and "off_palete_drift" in run["reason"] and fake.requests == []
+
+
+@pytest.mark.parametrize("second", ["offline", "degraded", "typesafe"])
+def test_crops_from_an_earlier_run_are_cleared_in_every_mode(env, capsys, monkeypatch, second):
+    _use(monkeypatch, FakeSystemOne(boxes={"overlap_regions": [((0.2, 0.2, 0.3, 0.3), 1.0)]}))
+    _code, _run, packet = _evaluate(env, capsys)
+    assert list((packet / "crops").glob("*.png")), "the first run wrote a crop"
+    _use(monkeypatch, FakeSystemOne())
+    if second == "offline":
+        code, run, _packet = _evaluate(env, capsys, "--offline-hygiene-only")
+        assert code == 0
+    elif second == "degraded":
+        monkeypatch.delenv("LIQUID_API_KEY")
+        code, run, _packet = _evaluate(env, capsys)
+        assert code == 2
+    else:
+        monkeypatch.setenv("TYPESAFE_API_KEY", SENTINEL_KEY)
+        code, run, _packet = _evaluate(env, capsys, "--provider", "typesafe", "--no-cache")
+        assert code == 2, "TypeSafe images without --allow-typesafe-images are refused"
+    assert list((packet / "crops").glob("*.png")) == []
+
+
+@pytest.mark.parametrize("winners", [("before", "tie"), ("tie", "before")])
+def test_select_best_last_rule_reverts_a_split_that_no_other_rule_names(winners) -> None:
+    orders = []
+    for winner, order in zip(winners, visual_review.ORDERS):
+        slot = "tie" if winner == "tie" else ("first" if order[0] == winner else "second")
+        orders.append({"order": "/".join(order), "slot": slot, "winner": winner})
+    decision, reasons = visual_review.decide(orders, True, False)
+    assert decision == "REVERT"
+    assert reasons == ["After did not win in both orders"]
+
+
+def test_typesafe_images_go_only_with_the_opt_in_and_carry_its_header(env, capsys, monkeypatch):
+    monkeypatch.setenv("TYPESAFE_API_KEY", SENTINEL_KEY)
+    monkeypatch.delenv("TYPESAFE_BASE_URL", raising=False)
+    fake = _use(monkeypatch, FakeSystemOne())
+    code, run, _packet = _evaluate(env, capsys, "--provider", "typesafe", view="ts-refused")
+    assert code == 2 and fake.requests == []
+    code, run, _packet = _evaluate(
+        env, capsys, "--provider", "typesafe", "--allow-typesafe-images", view="ts"
+    )
+    assert code == 0 and len(fake.requests) == 1, "TypeSafe has no boxes call"
+    (request,) = fake.requests
+    headers = {name.lower(): value for name, value in request.header_items()}
+    assert headers["typesafe-danger-zone-images"] == "true"
+    body = fake.body(request)
+    assert "images" not in body and len(body["assets"]) == 2
+    assert body["state"]["images"] == list(body["assets"])
+    assert run["system1"]["provider"] == "typesafe"
+    assert run["system1"]["localization_status"].startswith("skipped")
+
+
+@pytest.mark.parametrize("which", ["candidate", "reference"])
+def test_evaluate_refuses_a_desktop_capture_before_sending_it(env, capsys, monkeypatch, which):
+    fake = _use(monkeypatch, FakeSystemOne())
+    target = env["good"] if which == "candidate" else env["reference"]
+    target.with_suffix(".capture.json").write_text(
+        json.dumps({"scope": "desktop"}), encoding="utf-8"
+    )
+    code, summary = _run_main(_evaluate_argv(env, "--ledger-dir", str(env["ledger"])), capsys)
+    assert code == 2 and summary["status"] == "degraded" and fake.requests == []
+    assert _ledger_lines(env) == []
+
+
+def test_score_questions_are_weighted_by_the_rubric(env, capsys, monkeypatch):
+    _use(monkeypatch, FakeSystemOne(level={"hierarchy": 0.0}))
+    _code, run, _packet = _evaluate(env, capsys)
+    weights = {k: q["weight"] for k, q in RUBRIC_DATA["questions"]["pair"].items() if "weight" in q}
+    expected = sum(w * (0.0 if k == "hierarchy" else 5.0) for k, w in weights.items()) / sum(
+        weights.values()
+    )
+    assert run["scores"]["system1"] == pytest.approx(expected) == pytest.approx(4.0)
+    assert run["scores"]["system1"] != pytest.approx(5.0 * 6 / 7), "not an unweighted mean"
+    (hierarchy,) = [s for s in run["system1"]["scores"] if s["question"] == "hierarchy"]
+    assert hierarchy["score"] == 0.0 and hierarchy["weight"] == 0.2
+
+
+def test_compare_with_a_reference_sends_it_first_in_both_orders(env, capsys, monkeypatch):
+    fake = _use(
+        monkeypatch,
+        FakeSystemOne(choose=lambda names: "second" if names[2] == "after" else "first"),
+    )
+    fake.names = {
+        _sha(env["reference"].read_bytes()): "reference",
+        _sha(env["muddy"].read_bytes()): "before",
+        _sha(env["good"].read_bytes()): "after",
+    }
+    code, summary = _run_main(
+        [
+            "compare",
+            "--view",
+            "ref",
+            "--before",
+            str(env["muddy"]),
+            "--after",
+            str(env["good"]),
+            "--reference",
+            str(env["reference"]),
+            "--out-root",
+            str(env["out"]),
+            "--ledger-dir",
+            str(env["ledger"]),
+        ],
+        capsys,
+    )
+    assert code == 0 and summary["decision"] == "PROMOTE"
+    assert [fake.image_names(r) for r in fake.requests] == [
+        ["reference", "before", "after"],
+        ["reference", "after", "before"],
+    ]
+    for request in fake.requests:
+        assert "Image 1 is the design reference" in fake.body(request)["state"]
+    run = json.loads((env["out"] / "ref" / "compare-run.json").read_text(encoding="utf-8"))
+    assert run["inputs"]["reference"]["sha256"] == _sha(env["reference"].read_bytes())
+    assert [c["role"] for c in run["orders"][1]["call"]["images"]] == [
+        "reference",
+        "after",
+        "before",
+    ]

@@ -61,10 +61,13 @@ TypeSafe turns images off by default. With `--provider typesafe`, pass `--allow-
 
 ## Repair loop
 
-Iterate on a failing view for at most three rounds. Each round is one repair, one `evaluate` and one `compare`:
+Iterate on a failing view for at most three rounds. Each round is one checkpoint, one repair, one `evaluate` and one `compare`. The checkpoint is what makes a rollback safe: never undo work you cannot restore, and never discard the operator's uncommitted work or a round that was already promoted.
 
-1. Before editing, save the current screenshot as `before.png`. Note which files you change.
-2. Make one focused repair. Capture `after.png` the same way as before.
+1. **Checkpoint before the round.** Run `git status --porcelain`.
+   - If the tree is clean, or holds only your own earlier promoted rounds, commit it on your work branch (`git commit -am "visual-review: checkpoint <view> round <n>"`). HEAD is now the last promoted version.
+   - If it holds uncommitted changes you did not make, do not commit them. Take a snapshot that leaves the tree untouched: `SNAP=$(git stash create)` (empty when nothing tracked has changed; then use `SNAP=HEAD`). Write the value of `SNAP` down; it is the round's starting point.
+   - List the files you are about to change, and note any you will create.
+2. Save the current screenshot as `before.png`. Make one focused repair, then capture `after.png` the same way.
 3. Run `evaluate` on `after.png`.
 4. Run `compare`:
 
@@ -73,9 +76,12 @@ Iterate on a failing view for at most three rounds. Each round is one repair, on
      --reference <reference-png> --twin <design-twin-json>
    ```
 
-   Compare asks which version is better twice, once in each order, because vision models favour one slot position. It returns `PROMOTE` (exit 0) only when After wins in both orders, or ties in both with a hygiene gain. Anything else is `REVERT` (exit 1). `compare-run.json` gives the reasons: `position_bias`, `regressed`, `hygiene_regressed`, or a tie without a hygiene gain.
-5. On `REVERT`, undo the round before trying anything else: `git checkout -- <files you changed>`. The next round starts again from the last promoted version.
-6. On `PROMOTE`, the after screenshot becomes the next round's before.
+   Compare asks which version is better twice, once in each order, because vision models favour one slot position. It returns `PROMOTE` (exit 0) only when After wins in both orders, or ties in both with a hygiene gain. Anything else is `REVERT` (exit 1). `compare-run.json` gives the reasons: `position_bias`, `regressed`, `hygiene_regressed`, or a tie without a hygiene gain. Exit 2 is degraded: fix the cause before judging the round.
+5. **On `PROMOTE`, checkpoint again** before anything else, exactly as in step 1: commit the round on your work branch, or, with the operator's changes present, take a new `SNAP=$(git stash create)`. The after screenshot becomes the next round's before.
+6. **On `REVERT`, undo only this round's repair.**
+   - With a commit checkpoint and nothing else uncommitted, `git checkout -- <files you changed this round>` restores the last promoted version.
+   - With a snapshot, restore each file you changed from it: `git restore --source="$SNAP" --worktree -- <files you changed this round>`. That puts back the file as it was when the round started, the operator's edits included, and leaves the index alone. Delete files you created this round.
+   - Never run `git checkout -- <file>` against HEAD when the file held uncommitted work before the round started, and never on files you did not change. Check `git status` and `git diff` afterwards: the operator's changes must still be there.
 
 Stop after three rounds, or earlier when two rounds in a row fail to promote. Then give the operator the packet: the path to `.reviews/visual/<view-name>/`, the `contact-sheet.png`, the composite and the failing questions from `report.md`. Do not keep polishing past that point.
 
@@ -92,5 +98,5 @@ The override is appended to the same `visual-verdicts.jsonl`. The command refuse
 ## Route
 
 - A pass with no failing questions is done. Report the packet path.
-- A degraded run is a missing input, a missing key or a provider failure. Fix the cause or say plainly that the view was not judged.
+- A degraded run is a missing input, a missing key, a provider failure, or a ledger or disk write that failed. Fix the cause or say plainly that the view was not judged.
 - Suggest `code-review` for the diff that carries the UI change and `review-setup` when a tool pin is missing.

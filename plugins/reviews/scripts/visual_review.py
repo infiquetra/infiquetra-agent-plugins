@@ -425,6 +425,20 @@ DEFAULT_OUT_ROOT = Path(".reviews") / "visual"
 MODE_SYSTEM1 = "system1"
 MODE_OFFLINE = "offline_hygiene_only"
 SEVERITY_RANK = {"minor": 0, "major": 1, "critical": 2}
+# Every check name visual_hygiene.py reports. A rubric cap naming anything else would silently
+# never fire, so the loader refuses it; a test keeps this set equal to the checks in that file.
+HYGIENE_CHECKS = frozenset(
+    {
+        "collapsed_focal_canvas",
+        "excessive_text_wall",
+        "off_palette_drift",
+        "panel_misalignment",
+        "region_proportion_drift",
+        "token_share_shift",
+        "wcag_contrast",
+    }
+)
+PROVIDER_NAMES = ("liquid", "typesafe")
 VIEW_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 PAIR_TYPES = frozenset({"noul", "score"})
 LOCATE_TYPES = frozenset({"boxes"})
@@ -515,6 +529,12 @@ def load_rubric(path: Path) -> dict:
     checks = cap.get("checks")
     if not isinstance(checks, dict) or not all(v in SEVERITY_RANK for v in checks.values()):
         raise VisualInputError("rubric hygiene_cap.checks must map check names to a severity")
+    unknown = sorted(set(checks) - HYGIENE_CHECKS)
+    if unknown:
+        raise VisualInputError(
+            f"rubric hygiene_cap.checks names unknown hygiene checks {unknown}; "
+            f"known checks are {sorted(HYGIENE_CHECKS)}"
+        )
     zoom = _section(data, "zoom")
     crops = zoom.get("max_crops")
     if isinstance(crops, bool) or not isinstance(crops, int) or not 0 <= crops <= 8:
@@ -522,8 +542,16 @@ def load_rubric(path: Path) -> dict:
     _number(zoom.get("padding"), "zoom.padding", high=1.0)
     _number(zoom.get("min_side"), "zoom.min_side", low=1.0)
     _number(zoom.get("max_side"), "zoom.max_side", low=float(zoom["min_side"]))
-    if "{label}" not in str(zoom.get("question", "")):
-        raise VisualInputError("rubric zoom.question must contain {label}")
+    question = zoom.get("question")
+    if not isinstance(question, str) or "{label}" not in question:
+        raise VisualInputError("rubric zoom.question must be text containing {label}")
+    try:
+        question.format(label="probe")
+    except (KeyError, IndexError, ValueError):
+        raise VisualInputError(
+            "rubric zoom.question may use only the {label} placeholder; write other braces as "
+            "{{ and }}"
+        ) from None
     state = _section(data, "state")
     for key in ("pair", "candidate", "zoom", "compare"):
         if not isinstance(state.get(key), str):
@@ -541,8 +569,16 @@ def load_rubric(path: Path) -> dict:
                 f"rubric questions.compare.{key} criteria must be exactly first, second and tie"
             )
     provider = _section(data, "provider")
-    if provider.get("default") not in ("liquid", "typesafe"):
+    if provider.get("default") not in PROVIDER_NAMES:
         raise VisualInputError("rubric provider.default must be liquid or typesafe")
+    models = provider.get("models", {})
+    if not isinstance(models, dict) or not all(
+        name in PROVIDER_NAMES and (model is None or (isinstance(model, str) and model.strip()))
+        for name, model in models.items()
+    ):
+        raise VisualInputError(
+            "rubric provider.models must map liquid or typesafe to a model name or null"
+        )
     data["_sha256"] = design_twin.sha256_file(path.read_bytes())
     data["_file"] = path.name
     return data
@@ -909,8 +945,6 @@ def _localize(
     crops_dir = packet / "crops"
     try:
         crops_dir.mkdir(exist_ok=True)
-        for stale in crops_dir.glob("*.png"):  # crops this command wrote for an earlier run
-            stale.unlink()
     except OSError as exc:
         raise VisualInputError(f"cannot prepare {crops_dir}: {exc.strerror or exc}") from None
     for rank, item in enumerate(found):
@@ -1114,16 +1148,43 @@ def _record_verdict(
             directory=_ledger_dir(args),
         )
     except (ledger.VisualLogError, OSError) as exc:
-        run["ledger"] = {"status": "not written", "error": str(exc)}
-        print(f"visual_review: the verdict was not recorded: {exc}", file=sys.stderr)
-        return
+        # An unrecorded verdict cannot be overridden or audited later, so the run is not done.
+        run["ledger"] = {"status": "not written"}
+        raise Degraded(f"the verdict was not recorded in the ledger: {exc}") from None
     run["verdict_hash"] = record["verdict_hash"]
     run["ledger"] = {"status": "written", "file": ledger.VERDICT_FILENAME}
+
+
+def _clear_crops(packet: Path) -> None:
+    """Remove the zoomed crops an earlier run wrote, whatever mode this run turns out to be."""
+    try:
+        for stale in (packet / "crops").glob("*.png"):
+            stale.unlink()
+    except OSError as exc:
+        raise VisualInputError(f"cannot clear {packet / 'crops'}: {exc.strerror or exc}") from None
+
+
+def _operational(exc: BaseException) -> bool:
+    """True for failures that leave a run unjudged: the client's, the ledger's, the disk's."""
+    return isinstance(exc, (OSError, RuntimeError)) or _is_client_error(exc)
+
+
+def _degrade(run: dict, exc: BaseException) -> None:
+    """Mark ``run`` degraded. Scores already computed are dropped so nothing reads as a pass."""
+    reason = str(exc) or type(exc).__name__
+    if isinstance(exc, OSError) and not isinstance(exc, VisualInputError):
+        reason = f"{exc.strerror or exc}" + (f": {exc.filename}" if exc.filename else "")
+    run["status"], run["exit_code"], run["reason"] = "degraded", EXIT_DEGRADED, reason
+    for key in ("scores", "failures", "decision", "reasons", "verdict_hash", "verdict_hashes"):
+        run.pop(key, None)
+    if getattr(exc, "status_code", None) is not None:
+        run["provider_status"] = exc.status_code
 
 
 def _run_evaluate(args: argparse.Namespace) -> int:
     view = _view(args.view)
     packet = _packet(args.out_root, view)
+    _clear_crops(packet)
     mode = MODE_OFFLINE if args.offline_hygiene_only else MODE_SYSTEM1
     run: dict = {
         "schema": RUN_SCHEMA,
@@ -1277,13 +1338,11 @@ def _run_evaluate(args: argparse.Namespace) -> int:
         else:
             run["ledger"] = {"status": "skipped: offline_hygiene_only has no System-1 answers"}
     except (Degraded, VisualInputError) as exc:
-        run["status"], run["exit_code"], run["reason"] = "degraded", EXIT_DEGRADED, str(exc)
-    except Exception as exc:  # noqa: BLE001 - only the bundled client's errors are expected here
-        if not _is_client_error(exc):
+        _degrade(run, exc)
+    except Exception as exc:  # noqa: BLE001 - client, ledger and disk failures are degraded
+        if not _operational(exc):
             raise
-        run["status"], run["exit_code"], run["reason"] = "degraded", EXIT_DEGRADED, str(exc)
-        if getattr(exc, "status_code", None) is not None:
-            run["provider_status"] = exc.status_code
+        _degrade(run, exc)
     _write_packet(packet, run, sheet_inputs, boxes)
     if run["status"] == "degraded":
         print(f"visual_review evaluate: degraded: {run['reason']}", file=sys.stderr)
@@ -1459,11 +1518,11 @@ def _run_compare(args: argparse.Namespace) -> int:
             hashes.append(probe.get("verdict_hash"))
         run["verdict_hashes"] = hashes
     except (Degraded, VisualInputError) as exc:
-        run["status"], run["exit_code"], run["reason"] = "degraded", EXIT_DEGRADED, str(exc)
-    except Exception as exc:  # noqa: BLE001 - only the bundled client's errors are expected here
-        if not _is_client_error(exc):
+        _degrade(run, exc)
+    except Exception as exc:  # noqa: BLE001 - client, ledger and disk failures are degraded
+        if not _operational(exc):
             raise
-        run["status"], run["exit_code"], run["reason"] = "degraded", EXIT_DEGRADED, str(exc)
+        _degrade(run, exc)
     _write_text(packet / "compare-run.json", json.dumps(run, indent=2, sort_keys=True) + "\n")
     if run["status"] == "degraded":
         print(f"visual_review compare: degraded: {run['reason']}", file=sys.stderr)
