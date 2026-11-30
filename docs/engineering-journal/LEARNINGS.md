@@ -2,6 +2,22 @@
 
 ## 2026-11-29
 
+### A read-only `/deps` mirror for Vite needs the package source copied beside it
+
+**Evidence.** `plugins/reviews/scripts/prepare_audit_sandbox.py` (`build_node_writable_modules_hint`), tested by `NodeWritableModulesHintTests` and `RealNodeMirrorHintTests` in `plugins/reviews/tests/test_prepare_audit_sandbox.py`. Live on dev-2 in the real sandbox against the campps-web-app run-7 staged dependencies: Vitest run from `/src/app` failed with `EROFS` on `/src/app/vite.config.ts.timestamp-*.mjs`; the same run with only `cp -as /deps/app/node_modules/. /tmp/app/node_modules/` still failed the same way; adding a `tar` copy of `/src/app` into `/tmp/app` and running `./node_modules/.bin/vitest` from there passed 6 of 6 tests on the first attempt, using 34 MiB of the 128 MiB `/tmp`.
+
+**Mechanism.** Vite bundles `vite.config.*` to a temporary `<config>.timestamp-*.mjs` written beside the config file, and uses `node_modules/.vite-temp` under the nearest `node_modules`. Both locations follow the directory Vitest runs from, not where the modules live, so a writable module mirror helps only when the config and source are also in the writable copy. A `cp -as` symlink tree costs almost no tmpfs space, and the symlinked `.bin` tools still execute from `/deps` even though `/tmp` is `noexec`.
+
+**Generalizable rule.** When a tool must write beside its own config, give it a writable copy of the config's directory with dependencies symlinked in, and check the recipe end to end in the real sandbox before recording it as a hint.
+
+### Phase-boundary threads keep a long Codex audit away from parent compaction
+
+**Evidence.** `plugins/reviews/scripts/run_audit_phases.py`, tested by `plugins/reviews/tests/test_run_audit_phases.py`. The driver splits a `security-audit` run into `phases_1_2`, `phases_3_4`, and `phases_5_6`; chunks 2 and 3 start with `/new` (`hc keys <target> / n e w enter`, verified on a throwaway shell terminal to type `/new`) and a prompt that names the on-disk state files instead of invoking the skill macro.
+
+**Mechanism.** The audit's phases already hand off through files (`phase3_manifest.json`, `findings.json`, `phase5_manifest.json`), so a fresh thread can resume from disk with no conversation history. Keeping each thread to two phases keeps the parent context below the point where automatic compaction runs, where earlier runs were reported to stall with OpenAI error `20001326` (reported in the task brief; not reproduced here). Resetting only when the last 30 lines literally contain `20001326`, with a per-chunk cap, keeps the recovery from masking any other failure.
+
+**Generalizable rule.** When a long agent workflow already persists its state between phases, cut threads at those boundaries and resume from the files, and make automatic recovery match one specific error string with a bounded retry count.
+
 ### `communicate()` on a sandbox's `docker run` client is an unbounded host read
 
 **Evidence.** The run-6 recon of the security-audit sandbox on campps-web-app flagged that `run_sandbox()` read target output with `proc.communicate(timeout=...)` and that sandbox containers used Docker's default log driver. Fixed in `plugins/reviews/scripts/sa_sandbox.py` (`_drain_bounded`, `_kill_and_reap`, `_read_bounded_stream`, `LOG_DRIVER_FLAG`) and proven by the `output` calibration probe in `plugins/reviews/scripts/prepare_audit_sandbox.py`. Live on dev-2 (Docker 29.9.2), a 6 MiB flood on stdout or stderr stopped at exactly 1,048,576 captured bytes with exit 138 in about 3 seconds, and attached `docker run` output still streamed with `--log-driver=none`.

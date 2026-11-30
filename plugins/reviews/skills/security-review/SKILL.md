@@ -60,6 +60,17 @@ python3 "$PREP" --run-dir <run-dir> --repo <repository> \
 
 Optional public-safe staging flags for private package indexes: `--aws-profile`, `--codeartifact-domain`, `--codeartifact-domain-owner`, `--codeartifact-repository`, `--aws-region`. For `python-uv` targets, the Linux wheel platform (`manylinux2014_aarch64` vs `manylinux2014_x86_64`) and CPython ABI version are auto-detected from the container image architecture/tag (overridable via `--wheel-platform` and `--python-version`). Ephemeral tokens are used only during host staging and are never written to disk or passed into containers.
 
+For `node-npm` and `node-pnpm` targets, `sandbox-config.json` also records `node_module_paths` and `node_writable_modules_hint`. Vite and Vitest write `<config>.timestamp-*.mjs` beside `vite.config.*` and create `node_modules/.vite-temp`, so they fail with `EROFS` against the read-only `/src` and `/deps`. The hint gives each package a verified recipe that works on the first attempt while `/deps` stays read-only: mirror the staged modules into `/tmp` as symlinks (`mkdir -p /tmp/<pkg>/node_modules && cp -as /deps/<pkg>/node_modules/. /tmp/<pkg>/node_modules/`), copy the package source beside the mirror, and run Vitest from `/tmp/<pkg>`. The mirror alone, run from `/src`, still fails. The root package mirrors to `/tmp/node_modules`. The source copy counts against the 128 MiB `/tmp` quota, so copy only what the test needs for a large package. `sa_sandbox.py` itself is unchanged.
+
+Optionally, before Phase 1, record the deployment controls the source tree cannot show with `scripts/capture_control_plane_snapshot.py`. It writes `<run-dir>/env/control-plane-snapshot.json` (mode `0644`, atomic) using only read-only calls: `gh api --method GET` for repository settings, default-branch protection, rulesets, deployment environments, Actions variables (values kept only for names and values that do not look like secrets; no `/secrets` endpoint is ever called), and self-hosted runners and runner groups; and, when `--aws-profile` is given, `aws sts get-caller-identity` followed by IAM role trust policies and attached and inline policy names, API Gateway REST and HTTP API throttling and usage plans, and CloudFront response-headers security policies. Secrets Manager values and decrypted SSM parameters are never read. A missing CLI, an expired AWS SSO session, or a GitHub 403/404 is recorded as `unavailable` or `not_configured` for that section, and the script still exits `0`.
+
+```bash
+SNAP="${CLAUDE_PLUGIN_ROOT:-$SKILL_DIR/../..}/scripts/capture_control_plane_snapshot.py"
+python3 "$SNAP" --run-dir <run-dir> --repo-dir <repository> \
+  [--aws-profile <profile> --aws-role-prefix <prefix> \
+   --apigw-name-filter <substr> --cloudfront-comment-filter <substr>]
+```
+
 When launching an isolated multi-agent audit session through the workstation launcher, use the matching contract:
 
 ```bash
@@ -86,6 +97,24 @@ Every verification harness or target test runs through `sa_sandbox.py` with unco
 python3 "$SANDBOX" --run-dir <run-dir> --agent-id verifier-1 --timeout 60 \
   --allow-artifact result.json -- \
   sh -c 'python3 -m pytest -q > /out/result.json'
+```
+
+### 3. Phase-boundary driver (`scripts/run_audit_phases.py`)
+
+A long audit in one Codex thread eventually triggers automatic compaction of the parent thread, which can stall the turn with OpenAI API error `20001326`. `run_audit_phases.py` drives an existing auditor Herdr terminal through three chunks, each in a fresh thread:
+
+1. `phases_1_2`: Phases 1-2 only; writes `run-metadata.json`, `architecture.md`, `coverage-ledger.json`, and `scratch/phase3_manifest.json`, then stops.
+2. `phases_3_4`: opens `/new`, validates every Phase 3 candidate, writes `findings.json`, passes `validate-findings.cjs` and `validate-coverage-ledger.cjs`, and writes `scratch/phase5_manifest.json`.
+3. `phases_5_6`: opens `/new`, independently verifies every `confirmed` and `needs_validation` record, re-runs both validators, writes `REPORT.md`, `FINDINGS-DETAIL.md`, and `NEEDS-VALIDATION.md`, and sets `run_status` to `complete`.
+
+Chunks 2 and 3 get a plain operational prompt (tool calls only, no chat prose) that never invokes the skill macro or re-reads the attack-class catalog. Every prompt carries the run's read-only context: peer repositories from `sandbox-config.json`, the control-plane snapshot when present, the Vite mirror recipe for node targets, and the `SANDBOX_READY` rule. After each chunk the driver checks the expected files, re-runs both validators on the host, and after chunk 3 checks that the target's `git status --porcelain` is empty.
+
+Waiting uses `hc wait --timeout` (no sleep loop). On a timeout it checks the terminal once with `hc get` and waits again, up to `--chunk-timeout` seconds per chunk. When the agent stops in an error state and the last 30 lines contain `20001326`, it opens `/new` and resends the chunk in resume mode, at most `--max-filter-resets` times (default 3). Any other error, a blocked prompt, a missing file, a failing validator, or an exhausted cap exits non-zero with a JSON status.
+
+```bash
+DRIVER="${CLAUDE_PLUGIN_ROOT:-$SKILL_DIR/../..}/scripts/run_audit_phases.py"
+python3 "$DRIVER" --target <auditor-terminal> --run-dir <run-dir> --repo <repository> \
+  [--profile standard|deep|quick] [--start-chunk 1|2|3] [--dry-run]
 ```
 
 Suggest `code-review` for a change range, `doc-review` for a plan, spec, or issue, and `review-setup` when a pin or the Semgrep rule-pack digest is missing.

@@ -1270,5 +1270,172 @@ class RealRustCalibrationTests(unittest.TestCase):
             self.assertIn("output cap enforced", details["output"])
 
 
+
+def _docker_node_image_available() -> bool:
+    if shutil.which("docker") is None:
+        return False
+    probe = subprocess.run(
+        ["docker", "image", "inspect", "node:22-slim"],
+        capture_output=True,
+        check=False,
+        timeout=15,
+    )
+    return probe.returncode == 0
+
+
+class NodeWritableModulesHintTests(unittest.TestCase):
+    """The Vite/Vitest /tmp mirror hint recorded in sandbox-config.json for node runs."""
+
+    def test_nested_packages_get_template_mirror_commands_in_node_path_order(self) -> None:
+        paths, hint = prepare_audit_sandbox.build_node_writable_modules_hint(["infra", "app"])
+        self.assertEqual(paths, ["/deps/app/node_modules", "/deps/infra/node_modules"])
+        template = prepare_audit_sandbox.NODE_MIRROR_COMMAND_TEMPLATE
+        self.assertEqual(
+            template,
+            "mkdir -p /tmp/<pkg>/node_modules && "
+            "cp -as /deps/<pkg>/node_modules/. /tmp/<pkg>/node_modules/",
+        )
+        self.assertEqual(hint["command_template"], template)
+        packages = hint["packages"]
+        self.assertEqual([p["package"] for p in packages], ["app", "infra"])
+        for pkg in packages:
+            with self.subTest(pkg=pkg["package"]):
+                self.assertEqual(pkg["mirror_command"], template.replace("<pkg>", pkg["package"]))
+                self.assertEqual(pkg["run_from"], f"/tmp/{pkg['package']}")
+                self.assertEqual(
+                    pkg["copy_source_command"],
+                    f"(cd /src/{pkg['package']} && tar -cf - --exclude=./node_modules .)"
+                    f" | tar -xf - -C /tmp/{pkg['package']}",
+                )
+        self.assertEqual(hint["writable_root"], "/tmp")
+        self.assertEqual(hint["tmp_quota_mib"], sa_sandbox.WRITABLE_QUOTAS_MIB["tmp_mib"])
+
+    def test_root_package_mirrors_the_deps_layout_into_tmp(self) -> None:
+        paths, hint = prepare_audit_sandbox.build_node_writable_modules_hint(["apps/web", "."])
+        self.assertEqual(paths, ["/deps/node_modules", "/deps/apps/web/node_modules"])
+        root, nested = hint["packages"]
+        self.assertEqual(
+            root["mirror_command"],
+            "mkdir -p /tmp/node_modules && cp -as /deps/node_modules/. /tmp/node_modules/",
+        )
+        self.assertEqual(root["run_from"], "/tmp")
+        self.assertIn("(cd /src && tar", root["copy_source_command"])
+        self.assertEqual(nested["run_from"], "/tmp/apps/web")
+        self.assertIn("cp -as /deps/apps/web/node_modules/.", nested["mirror_command"])
+
+    def test_node_paths_match_the_sandbox_node_path_order(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            deps = Path(tmp)
+            for rel in ("node_modules", "infra/node_modules", "app/node_modules"):
+                (deps / rel).mkdir(parents=True)
+            paths, _ = prepare_audit_sandbox.build_node_writable_modules_hint(
+                [".", "infra", "app"]
+            )
+            self.assertEqual(paths, sa_sandbox.discover_node_module_paths(deps))
+
+    def test_prepare_records_hint_for_node_and_omits_it_otherwise(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "example-org-multi"
+            repo.mkdir()
+            _write_npm_package(repo / "app")
+            _write_npm_package(repo / "infra")
+            run_dir = base / "run"
+            report = prepare_audit_sandbox.prepare_audit_sandbox(
+                run_dir=run_dir,
+                repo_path=repo,
+                staging_runner=_RecordingNodeRunner(),
+                sandbox_runner=_passing_sandbox_runner,
+            )
+            self.assertTrue(report["ready"])
+            config = json.loads((run_dir / "env" / "sandbox-config.json").read_text("utf-8"))
+            self.assertEqual(
+                config["node_module_paths"],
+                ["/deps/app/node_modules", "/deps/infra/node_modules"],
+            )
+            hint = config["node_writable_modules_hint"]
+            self.assertEqual(
+                hint["packages"][0]["mirror_command"],
+                "mkdir -p /tmp/app/node_modules && "
+                "cp -as /deps/app/node_modules/. /tmp/app/node_modules/",
+            )
+            self.assertNotIn("node_writable_modules_hint", report)
+
+            py_repo = base / "example-org-py"
+            py_repo.mkdir()
+            (py_repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+            prepare_audit_sandbox.prepare_audit_sandbox(
+                run_dir=base / "run-py",
+                repo_path=py_repo,
+                skip_deps=True,
+                sandbox_runner=_passing_sandbox_runner,
+            )
+            py_config = json.loads(
+                (base / "run-py" / "env" / "sandbox-config.json").read_text("utf-8")
+            )
+            self.assertNotIn("node_module_paths", py_config)
+            self.assertNotIn("node_writable_modules_hint", py_config)
+
+    def test_sa_sandbox_runtime_contract_is_not_changed_by_the_hint(self) -> None:
+        argv, _ = sa_sandbox.build_docker_command(
+            ecosystem="node-npm",
+            repo_path=Path(tempfile.gettempdir()),
+            command=["true"],
+            deps_dir=None,
+            container_name="sa-hint-check",
+        )
+        self.assertIn("--read-only", argv)
+        self.assertIn(sa_sandbox.TMPFS_TMP_SPEC, argv)
+        self.assertFalse(any("/tmp/" in a and "node_modules" in a for a in argv))
+
+
+@unittest.skipUnless(_docker_node_image_available(), "Docker or node:22-slim not available")
+class RealNodeMirrorHintTests(unittest.TestCase):
+    """Run the recorded mirror and source-copy commands in the real sandbox."""
+
+    def test_recorded_commands_give_a_writable_mirror_while_deps_stay_read_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "example-org-web"
+            (repo / "app").mkdir(parents=True)
+            (repo / "app" / "vite.config.js").write_text("export default {}\n", "utf-8")
+            deps = base / "deps"
+            pkg = deps / "app" / "node_modules" / "example-tool"
+            pkg.mkdir(parents=True)
+            (pkg / "index.js").write_text("module.exports = 'EXAMPLE_TOOL_LOADED';\n", "utf-8")
+            for path in (base, repo, repo / "app", deps, deps / "app", pkg.parent, pkg):
+                os.chmod(path, 0o755)
+            os.chmod(repo / "app" / "vite.config.js", 0o644)
+            os.chmod(pkg / "index.js", 0o644)
+            _, hint = prepare_audit_sandbox.build_node_writable_modules_hint(["app"])
+            entry = hint["packages"][0]
+            script = " && ".join(
+                [
+                    entry["mirror_command"],
+                    entry["copy_source_command"],
+                    f"cd {entry['run_from']}",
+                    "mkdir node_modules/.vite-temp",
+                    "touch vite.config.js.timestamp-1.mjs",
+                    "node -e \"console.log(require('example-tool'))\"",
+                    "if touch /deps/app/node_modules/x 2>/dev/null; then echo DEPS_WRITABLE; "
+                    "else echo MIRROR_OK; fi",
+                ]
+            )
+            result = sa_sandbox.run_sandbox(
+                run_dir=base / "run",
+                repo_path=repo,
+                ecosystem="node-npm",
+                command=["sh", "-c", script],
+                deps_dir=deps,
+                lock_dir=base / "locks",
+                stage_artifacts=False,
+                timeout=120,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("EXAMPLE_TOOL_LOADED", result.stdout)
+            self.assertIn("MIRROR_OK", result.stdout)
+            self.assertNotIn("DEPS_WRITABLE", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

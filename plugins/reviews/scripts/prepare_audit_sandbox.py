@@ -287,6 +287,76 @@ def package_reldir(repo_path: Path, lockfile: Path) -> str:
     return rel_parent or "."
 
 
+NODE_MIRROR_COMMAND_TEMPLATE: str = (
+    "mkdir -p /tmp/<pkg>/node_modules && cp -as /deps/<pkg>/node_modules/. /tmp/<pkg>/node_modules/"
+)
+
+
+def build_node_writable_modules_hint(
+    package_rels: Sequence[str],
+) -> tuple[list[str], dict[str, object]]:
+    """Return (`node_module_paths`, `node_writable_modules_hint`) for a node run.
+
+    Vite and Vitest write `<config>.timestamp-*.mjs` beside `vite.config.*` and
+    create `node_modules/.vite-temp`, so they fail with `EROFS` against the
+    read-only `/src` and `/deps`. Verified in the sandbox: mirroring the staged
+    `node_modules` into `/tmp` as a symlink tree (`cp -as`), copying the package
+    source beside it, and running from the `/tmp` copy works on the first attempt
+    while `/deps` stays read-only. A mirror alone, run from `/src`, still fails,
+    which is why the hint carries both commands. `sa_sandbox.py` is unchanged.
+
+    The `/tmp` layout repeats the `/deps` layout: the root package mirrors to
+    `/tmp/node_modules`, and a nested package `apps/web` to `/tmp/apps/web/node_modules`.
+    """
+    ordered = sorted(set(package_rels), key=lambda rel: (rel != ".", rel))
+    module_paths: list[str] = []
+    packages: list[dict[str, str]] = []
+    for rel in ordered:
+        suffix = "" if rel == "." else "/" + rel
+        deps_modules = f"/deps{suffix}/node_modules"
+        mirror_dir = f"/tmp{suffix}" if suffix else "/tmp"
+        source_dir = f"/src{suffix}"
+        module_paths.append(deps_modules)
+        packages.append(
+            {
+                "package": rel,
+                "deps_node_modules": deps_modules,
+                "mirror_dir": mirror_dir,
+                "mirror_command": (
+                    f"mkdir -p {shlex.quote(mirror_dir + '/node_modules')} && cp -as "
+                    f"{shlex.quote(deps_modules + '/.')} {shlex.quote(mirror_dir + '/node_modules/')}"
+                ),
+                "copy_source_command": (
+                    f"(cd {shlex.quote(source_dir)} && tar -cf - --exclude=./node_modules .)"
+                    f" | tar -xf - -C {shlex.quote(mirror_dir)}"
+                ),
+                "run_from": mirror_dir,
+            }
+        )
+    hint: dict[str, object] = {
+        "reason": (
+            "Vite/Vitest write <config>.timestamp-*.mjs beside vite.config.* and "
+            "node_modules/.vite-temp; /src and /deps are read-only, so run them from a "
+            "/tmp copy of the package whose node_modules is a symlink mirror of /deps."
+        ),
+        "command_template": NODE_MIRROR_COMMAND_TEMPLATE,
+        "writable_root": "/tmp",
+        "tmp_quota_mib": sa_sandbox.WRITABLE_QUOTAS_MIB["tmp_mib"],
+        "example": (
+            "<mirror_command> && <copy_source_command> && cd <run_from> && "
+            "./node_modules/.bin/vitest run <test-file>"
+        ),
+        "notes": (
+            "The mirror is symlinks, so it costs little of the /tmp quota; the source copy "
+            "costs its full size. For a large package copy only the config files, src/, and "
+            "the files the test imports. /tmp is noexec, but node and the symlinked "
+            ".bin tools run from /deps."
+        ),
+        "packages": packages,
+    }
+    return module_paths, hint
+
+
 def _verify_readable_lockfile(lockfile: Path, ecosystem: str) -> None:
     if not lockfile.is_file():
         raise PrepareSandboxError(
@@ -1705,6 +1775,10 @@ def prepare_audit_sandbox(
         writable_quotas["work_exec_mib"] = sa_sandbox.WORK_EXEC_QUOTA_MIB
     if image_id:
         config_payload["image_id"] = image_id
+    if detected_ecosystem in ("node-npm", "node-pnpm"):
+        node_module_paths, node_hint = build_node_writable_modules_hint(package_rels)
+        config_payload["node_module_paths"] = node_module_paths
+        config_payload["node_writable_modules_hint"] = node_hint
     config_payload["writable_quotas"] = writable_quotas
     config_payload["artifact_promotion"] = {
         "predeclared_allowlist_required": True,
