@@ -1,6 +1,16 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.1] - 2026-11-30
+
+### Added
+
+- `scripts/capture_control_plane_snapshot.py`: host-side, read-only pre-audit helper that writes `<run-dir>/env/control-plane-snapshot.json` (mode `0644`, atomic). GitHub (`gh api --method GET` only): repository settings, default-branch protection (`not_configured` on 404), rulesets with full rule definitions, deployment environments (reviewer types and ids only), Actions variables (values dropped for secret-like names or values; no `/secrets` endpoint), and self-hosted runners and runner groups. AWS (only with `--aws-profile`): `sts get-caller-identity` (Account and Arn only), IAM role trust policies and policy names, API Gateway REST and HTTP API throttling and usage plans, and CloudFront response-headers security policies. Every command is checked against a GET-only or AWS operation allowlist before it runs; Secrets Manager values and decrypted SSM parameters are refused. An expired SSO session, a missing CLI, or a 403/404 degrades that section and still exits `0`.
+- `scripts/run_audit_phases.py`: drives an existing auditor Herdr terminal through three clean-thread chunks (`phases_1_2`, `phases_3_4`, `phases_5_6`) so the parent thread never auto-compacts into OpenAI error `20001326`. Chunks 2 and 3 (and a resumed chunk 1) open `/new` with a settle pause and send plain operational prompts that never invoke the skill macro, carrying parent hygiene and safety rules. Prompts embed peer repositories, the control-plane snapshot, and the Vite mirror recipe from the run directory. Waiting is event driven through `hc wait`; a `20001326` error resets the thread and resumes up to `--max-filter-resets` times, and any other failure exits non-zero with a JSON status. `--dry-run` prints the planned prompts and expected files.
+- `scripts/prepare_audit_sandbox.py`: node targets record `node_module_paths` and `node_writable_modules_hint` in `sandbox-config.json`, a per-package recipe (symlink mirror of `/deps/<pkg>/node_modules` into `/tmp/<pkg>`, a source copy, and a run directory) that lets Vite and Vitest start on the first attempt while `/src` and `/deps` stay read-only. `sa_sandbox.py` is unchanged.
+
+### Changed
+
+- `ports/reviews.json`: added `capture_control_plane_snapshot.py` and `run_audit_phases.py` to `assessment.package_scripts` and `assessment.entrypoints`.
 
 ### Fixed
 
@@ -17,12 +27,6 @@
 - `scripts/sa_sandbox.py`: the target and holder `docker run` commands both pass `--pull=never`, so a missing local image fails closed (exit 125) instead of reaching a registry. `scripts/prepare_audit_sandbox.py` records `"pull_policy": "never"` in `calibration.json` and `sandbox-config.json`, plus the local `image_id` (`sha256:...` from `docker image inspect`) when it can be read.
 - `scripts/sa_sandbox.py`: target output can no longer exhaust host memory or Docker log storage. The target and holder `docker run` commands pass `--log-driver=none`. `run_sandbox()` reads stdout and stderr incrementally with `selectors` and non-blocking reads against a hard deadline, keeping at most `MAX_OUTPUT_BYTES` (1 MiB) per stream. A flood past the cap stops reading, closes the pipes, kills and reaps the `docker run` client, removes the container, promotes nothing, and returns exit `138` with `output_limit_exceeded=True` (a new `SandboxResult` field defaulting to `False`). `_kill_and_reap()` and the `docker cp` reader no longer call `communicate()`; they close the pipes, kill, and `wait()` with a timeout. The `docker run` client's stdin is `/dev/null`. When `--image` is omitted, `main()` runs the calibrated `image_id` from `sandbox-config.json` instead of the mutable `image` tag.
 - `scripts/prepare_audit_sandbox.py`: a tenth probe, `output`, gates `SANDBOX_READY`. It floods 6 MiB to stdout and passes only when the run exits `138` with `output_limit_exceeded` set and no more than 1 MiB captured. `calibration.json` and `sandbox-config.json` record `log_driver` (`none`) and `max_output_bytes`.
-
-### Added
-
-- `scripts/capture_control_plane_snapshot.py`: host-side, read-only pre-audit helper that writes `<run-dir>/env/control-plane-snapshot.json` (mode `0644`, atomic). GitHub (`gh api --method GET` only): repository settings, default-branch protection (`not_configured` on 404), rulesets with full rule definitions, deployment environments (reviewer types and ids only), Actions variables (values dropped for secret-like names or values; no `/secrets` endpoint), and self-hosted runners and runner groups. AWS (only with `--aws-profile`): `sts get-caller-identity` (Account and Arn only), IAM role trust policies and policy names, API Gateway REST and HTTP API throttling and usage plans, and CloudFront response-headers security policies. Every command is checked against a GET-only or AWS operation allowlist before it runs; Secrets Manager values and decrypted SSM parameters are refused. An expired SSO session, a missing CLI, or a 403/404 degrades that section and still exits `0`.
-- `scripts/run_audit_phases.py`: drives an existing auditor Herdr terminal through three clean-thread chunks (`phases_1_2`, `phases_3_4`, `phases_5_6`) so the parent thread never auto-compacts into OpenAI error `20001326`. Chunks 2 and 3 open `/new` and send plain operational prompts that never invoke the skill macro. Prompts embed peer repositories, the control-plane snapshot, and the Vite mirror recipe from the run directory. Waiting is event driven through `hc wait`; a `20001326` error resets the thread and resumes up to `--max-filter-resets` times, and any other failure exits non-zero with a JSON status. `--dry-run` prints the planned prompts and expected files.
-- `scripts/prepare_audit_sandbox.py`: node targets record `node_module_paths` and `node_writable_modules_hint` in `sandbox-config.json`, a per-package recipe (symlink mirror of `/deps/<pkg>/node_modules` into `/tmp/<pkg>`, a source copy, and a run directory) that lets Vite and Vitest start on the first attempt while `/src` and `/deps` stay read-only. `sa_sandbox.py` is unchanged.
 
 ## [0.4.0] - 2026-11-29
 
