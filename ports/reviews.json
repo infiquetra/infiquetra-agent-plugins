@@ -20,10 +20,12 @@
     ],
     "package_scripts": [
       "builder_record.py",
+      "capture_control_plane_snapshot.py",
       "lifecycle_review.py",
       "prepare_audit_sandbox.py",
       "review_command.py",
       "review_setup.py",
+      "run_audit_phases.py",
       "sa_sandbox.py",
       "security_scan.py",
       "visual_review.py"
@@ -42,10 +44,12 @@
     ],
     "entrypoints": [
       "scripts/builder_record.py",
+      "scripts/capture_control_plane_snapshot.py",
       "scripts/lifecycle_review.py",
       "scripts/prepare_audit_sandbox.py",
       "scripts/review_command.py",
       "scripts/review_setup.py",
+      "scripts/run_audit_phases.py",
       "scripts/sa_sandbox.py",
       "scripts/security_scan.py",
       "scripts/visual_review.py"
@@ -62,9 +66,9 @@
   "provenance": {
     "notes": [
       "Authored in this repository as the standalone reviews package. There is no upstream pin and no custody table.",
-      "The five skills name review_command.py, security_scan.py, lifecycle_review.py, review_setup.py, and visual_review.py, plus prepare_audit_sandbox.py and sa_sandbox.py for Stage 2 offline security-audit sandboxing. All declared entrypoints answer --help without credentials. builder_record.py check judges one builder-record file and write merges onto an issue file under --store-root.",
+      "The five skills name review_command.py, security_scan.py, lifecycle_review.py, review_setup.py, and visual_review.py, plus prepare_audit_sandbox.py, sa_sandbox.py, capture_control_plane_snapshot.py, and run_audit_phases.py for Stage 2 offline security-audit sandboxing and phase orchestration. All declared entrypoints answer --help without credentials. builder_record.py check judges one builder-record file and write merges onto an issue file under --store-root.",
       "SAGA_LANGFUSE_ is the prefix of the bundled trace client's environment names. LIQUID_ is the prefix of the bundled System-1 client's Liquid key, LIQUID_API_KEY, which visual_review.py evaluate and compare read. AWS_, GH_, GITHUB_, and TYPESAFE_ are stripped the same way as other review tooling that can invoke optional cloud staging, post, or call a model.",
-      "prepare and finish write a packet directory. survey and review_setup.py write the machine record under the reviews config directory. builder_record.py write updates an issue file under --store-root. prepare_audit_sandbox.py stages offline dependencies and calibration receipts under --run-dir.",
+      "prepare and finish write a packet directory. survey and review_setup.py write the machine record under the reviews config directory. builder_record.py write updates an issue file under --store-root. prepare_audit_sandbox.py stages offline dependencies and calibration receipts under --run-dir. capture_control_plane_snapshot.py writes env/control-plane-snapshot.json under --run-dir using read-only gh and aws queries. run_audit_phases.py drives an existing auditor Herdr terminal through three phase chunks.",
       "visual_review.py writes files in six subcommands: index-ref writes design-twin.json at --out; hygiene prints its report and, with --out, also writes it to that file; evaluate writes the .reviews/visual/<view>/ packet (visual-run.json, report.md, contact-sheet.png, crops/) and appends to visual-verdicts.jsonl and visual-cache.jsonl in the reviews config directory; compare writes compare-run.json in that packet and appends to the same two files; contact-sheet writes a PNG at --out; override appends to visual-verdicts.jsonl. --help needs no credentials."
     ]
   }
