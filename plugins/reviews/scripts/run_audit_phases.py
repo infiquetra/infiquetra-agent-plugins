@@ -15,11 +15,12 @@ auditor Herdr terminal:
    `needs_validation` record, both validators again, `REPORT.md`,
    `FINDINGS-DETAIL.md`, `NEEDS-VALIDATION.md`, and `run_status=complete`.
 
-Chunks 2 and 3 get a plain operational prompt that names the files to read and
-write. They never invoke the `security-audit` skill macro and never re-read its
+Chunks 2 and 3, and a resumed chunk 1, get a plain operational prompt that names
+the files to read and write. They never invoke the `security-audit` skill macro and never re-read its
 attack-class catalog, so the new thread starts small.
 
-Waiting is event driven through `hc wait --timeout`; there is no sleep loop.
+Waiting is event driven through `hc wait --timeout`; there is no sleep loop. The
+only pauses are two fixed one-second UI settles while typing `/new`.
 When a wait ends on its timeout the driver checks the terminal once with
 `hc get` and waits again, up to `--chunk-timeout` seconds of wall clock for the
 chunk. When the agent stops in an error state and the last 30 lines contain
@@ -52,6 +53,10 @@ DEFAULT_SKILL_DIR = Path("~/.agents/skills/security-audit")
 FILTER_ERROR_CODE = "20001326"
 NEW_THREAD_KEYS = ("/", "n", "e", "w", "enter")
 SETTLE_TIMEOUT = 15
+# One fixed pause after each key press of /new. `hc wait` returns at once when the
+# terminal is already idle or in error, which fired the second Enter about 5 ms after
+# /new, before the Codex slash menu had settled. This is a single UI settle, not a loop.
+UI_SETTLE_SECONDS = 1.0
 TAIL_LINES = 30
 VALIDATOR_TIMEOUT = 120
 PROFILES = ("standard", "deep", "quick")
@@ -59,6 +64,7 @@ STOPPED_STATES = frozenset({"idle", "done"})
 
 Runner = Callable[..., subprocess.CompletedProcess[str]]
 Clock = Callable[[], float]
+Sleeper = Callable[[float], None]
 
 
 class DriverError(RuntimeError):
@@ -212,6 +218,24 @@ def _validator_lines(ctx: RunContext) -> list[str]:
     ]
 
 
+def _hygiene_lines(ctx: RunContext) -> list[str]:
+    """Parent-context hygiene and safety rules, identical in every chunk prompt."""
+    return [
+        "Parent hygiene and safety rules:",
+        f"- Pin every subagent explicitly to model {ctx.model}; never let one inherit a "
+        "different model.",
+        f"- Each subagent writes only its own isolated file under {ctx.run_dir}/scratch/ "
+        "and replies with the single word saved, nothing else.",
+        "- The parent never reads ATTACK-CLASSES.md or the companion domain markdown files "
+        "into its own context; it passes only their paths to subagents.",
+        "- The parent consolidates scratch/*.json with scripts (python3 or node), never by "
+        "reading every file into its own context.",
+        "- Never probe live endpoints, deployed services, or cloud accounts.",
+        "- Never file GitHub issues, pull requests, or comments.",
+        f"- Never modify the target repository {ctx.repo} or any peer repository.",
+    ]
+
+
 OPERATIONAL_RULES = (
     "Work only through tool calls. Do not write chat prose, plans, or summaries to the "
     "conversation; the files are the output. Stop as soon as the listed files are written."
@@ -219,9 +243,30 @@ OPERATIONAL_RULES = (
 
 
 def build_chunk_prompt(chunk: Chunk, ctx: RunContext, *, resume: bool = False) -> str:
-    """Return the prompt text for one chunk. Chunks 2 and 3 never use the skill macro."""
+    """Return the prompt text for one chunk.
+
+    Only a fresh chunk 1 invokes the skill macro. A chunk 1 resume and every chunk 2
+    or 3 prompt is plain operational text that names the on-disk state files.
+    """
     parts: list[str] = []
-    if chunk.number == 1:
+    if chunk.number == 1 and resume:
+        parts.append(
+            "Security audit, Phases 1 and 2 (resume). Continue the run whose state is on "
+            "disk; this is a fresh thread, so read the files below instead of any earlier "
+            "conversation."
+        )
+        parts.append(
+            f"Read whichever of {ctx.run_dir}/run-metadata.json, {ctx.run_dir}/architecture.md, "
+            f"{ctx.run_dir}/coverage-ledger.json, and the files under {ctx.run_dir}/scratch/ "
+            "already exist."
+        )
+        parts.append(
+            "Finish Phases 1 and 2 only. Make sure run-metadata.json (with the model "
+            f"{ctx.model} and the profile {ctx.profile}), architecture.md, "
+            "coverage-ledger.json, and scratch/phase3_manifest.json listing every Phase 3 "
+            "candidate are written. Then stop. Do not start Phase 3."
+        )
+    elif chunk.number == 1:
         parts.append(
             f"$security-audit Full audit of {ctx.repo}. Output directory: {ctx.run_dir}. "
             f"Profile: {ctx.profile}."
@@ -272,20 +317,23 @@ def build_chunk_prompt(chunk: Chunk, ctx: RunContext, *, resume: bool = False) -
             f"{ctx.run_dir}/NEEDS-VALIDATION.md. Set run_status to complete in "
             f"run-metadata.json. Confirm `git -C {ctx.repo} status --porcelain` is empty."
         )
-    if chunk.number > 1:
+    if chunk.number > 1 or resume:
         parts.append(
             "Do not invoke the audit skill macro and do not re-read the parent skill's "
             "attack-class catalog; everything needed is in the run directory."
         )
     if resume:
-        manifest = (
-            "scratch/phase3_manifest.json" if chunk.number <= 2 else "scratch/phase5_manifest.json"
-        )
+        manifest = {
+            1: "scratch/",
+            2: "scratch/phase3_manifest.json",
+            3: "scratch/phase5_manifest.json",
+        }[chunk.number]
         parts.append(
             "RESUME: the previous thread for this chunk stopped on an API error. Keep every "
             f"output already on disk, use {ctx.run_dir}/{manifest} and the files above to see "
             "what is done, and finish only the remaining work."
         )
+    parts.extend(_hygiene_lines(ctx))
     parts.extend(_context_lines(ctx))
     parts.append(OPERATIONAL_RULES)
     return "\n".join(parts)
@@ -362,10 +410,13 @@ class ChunkReport:
     error: str | None = None
 
 
-def open_new_thread(hc: Hc) -> None:
+def open_new_thread(hc: Hc, *, sleeper: Sleeper = time.sleep) -> None:
+    """Type /new, settle once, confirm, settle once, then wait for the new thread."""
     hc.keys(*NEW_THREAD_KEYS)
-    hc.wait(SETTLE_TIMEOUT)
+    sleeper(UI_SETTLE_SECONDS)
     hc.keys("enter")
+    sleeper(UI_SETTLE_SECONDS)
+    hc.wait(SETTLE_TIMEOUT)
 
 
 def wait_for_chunk(
@@ -468,10 +519,11 @@ def run_chunk(
     max_filter_resets: int,
     runner: Runner,
     clock: Clock,
+    sleeper: Sleeper = time.sleep,
 ) -> None:
     deadline = clock() + chunk_timeout
     if chunk.new_thread:
-        open_new_thread(hc)
+        open_new_thread(hc, sleeper=sleeper)
     hc.send(build_chunk_prompt(chunk, ctx))
     while True:
         outcome = wait_for_chunk(
@@ -488,7 +540,7 @@ def run_chunk(
                 f"{report.filter_resets} resets (cap {max_filter_resets})"
             )
         report.filter_resets += 1
-        open_new_thread(hc)
+        open_new_thread(hc, sleeper=sleeper)
         hc.send(build_chunk_prompt(chunk, ctx, resume=True))
 
     report.missing_sentinels = missing_sentinels(chunk, ctx.run_dir)
@@ -544,6 +596,7 @@ def drive(
     hc_bin: str = "hc",
     runner: Runner = subprocess.run,
     clock: Clock = time.monotonic,
+    sleeper: Sleeper = time.sleep,
 ) -> dict[str, object]:
     hc = Hc(hc_bin=hc_bin, target=target, runner=runner)
     reports: list[ChunkReport] = []
@@ -564,6 +617,7 @@ def drive(
                 max_filter_resets=max_filter_resets,
                 runner=runner,
                 clock=clock,
+                sleeper=sleeper,
             )
         except DriverError as exc:
             report.status = "failed"
@@ -610,6 +664,7 @@ def main(
     *,
     runner: Runner = subprocess.run,
     clock: Clock = time.monotonic,
+    sleeper: Sleeper = time.sleep,
 ) -> int:
     args = build_parser().parse_args(argv)
     if args.wait_timeout <= 0 or args.chunk_timeout <= 0 or args.max_filter_resets < 0:
@@ -639,6 +694,7 @@ def main(
         hc_bin=args.hc_bin,
         runner=runner,
         clock=clock,
+        sleeper=sleeper,
     )
     print(json.dumps(result, indent=2))
     if result.get("status") != "complete":

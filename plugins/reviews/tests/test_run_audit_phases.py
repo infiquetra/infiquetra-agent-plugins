@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
+import inspect
 import io
 import json
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -96,7 +99,9 @@ class FakeAuditor:
     def ops(self) -> list[str]:
         out = []
         for call in self.calls:
-            if call[0] != "hc":
+            if call[0] == "sleep":
+                out.append(f"sleep {call[1]}")
+            elif call[0] != "hc":
                 out.append(call[0] if call[0] in ("git",) else "node")
             elif call[1] == "keys":
                 out.append("keys " + " ".join(call[3:-1]))
@@ -180,12 +185,22 @@ class _DriverCase(unittest.TestCase):
             skill_dir=self.skill_dir,
         )
 
+    @staticmethod
+    def sleeper(auditor: FakeAuditor | None):  # type: ignore[no-untyped-def]
+        def _sleep(seconds: float) -> None:
+            if auditor is None:
+                raise AssertionError("no sleep expected")
+            auditor.calls.append(["sleep", f"{seconds:g}"])
+
+        return _sleep
+
     def drive(self, auditor: FakeAuditor, **kwargs: object) -> dict[str, object]:
         return rap.drive(
             target="example-auditor",
             ctx=self.ctx(),
             runner=auditor,
             clock=self.clock,
+            sleeper=self.sleeper(auditor),
             **kwargs,  # type: ignore[arg-type]
         )
 
@@ -204,7 +219,12 @@ class _DriverCase(unittest.TestCase):
             *extra,
         ]
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = rap.main(argv, runner=auditor or _forbidden_runner, clock=self.clock)
+            code = rap.main(
+                argv,
+                runner=auditor or _forbidden_runner,
+                clock=self.clock,
+                sleeper=self.sleeper(auditor),
+            )
         return code, json.loads(out.getvalue())
 
 
@@ -212,7 +232,34 @@ def _forbidden_runner(*args, **kwargs):  # type: ignore[no-untyped-def]
     raise AssertionError("no command may run")
 
 
-NEW_THREAD = ["keys / n e w enter", f"wait {rap.SETTLE_TIMEOUT}", "keys enter"]
+NEW_THREAD = [
+    "keys / n e w enter",
+    "sleep 1",
+    "keys enter",
+    "sleep 1",
+    f"wait {rap.SETTLE_TIMEOUT}",
+]
+HYGIENE_CLAUSES = (
+    f"Pin every subagent explicitly to model {rap.DEFAULT_MODEL}",
+    "replies with the single word saved",
+    "never reads ATTACK-CLASSES.md or the companion domain markdown files into its own context",
+    "passes only their paths to subagents",
+    "consolidates scratch/*.json with scripts",
+    "Never probe live endpoints",
+    "Never file GitHub issues",
+    "Never modify the target repository",
+    "or any peer repository",
+)
+
+
+def _assert_no_attack_class_read(case: unittest.TestCase, text: str) -> None:
+    """ATTACK-CLASSES may appear only inside the rule that forbids reading it."""
+    for line in text.splitlines():
+        if "ATTACK-CLASSES" in line or "attack-class" in line:
+            case.assertTrue(
+                "never reads" in line or "do not re-read" in line,
+                f"attack-class catalog mentioned outside a prohibition: {line!r}",
+            )
 
 
 class CleanRunTests(_DriverCase):
@@ -256,7 +303,7 @@ class CleanRunTests(_DriverCase):
         auditor = FakeAuditor(self.run_dir, self.clock)
         result = self.drive(auditor, start_chunk=2)
         self.assertEqual(result["status"], "complete")
-        self.assertEqual(auditor.ops()[:4], NEW_THREAD + ["send"])
+        self.assertEqual(auditor.ops()[: len(NEW_THREAD) + 1], NEW_THREAD + ["send"])
         self.assertEqual([c for c, _ in auditor.prompts], [2, 3])
 
 
@@ -307,19 +354,42 @@ class PromptTests(_DriverCase):
         first = rap.build_chunk_prompt(rap.CHUNKS[0], ctx)
         self.assertTrue(first.startswith("$security-audit "))
         self.assertIn("Do not start Phase 3", first)
+        _assert_no_attack_class_read(self, first)
+        resumed_first = rap.build_chunk_prompt(rap.CHUNKS[0], ctx, resume=True)
+        self.assertNotIn("$security-audit", resumed_first)
+        _assert_no_attack_class_read(self, resumed_first)
+        self.assertIn("Phases 1 and 2 (resume)", resumed_first)
+        self.assertIn("Do not start Phase 3", resumed_first)
+        self.assertIn("do not re-read the parent skill's attack-class catalog", resumed_first)
+        self.assertIn(f"{ctx.run_dir}/scratch/", resumed_first)
+        self.assertIn("RESUME:", resumed_first)
         for chunk in rap.CHUNKS[1:]:
             for resume in (False, True):
                 with self.subTest(chunk=chunk.key, resume=resume):
                     text = rap.build_chunk_prompt(chunk, ctx, resume=resume)
                     self.assertTrue(chunk.new_thread)
                     self.assertNotIn("$security-audit", text)
-                    self.assertNotIn("ATTACK-CLASSES", text)
+                    _assert_no_attack_class_read(self, text)
                     self.assertIn("validate-findings.cjs", text)
                     self.assertIn("validate-coverage-ledger.cjs", text)
                     self.assertEqual("RESUME:" in text, resume)
         third = rap.build_chunk_prompt(rap.CHUNKS[2], ctx)
         self.assertIn("run_status to complete", third)
         self.assertIn("status --porcelain", third)
+
+    def test_every_prompt_carries_the_parent_hygiene_and_safety_clauses(self) -> None:
+        ctx = self.ctx()
+        for chunk in rap.CHUNKS:
+            for resume in (False, True):
+                text = rap.build_chunk_prompt(chunk, ctx, resume=resume)
+                for clause in HYGIENE_CLAUSES:
+                    with self.subTest(chunk=chunk.key, resume=resume, clause=clause):
+                        self.assertIn(clause, text)
+        ctx.model = "example-model-x"
+        self.assertIn(
+            "Pin every subagent explicitly to model example-model-x",
+            rap.build_chunk_prompt(rap.CHUNKS[0], ctx),
+        )
 
     def test_dry_run_prints_the_plan_without_running_anything(self) -> None:
         self._write_context()
@@ -354,6 +424,24 @@ class FilterRecoveryTests(_DriverCase):
         self.assertEqual(ops.count("keys / n e w enter"), 4)  # chunk 2, two resets, chunk 3
         read_calls = [c for c in auditor.calls if c[:2] == ["hc", "read"]]
         self.assertTrue(all(c[3:5] == ["--lines", "30"] for c in read_calls))
+
+    def test_chunk_one_resume_is_plain_and_never_reinvokes_the_macro(self) -> None:
+        auditor = FakeAuditor(
+            self.run_dir,
+            self.clock,
+            attempts={1: [[ERROR], [OK]]},
+            tails={1: FILTER_TAIL},
+        )
+        result = self.drive(auditor)
+        self.assertEqual(result["status"], "complete", result)
+        self.assertEqual(result["chunks"][0]["filter_resets"], 1)
+        chunk1 = [t for c, t in auditor.prompts if c == 1]
+        self.assertEqual(len(chunk1), 2)
+        self.assertTrue(chunk1[0].startswith("$security-audit "))
+        self.assertNotIn("$security-audit", chunk1[1])
+        self.assertIn("RESUME:", chunk1[1])
+        _assert_no_attack_class_read(self, chunk1[1])
+        self.assertEqual(auditor.ops()[:8], ["send", "wait 900", "read"] + NEW_THREAD)
 
     def test_exhausted_reset_cap_fails_loudly(self) -> None:
         auditor = FakeAuditor(
@@ -442,11 +530,53 @@ class FailClosedTests(_DriverCase):
         self.assertEqual(status["status"], "failed")
 
 
+class OpenNewThreadTests(unittest.TestCase):
+    def test_keys_then_fixed_settles_then_wait_in_order(self) -> None:
+        log: list[str] = []
+
+        class _Hc:
+            def keys(self, *keys: str) -> None:
+                log.append("keys " + " ".join(keys))
+
+            def wait(self, timeout: int) -> dict[str, object]:
+                log.append(f"wait {timeout}")
+                return OK
+
+        rap.open_new_thread(_Hc(), sleeper=lambda s: log.append(f"sleep {s:g}"))  # type: ignore[arg-type]
+        self.assertEqual(log, NEW_THREAD)
+        self.assertEqual(rap.UI_SETTLE_SECONDS, 1.0)
+
+    def test_default_sleeper_is_time_sleep(self) -> None:
+        for func in (rap.open_new_thread, rap.run_chunk, rap.drive, rap.main):
+            with self.subTest(func=func.__name__):
+                default = inspect.signature(func).parameters["sleeper"].default
+                self.assertIs(default, time.sleep)
+
+
 class SourceGuardTests(unittest.TestCase):
-    def test_driver_never_sleeps(self) -> None:
+    def test_sleeper_is_called_only_twice_in_open_new_thread_and_never_in_a_loop(self) -> None:
         source = (SCRIPTS_DIR / "run_audit_phases.py").read_text(encoding="utf-8")
-        self.assertNotIn("time.sleep", source)
-        self.assertNotIn("sleep(", source)
+        self.assertNotIn("time.sleep(", source)
+        tree = ast.parse(source)
+        calls: list[str] = []
+
+        def visit(node: ast.AST, func: str | None, in_loop: bool) -> None:
+            for child in ast.iter_child_nodes(node):
+                name = child.name if isinstance(child, ast.FunctionDef) else func
+                loop = in_loop or isinstance(child, (ast.While, ast.For))
+                if isinstance(child, ast.FunctionDef):
+                    loop = False
+                if (
+                    isinstance(child, ast.Call)
+                    and isinstance(child.func, ast.Name)
+                    and child.func.id == "sleeper"
+                ):
+                    self.assertFalse(loop, "sleeper called inside a loop")
+                    calls.append(str(func))
+                visit(child, name, loop)
+
+        visit(tree, None, False)
+        self.assertEqual(calls, ["open_new_thread", "open_new_thread"])
 
 
 if __name__ == "__main__":
