@@ -73,6 +73,7 @@ class FakeAuditor:
         write_outputs: bool = True,
         validator_rc: int = 0,
         git_status: str = "",
+        git_exc: Exception | None = None,
     ) -> None:
         self.run_dir = run_dir
         self.clock = clock
@@ -82,6 +83,7 @@ class FakeAuditor:
         self.write_outputs = write_outputs
         self.validator_rc = validator_rc
         self.git_status = git_status
+        self.git_exc = git_exc
         self.calls: list[list[str]] = []
         self.prompts: list[tuple[int, str]] = []
         self._queue: list[dict[str, object]] = []
@@ -118,6 +120,8 @@ class FakeAuditor:
         argv = list(argv)
         self.calls.append(argv)
         if argv[0] == "git":
+            if self.git_exc is not None:
+                raise self.git_exc
             return subprocess.CompletedProcess(argv, 0, self.git_status, "")
         if argv[0] != "hc":
             return subprocess.CompletedProcess(argv, self.validator_rc, "", "")
@@ -523,6 +527,20 @@ class FailClosedTests(_DriverCase):
         result = self.drive(auditor)
         self.assertEqual(result["status"], "failed")
         self.assertIn("uncommitted changes", result["error"])
+
+    def test_git_missing_or_timeout_emits_structured_failure(self) -> None:
+        for exc, needle in (
+            (FileNotFoundError("git"), "git not found"),
+            (subprocess.TimeoutExpired(["git"], 60), "git status timed out"),
+        ):
+            with self.subTest(exc=type(exc).__name__):
+                auditor = FakeAuditor(self.run_dir, self.clock, git_exc=exc)
+                code, status = self.main(auditor)
+                self.assertEqual(code, 1)
+                self.assertEqual(status["status"], "failed")
+                self.assertIn(needle, status["error"])
+                self.assertEqual(status["chunks"][-1]["status"], "failed")
+                self.assertIn(needle, status["chunks"][-1]["error"])
 
     def test_invalid_arguments_exit_two(self) -> None:
         code, status = self.main(None, "--wait-timeout", "0")

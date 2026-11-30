@@ -589,6 +589,18 @@ class AwsCollectorTests(_TmpRunDir):
         self.assertEqual(aws["api_gateway"]["status"], "ok")
         self.assertEqual(aws["iam_roles"]["status"], "ok")
 
+    def test_apigateway_v1_failure_still_collects_http_apis(self) -> None:
+        for extra in ((), ("--apigw-name-filter", "example-app")):
+            with self.subTest(extra=extra):
+                responses = _aws_ok()
+                responses[("apigateway", "get-rest-apis")] = (254, "AccessDeniedException")
+                cli = FakeCli(gh=_github_ok(), aws=responses)
+                apigw = self._run(cli, *extra)["aws"]["api_gateway"]
+                self.assertEqual(apigw["status"], "ok")
+                self.assertEqual(apigw["rest_apis"]["status"], "unavailable")
+                self.assertIn("AccessDeniedException", apigw["rest_apis"]["detail"])
+                self.assertEqual([a["ApiId"] for a in apigw["http_apis"]], ["h1"])
+
 
 class ReadOnlyGuaranteeTests(_TmpRunDir):
     def test_every_command_in_a_full_run_is_read_only(self) -> None:
@@ -646,11 +658,21 @@ class ReadOnlyGuaranteeTests(_TmpRunDir):
             ["gh", "api", "--method", "POST", f"/repos/{REPO}"],
             ["gh", "api", "--method", "GET", "-f", "x=1", f"/repos/{REPO}"],
             ["gh", "api", "--method", "GET", "--input", "body.json", f"/repos/{REPO}"],
+            ["gh", "api", "--method", "GET", "--method=POST", f"/repos/{REPO}"],
+            ["gh", "api", "--method", "GET", "-XPOST", f"/repos/{REPO}"],
+            ["gh", "api", "--method", "GET", "-X=POST", f"/repos/{REPO}"],
+            ["gh", "api", "--method", "GET", "--field=x=1", f"/repos/{REPO}"],
+            ["gh", "api", "--method", "GET", "-fx=1", f"/repos/{REPO}"],
+            ["gh", "api", "--method", "GET", "-Fx=1", f"/repos/{REPO}"],
+            ["gh", "api", "--method", "GET", "--raw-field=x=1", f"/repos/{REPO}"],
+            ["gh", "api", "--method", "GET", "--input=body.json", f"/repos/{REPO}"],
             ["gh", "api", f"/repos/{REPO}"],
         ):
             with self.subTest(argv=argv):
                 with self.assertRaises(snap.ReadOnlyViolation):
                     snap.assert_read_only_gh_argv(argv)
+        with self.assertRaises(ValueError):
+            snap.assert_read_only_gh_argv(["gh", "api", "--method", "GET"])
 
     def test_source_never_names_a_decrypting_or_secret_value_call_outside_the_denylist(
         self,

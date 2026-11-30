@@ -498,13 +498,20 @@ def run_validators(ctx: RunContext, *, runner: Runner) -> dict[str, int | str]:
 
 
 def target_is_clean(repo: Path, *, runner: Runner) -> bool:
-    proc = runner(
-        ["git", "-C", str(repo), "status", "--porcelain"],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
-    )
+    try:
+        proc = runner(
+            ["git", "-C", str(repo), "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+    except FileNotFoundError as exc:
+        raise DriverError("git not found while checking target repository cleanliness") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise DriverError(
+            "git status timed out after 60s while checking target repository cleanliness"
+        ) from exc
     return proc.returncode == 0 and not (proc.stdout or "").strip()
 
 

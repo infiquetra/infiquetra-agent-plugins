@@ -316,6 +316,11 @@ def build_node_writable_modules_hint(
         deps_modules = f"/deps{suffix}/node_modules"
         mirror_dir = f"/tmp{suffix}" if suffix else "/tmp"
         source_dir = f"/src{suffix}"
+        tar_excludes = (
+            "--exclude=./node_modules --exclude=./.git"
+            if rel == "."
+            else "--exclude=./node_modules"
+        )
         module_paths.append(deps_modules)
         packages.append(
             {
@@ -327,7 +332,7 @@ def build_node_writable_modules_hint(
                     f"{shlex.quote(deps_modules + '/.')} {shlex.quote(mirror_dir + '/node_modules/')}"
                 ),
                 "copy_source_command": (
-                    f"(cd {shlex.quote(source_dir)} && tar -cf - --exclude=./node_modules .)"
+                    f"(cd {shlex.quote(source_dir)} && tar -cf - {tar_excludes} .)"
                     f" | tar -xf - -C {shlex.quote(mirror_dir)}"
                 ),
                 "run_from": mirror_dir,
@@ -860,7 +865,10 @@ def collect_local_file_references(
         _walk_v1(lock.get("dependencies"))
     elif ecosystem == "node-pnpm" and lockfile.is_file():
         text = lockfile.read_text(encoding="utf-8")
-        refs.extend((package_dir, m.group(1)) for m in _PNPM_FILE_REF_RE.finditer(text))
+        for match in _PNPM_FILE_REF_RE.finditer(text):
+            raw = match.group(1).rstrip(":")
+            if raw:
+                refs.append((package_dir, raw))
 
     deduped: list[tuple[Path, str]] = []
     seen: set[tuple[str, str]] = set()
@@ -1712,13 +1720,15 @@ def prepare_audit_sandbox(
         deps_dir.mkdir(parents=True, exist_ok=True)
         _chmod_world_readable(deps_dir)
 
+    image_id = resolve_local_image_id(chosen_image, runner=staging_runner)
+
     outcomes = run_calibration_probes(
         run_dir=resolved_run,
         repo_path=resolved_repo,
         ecosystem=detected_ecosystem,
         lockfile_name=primary_lockfile,
         lockfile_names=lockfile_rels,
-        image=chosen_image,
+        image=image_id or chosen_image,
         deps_dir=deps_dir if deps_dir.is_dir() else None,
         peer_repos=peer_repos,
         lock_dir=lock_dir,
@@ -1729,7 +1739,6 @@ def prepare_audit_sandbox(
 
     all_passed = len(outcomes) == len(CALIBRATION_PROBE_NAMES) and all(o.passed for o in outcomes)
     timestamp = dt.datetime.now(dt.timezone.utc).isoformat()
-    image_id = resolve_local_image_id(chosen_image, runner=staging_runner)
 
     calibration_payload: dict[str, object] = {
         "calibrated_at": timestamp,

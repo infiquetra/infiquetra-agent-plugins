@@ -852,6 +852,54 @@ class NestedNodeStagingTests(unittest.TestCase):
         )
         self.assertEqual(copied, ["app/vendor/c.tgz"])
 
+    def test_pnpm_v9_unquoted_yaml_mapping_keys_strip_trailing_colon(self) -> None:
+        pkg_dir = self.repo / "app"
+        pkg_dir.mkdir()
+        (pkg_dir / "package.json").write_text('{"name":"app"}', encoding="utf-8")
+        (pkg_dir / "pnpm-lock.yaml").write_text(
+            "lockfileVersion: '9.0'\n"
+            "packages:\n"
+            "  my-local@file:vendor/my-local-1.0.0.tgz:\n"
+            "    resolution: {integrity: sha512-example}\n"
+            "  shared-lib@file:../shared:\n"
+            "    resolution: {directory: ../shared, type: directory}\n"
+            "snapshots:\n"
+            "  my-local@file:vendor/my-local-1.0.0.tgz: {}\n"
+            "  shared-lib@file:../shared: {}\n"
+            "  ignored@file::: {}\n",
+            encoding="utf-8",
+        )
+        (pkg_dir / "vendor").mkdir()
+        (pkg_dir / "vendor" / "my-local-1.0.0.tgz").write_bytes(b"tgz-bytes")
+        shared = self.repo / "shared"
+        shared.mkdir()
+        (shared / "package.json").write_text('{"name":"shared-lib"}', encoding="utf-8")
+        (shared / "index.js").write_text("module.exports = 42;\n", encoding="utf-8")
+
+        refs = prepare_audit_sandbox.collect_local_file_references(
+            pkg_dir, ecosystem="node-pnpm"
+        )
+        self.assertEqual(
+            refs,
+            [
+                (pkg_dir, "vendor/my-local-1.0.0.tgz"),
+                (pkg_dir, "../shared"),
+            ],
+        )
+
+        copied = prepare_audit_sandbox.copy_local_file_dependencies(
+            repo_path=self.repo,
+            package_dir=pkg_dir,
+            stage_base=self.deps / "stage",
+            ecosystem="node-pnpm",
+        )
+        self.assertEqual(copied, ["app/vendor/my-local-1.0.0.tgz", "shared"])
+        self.assertEqual(
+            (self.deps / "stage" / "app" / "vendor" / "my-local-1.0.0.tgz").read_bytes(),
+            b"tgz-bytes",
+        )
+        self.assertTrue((self.deps / "stage" / "shared" / "index.js").is_file())
+
     def test_chmod_propagates_owner_execute_to_world(self) -> None:
         root = self.base / "tree"
         (root / "bin").mkdir(parents=True)
@@ -1210,26 +1258,40 @@ class ExpandedCalibrationProbeTests(unittest.TestCase):
         (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
         inspected: list[list[str]] = []
 
-        def _inspect(stdout: str, code: int = 0):  # type: ignore[no-untyped-def]
+        def _inspect(stdout: str, code: int = 0, events: list[str] | None = None):  # type: ignore[no-untyped-def]
             def _runner(cmd, **kwargs):  # type: ignore[no-untyped-def]
                 if cmd[:3] == ["docker", "image", "inspect"] and "{{.Id}}" in cmd:
                     inspected.append(list(cmd))
+                    if events is not None:
+                        events.append("inspect")
                     return subprocess.CompletedProcess(cmd, code, stdout, "")
                 return subprocess.CompletedProcess(cmd, 1, "", "")
             return _runner
 
-        for label, runner, expected in (
-            ("resolved", _inspect(image_id + "\n"), image_id),
-            ("missing-image", _inspect("", 1), None),
-            ("garbage", _inspect("not-an-id\n"), None),
+        for label, stdout, code, expected, expected_probe_image in (
+            ("resolved", image_id + "\n", 0, image_id, image_id),
+            ("missing-image", "", 1, None, sa_sandbox.DEFAULT_IMAGES["python-uv"]),
+            ("garbage", "not-an-id\n", 0, None, sa_sandbox.DEFAULT_IMAGES["python-uv"]),
         ):
             with self.subTest(case=label):
+                events: list[str] = []
+                probe_images: list[str] = []
+
+                def _tracking_sandbox(**kwargs):  # type: ignore[no-untyped-def]
+                    events.append("probe")
+                    probe_images.append(kwargs["image"])
+                    return _passing_sandbox_runner(**kwargs)
+
                 run_dir = self.base / f"run-image-id-{label}"
                 report = prepare_audit_sandbox.prepare_audit_sandbox(
                     run_dir=run_dir, repo_path=repo, skip_deps=True,
-                    staging_runner=runner, sandbox_runner=_passing_sandbox_runner,
+                    staging_runner=_inspect(stdout, code, events),
+                    sandbox_runner=_tracking_sandbox,
                 )
                 self.assertTrue(report["ready"])
+                self.assertEqual(events[0], "inspect")
+                self.assertEqual(events.count("probe"), len(prepare_audit_sandbox.CALIBRATION_PROBE_NAMES))
+                self.assertEqual(set(probe_images), {expected_probe_image})
                 for fname in ("sandbox-config.json", "calibration.json"):
                     payload = json.loads((run_dir / "env" / fname).read_text(encoding="utf-8"))
                     self.assertEqual(payload["pull_policy"], "never")
@@ -1319,8 +1381,15 @@ class NodeWritableModulesHintTests(unittest.TestCase):
             "mkdir -p /tmp/node_modules && cp -as /deps/node_modules/. /tmp/node_modules/",
         )
         self.assertEqual(root["run_from"], "/tmp")
-        self.assertIn("(cd /src && tar", root["copy_source_command"])
+        self.assertEqual(
+            root["copy_source_command"],
+            "(cd /src && tar -cf - --exclude=./node_modules --exclude=./.git .) | tar -xf - -C /tmp",
+        )
         self.assertEqual(nested["run_from"], "/tmp/apps/web")
+        self.assertEqual(
+            nested["copy_source_command"],
+            "(cd /src/apps/web && tar -cf - --exclude=./node_modules .) | tar -xf - -C /tmp/apps/web",
+        )
         self.assertIn("cp -as /deps/apps/web/node_modules/.", nested["mirror_command"])
 
     def test_node_paths_match_the_sandbox_node_path_order(self) -> None:

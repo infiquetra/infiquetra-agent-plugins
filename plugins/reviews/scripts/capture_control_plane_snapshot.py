@@ -102,7 +102,9 @@ AWS_FORBIDDEN_OPERATIONS: frozenset[tuple[str, str]] = frozenset(
         ("ssm", "get-parameters-by-path"),
     }
 )
-GH_FORBIDDEN_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field", "--input", "-X", "--method"})
+GH_FORBIDDEN_SHORT_FLAGS = frozenset({"-f", "-F", "-X"})
+GH_FORBIDDEN_LONG_FLAGS = frozenset({"--field", "--raw-field", "--input", "--method"})
+GH_FORBIDDEN_FLAGS = GH_FORBIDDEN_SHORT_FLAGS | GH_FORBIDDEN_LONG_FLAGS
 SECURITY_HEADER_KEYS = (
     "ContentSecurityPolicy",
     "StrictTransportSecurity",
@@ -171,13 +173,23 @@ def build_gh_argv(path: str) -> list[str]:
     return ["gh", "api", "--method", "GET", "-H", "Accept: application/vnd.github+json", path]
 
 
+def _is_forbidden_gh_flag(arg: str) -> bool:
+    if arg in GH_FORBIDDEN_FLAGS:
+        return True
+    if any(arg.startswith(f"{flag}=") for flag in GH_FORBIDDEN_LONG_FLAGS):
+        return True
+    return any(arg.startswith(flag) for flag in GH_FORBIDDEN_SHORT_FLAGS)
+
+
 def assert_read_only_gh_argv(argv: Sequence[str]) -> None:
     """Check a full `gh` argv: `gh api --method GET`, no body flags, no secret paths."""
     if list(argv[:4]) != ["gh", "api", "--method", "GET"]:
         raise ReadOnlyViolation(f"refusing non-GET gh command {list(argv)!r}")
     rest = list(argv[4:])
+    if not rest:
+        raise ValueError(f"missing GitHub API endpoint in gh command {list(argv)!r}")
     for flag in rest:
-        if flag in GH_FORBIDDEN_FLAGS:
+        if _is_forbidden_gh_flag(flag):
             raise ReadOnlyViolation(f"refusing gh flag {flag!r}")
     assert_read_only_gh_path(rest[-1])
 
@@ -527,34 +539,38 @@ def _matches(value: object, needle: str | None) -> bool:
 
 
 def _collect_apigateway(aws: AwsClient, *, name_filter: str | None) -> dict[str, object]:
-    rest_apis: list[dict[str, object]] = []
-    for api in aws.call("apigateway", "get-rest-apis").get("items") or []:
-        if not isinstance(api, Mapping) or not _matches(api.get("name"), name_filter):
-            continue
-        api_id = str(api.get("id", ""))
-        entry: dict[str, object] = {"id": api_id, "name": api.get("name")}
-        try:
-            stages = aws.call("apigateway", "get-stages", "--rest-api-id", api_id)
-            entry["stages"] = [
-                {
-                    "stageName": s.get("stageName"),
-                    "methodSettings": {
-                        path: {
-                            k: v.get(k)
-                            for k in ("throttlingBurstLimit", "throttlingRateLimit")
-                            if isinstance(v, Mapping) and k in v
-                        }
-                        for path, v in (s.get("methodSettings") or {}).items()
-                    },
-                }
-                for s in stages.get("item") or []
-                if isinstance(s, Mapping)
-            ]
-        except CommandUnavailable as exc:
-            entry["stages"] = _unavailable(exc)
-        rest_apis.append(entry)
-
-    kept_ids = {str(a["id"]) for a in rest_apis}
+    rest_apis: list[dict[str, object]] | dict[str, object]
+    kept_ids: set[str] = set()
+    try:
+        rest_apis = []
+        for api in aws.call("apigateway", "get-rest-apis").get("items") or []:
+            if not isinstance(api, Mapping) or not _matches(api.get("name"), name_filter):
+                continue
+            api_id = str(api.get("id", ""))
+            entry: dict[str, object] = {"id": api_id, "name": api.get("name")}
+            try:
+                stages = aws.call("apigateway", "get-stages", "--rest-api-id", api_id)
+                entry["stages"] = [
+                    {
+                        "stageName": s.get("stageName"),
+                        "methodSettings": {
+                            path: {
+                                k: v.get(k)
+                                for k in ("throttlingBurstLimit", "throttlingRateLimit")
+                                if isinstance(v, Mapping) and k in v
+                            }
+                            for path, v in (s.get("methodSettings") or {}).items()
+                        },
+                    }
+                    for s in stages.get("item") or []
+                    if isinstance(s, Mapping)
+                ]
+            except CommandUnavailable as exc:
+                entry["stages"] = _unavailable(exc)
+            rest_apis.append(entry)
+        kept_ids = {str(a["id"]) for a in rest_apis}
+    except CommandUnavailable as exc:
+        rest_apis = _unavailable(exc)
     usage_plans: list[dict[str, object]] | dict[str, object]
     try:
         usage_plans = []
