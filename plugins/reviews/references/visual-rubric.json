@@ -1,0 +1,196 @@
+{
+  "schema": "infiquetra.reviews.visual-rubric/v1",
+  "version": "2026-11-29.1",
+  "description": "Default System-1 visual rubric for visual_review.py evaluate and compare. Calibration changes belong in this file; the script reads every threshold, weight and question from it.",
+  "provider": {
+    "default": "liquid",
+    "models": {
+      "liquid": "d1.2-ultra",
+      "typesafe": null
+    }
+  },
+  "thresholds": {
+    "max_score": 5.0,
+    "pass_floor": 3.8,
+    "noul_defect_fail": 0.7,
+    "box_found_min": 0.5,
+    "zoom_confirm_fail": 0.7
+  },
+  "composite_weights": {
+    "system1": 0.7,
+    "hygiene": 0.3
+  },
+  "hygiene_cap": {
+    "score": 2.0,
+    "checks": {
+      "wcag_contrast": "critical",
+      "panel_misalignment": "major",
+      "excessive_text_wall": "major",
+      "collapsed_focal_canvas": "critical",
+      "off_palette_drift": "critical"
+    }
+  },
+  "zoom": {
+    "max_crops": 4,
+    "padding": 0.15,
+    "min_side": 280,
+    "max_side": 1568,
+    "question": "Look only at this zoomed region of the candidate screen. Does it show a real visual defect of this kind: {label}? Answer yes only when the defect is plainly visible in this region."
+  },
+  "state": {
+    "pair": "You are reviewing a user interface screenshot against its design reference. Image 1 is the design reference. Image 2 is the candidate implementation. Judge the candidate (image 2); use the reference only as the intended design.",
+    "candidate": "You are reviewing one user interface screenshot, the candidate implementation. Locate defects in this image only.",
+    "zoom": "You are inspecting a zoomed crop cut from a user interface screenshot, around a region where a defect was reported.",
+    "compare": "You are choosing between two versions of the same user interface screen. {reference_note}The two versions are called first and second, in the order the images are given. Judge only which version is the better implementation."
+  },
+  "questions": {
+    "pair": {
+      "text_clipped": {
+        "type": "noul",
+        "instructions": "In the candidate (image 2), is any text clipped, truncated, cut off at a container edge, or overflowing its container?"
+      },
+      "elements_overlap": {
+        "type": "noul",
+        "instructions": "In the candidate (image 2), do any interface elements overlap or cover each other in a way the reference (image 1) does not show?"
+      },
+      "region_missing": {
+        "type": "noul",
+        "instructions": "Is a panel, control or content region that the reference (image 1) shows missing from the candidate (image 2)?"
+      },
+      "broken_render": {
+        "type": "noul",
+        "instructions": "Does the candidate (image 2) show a rendering failure: a blank or black area where content belongs, a broken image, placeholder text, or visible rendering artifacts?"
+      },
+      "text_unreadable": {
+        "type": "noul",
+        "instructions": "In the candidate (image 2), is any text hard to read because it is too small, too faint, or too close in colour to its background?"
+      },
+      "siblings_inconsistent": {
+        "type": "noul",
+        "instructions": "In the candidate (image 2), does any group of repeated sibling elements (list rows, cards, tabs, table cells) contain one that is misaligned, mis-sized or styled differently from the others?"
+      },
+      "hierarchy": {
+        "type": "score",
+        "weight": 0.2,
+        "instructions": "How clear is the visual hierarchy of the candidate (image 2): can a viewer tell at once what is primary, secondary and supporting?",
+        "criteria": [
+          "No hierarchy: everything competes equally for attention",
+          "Weak: the primary content is hard to find",
+          "Mixed: some structure, but secondary elements compete with the primary one",
+          "Adequate: the primary content is findable with a little effort",
+          "Clear: primary, secondary and supporting content are easy to tell apart",
+          "Excellent: the hierarchy is immediate and matches the reference's intent"
+        ]
+      },
+      "focal_canvas": {
+        "type": "score",
+        "weight": 0.2,
+        "instructions": "How prominent is the candidate's (image 2) main working area or canvas, compared with the space the reference (image 1) gives it?",
+        "criteria": [
+          "Collapsed: the main area is missing or crushed by chrome",
+          "Much smaller than the reference intends",
+          "Noticeably smaller or crowded by side panels",
+          "Close to the reference, with minor crowding",
+          "Matches the reference's prominence",
+          "Matches the reference and reads as the clear focus of the screen"
+        ]
+      },
+      "density": {
+        "type": "score",
+        "weight": 0.15,
+        "instructions": "How well does the candidate (image 2) restrain information density: is there enough breathing room, without walls of text or crammed controls?",
+        "criteria": [
+          "Overwhelming: walls of text or controls with no breathing room",
+          "Very dense: hard to scan",
+          "Dense in several regions",
+          "Acceptable density with one crowded region",
+          "Well restrained: easy to scan",
+          "Calm and scannable, matching the reference's density"
+        ]
+      },
+      "palette_fidelity": {
+        "type": "score",
+        "weight": 0.15,
+        "instructions": "How faithfully does the candidate (image 2) use the reference's (image 1) colour palette and colour roles?",
+        "criteria": [
+          "Unrelated palette",
+          "Mostly off-palette colours",
+          "Several off-palette colours or misused colour roles",
+          "Mostly faithful, with one or two off colours",
+          "Faithful palette and colour roles",
+          "Indistinguishable from the reference's palette and roles"
+        ]
+      },
+      "layout_fidelity": {
+        "type": "score",
+        "weight": 0.15,
+        "instructions": "How closely does the candidate's (image 2) layout, meaning region placement and proportions, match the reference (image 1)?",
+        "criteria": [
+          "Unrelated layout",
+          "Major regions are in the wrong places",
+          "Regions are placed right, but proportions differ a lot",
+          "Close, with noticeable proportion differences",
+          "Matches, with small proportion differences",
+          "Matches the reference's placement and proportions"
+        ]
+      },
+      "typography": {
+        "type": "score",
+        "weight": 0.1,
+        "instructions": "How consistent and appropriate is the candidate's (image 2) typography: sizes, weights and alignment of text?",
+        "criteria": [
+          "Chaotic typography",
+          "Many inconsistent sizes or weights",
+          "Some inconsistency",
+          "Mostly consistent",
+          "Consistent and appropriate",
+          "Consistent, appropriate and matching the reference"
+        ]
+      },
+      "spacing_rhythm": {
+        "type": "score",
+        "weight": 0.05,
+        "instructions": "How regular is the candidate's (image 2) spacing rhythm: consistent gaps, padding and grid alignment?",
+        "criteria": [
+          "No visible rhythm",
+          "Irregular gaps throughout",
+          "Several irregular gaps",
+          "Mostly regular",
+          "Regular",
+          "Regular and matching the reference's grid"
+        ]
+      }
+    },
+    "candidate": {
+      "clipped_text_regions": {
+        "type": "boxes",
+        "label": "clipped or truncated text",
+        "max": 6,
+        "instructions": "Locate every piece of text that is clipped, truncated or overflowing its container."
+      },
+      "overlap_regions": {
+        "type": "boxes",
+        "label": "overlapping interface elements",
+        "max": 6,
+        "instructions": "Locate every place where two interface elements overlap or cover each other."
+      },
+      "sibling_defect_regions": {
+        "type": "boxes",
+        "label": "a repeated sibling element that is misaligned, mis-sized or styled differently",
+        "max": 6,
+        "instructions": "Locate every repeated sibling element (a list row, card, tab or table cell) that is misaligned, mis-sized or styled differently from its siblings."
+      }
+    },
+    "compare": {
+      "better_version": {
+        "type": "choice",
+        "instructions": "Which version is the better implementation of this screen?",
+        "criteria": {
+          "first": "The first version is clearly better",
+          "second": "The second version is clearly better",
+          "tie": "Neither version is clearly better"
+        }
+      }
+    }
+  }
+}
