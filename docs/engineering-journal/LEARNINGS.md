@@ -2,6 +2,52 @@
 
 ## 2026-11-29
 
+### Refuse forbidden content before redacting it
+
+**Evidence.** Review of PR #385 found that `record_visual_verdict` in
+`plugins/fleet-core/scripts/fleet_commons/visual_verdict_log.py` redacted answers and rationales
+before checking the record for image data. A real base64 PNG passed the check and was written.
+`test_a_real_base64_png_is_refused_before_redaction_can_hide_it` now checks first, and fails with
+the old order.
+
+**Mechanism.** The redactor replaces high-entropy runs that sit between `/` characters, and base64
+uses `/`. It turns one long base64 image into many short pieces joined by `[REDACTED]`. A check
+that looks for a long base64 run never finds one in that output, while most of the image's
+characters are still written.
+
+**Generalizable rule.** Run a "must never be stored" check on the raw input, before any
+transformation that rewrites it.
+
+### A JSON Lines writer must start a new line after a truncated tail
+
+**Evidence.** `plugins/fleet-core/tests/test_visual_verdict_log.py`
+(`test_truncated_final_line_is_tolerated_and_not_glued_onto`) writes half a record, appends a
+full one, and reads both back. With the newline repair in
+`plugins/fleet-core/scripts/fleet_commons/visual_verdict_log.py` (`_append`) removed, the new
+record is lost and the test fails.
+
+**Mechanism.** A reader that skips a truncated final line only protects history if the next
+write starts on a fresh line. Opening in append mode writes straight after the partial line, so
+the first record after a crash merges with it into one unparseable line, and the reader silently
+drops a record that was written correctly.
+
+**Generalizable rule.** Before appending to a JSON Lines file, check its last byte and write a
+newline first if it is not one.
+
+### Vendor example payloads are the only safe fixtures for a mocked API client
+
+**Evidence.** The plan review for #382 (2026-11-29) found the planned box parser accepted
+coordinate forms neither Liquid nor TypeSafe documents, and rejected the one form both do. The
+fixtures in `plugins/fleet-core/tests/test_systemone_client.py` are now the published examples,
+each with its URL and retrieval date.
+
+**Mechanism.** When every test drives a fake transport, the tests prove only that the parser
+agrees with the fixtures its author wrote. A wrong belief about the wire format passes offline
+and fails on the first live call.
+
+**Generalizable rule.** Build response fixtures for a mocked vendor client from the vendor's
+published examples, and record the URL and retrieval date beside each one.
+
 ### Negative-exit container calibration probes must reject exit 126/127 and include ecosystem toolchain PATHs
 
 **Evidence.** Wave 3 live Docker verification of `plugins/reviews/scripts/prepare_audit_sandbox.py` against `rust:1.85-slim` surfaced two coupled bugs: `sa_sandbox.DUMMY_ENV["PATH"]` (`/usr/local/bin:/usr/bin:/bin`) omitted `/usr/local/cargo/bin`, causing `rustc` to exit `127`, and `_eval_mem()` accepted any non-zero exit code—silently writing `SANDBOX_READY` without ever allocating memory.

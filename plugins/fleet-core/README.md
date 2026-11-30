@@ -20,6 +20,7 @@ and the retirement of the former model registry.
 | [`scripts/jev.py`](scripts/jev.py) | Command-line tool for the judgment verbs |
 | [`references/staffing.md`](references/staffing.md) | How the staffing registry is shaped |
 | [`references/typesafe.md`](references/typesafe.md) | Data rules the TypeSafe client enforces |
+| [`references/systemone-multimodal.md`](references/systemone-multimodal.md) | Image limits, providers and answer schemas for the multimodal client and the visual verdict ledger |
 | [`references/langfuse.md`](references/langfuse.md) | Data rule, keys and visibility rule the Langfuse client enforces |
 | [`scripts/fleet_commons/`](scripts/fleet_commons/) | The library modules and their data files |
 
@@ -37,6 +38,8 @@ and the retirement of the former model registry.
 | `langfuse_client.py` | Langfuse client bundled by `reviews`. Redacts trace payloads before sending them. |
 | `jev_verbs.py` | Named judgment verbs: questions, criteria, confidence floor. |
 | `jev_log.py` | Verdict log and answer cache. |
+| `systemone_client.py` | Multimodal System One client for Liquid Decisions (`d1.2-ultra`, `d1.2`) and, with explicit opt-in for images, TypeSafe. Checks the image budget before any request and parses box and boxes answers. |
+| `visual_verdict_log.py` | Append-only visual verdict and override ledger plus the visual answer cache. Stores image digests and dimensions, never image data. |
 | `jev_sweep.py` | Applies a question bank to a set of inputs to identify which need review. |
 | `jev_eval.py` | Scores recorded answers against labels, by confidence band. |
 | `jev_widen.py` | Widen-only union: a pattern floor a model may raise and may not lower. |
