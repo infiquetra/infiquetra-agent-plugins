@@ -81,6 +81,66 @@ single backward trace localizes poorly. Instead, instrument **every** boundary i
 This beats backward tracing when the symptom is many components from the trigger, components are owned by
 different systems, or the "call stack" is conceptual (message bus, HTTP, process boundaries).
 
+### Flight Bundle forensics
+
+Start with the configured `flight-mcp` tools. For a local reader, resolve the store in
+order from `FLIGHT_RECORDER_DIR` (a platform path list), `<APP>_FLIGHT_DIR`, or
+`~/.<app>/flights` for the application under investigation. Pass one expanded path per
+`--flight-dir` to `flight-mcp`. With no flag the server itself reads only `FLIGHT_RECORDER_DIR`.
+For example, a shell can start the server for Talaria with
+`flight-mcp --flight-dir "$HOME/.talaria/flights"`. Use the application's command-line
+reader below if the server is unavailable. If the store is absent, the listing has no
+relevant bundle, or neither reader is available, skip this recipe and continue Phase 1.
+
+Choose the flight whose application and start time match the incident. Use its 32-hex-digit
+`flight_id` in later calls so a newer recording cannot change the evidence. The examples
+use illustrative identifiers. Substitute the values returned by the recording.
+
+| v0.1.0 tool | Example arguments |
+| --- | --- |
+| `flight_list_bundles` | `{"app_name":"talaria","limit":5}` |
+| `flight_bundle_summary` | `{"flight_id":"0123456789abcdef0123456789abcdef"}` |
+| `flight_causal_slice` | `{"flight_id":"0123456789abcdef0123456789abcdef","anchor":"error"}` |
+| `flight_query_sql` | `{"flight_id":"0123456789abcdef0123456789abcdef","sql":"SELECT count(*) FROM errors","limit":1}` |
+| `flight_get_snapshot` | `{"flight_id":"0123456789abcdef0123456789abcdef","seq":42,"max_bytes":4096}` |
+| `flight_get_blob` | `{"flight_id":"0123456789abcdef0123456789abcdef","digest":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","offset":0,"max_bytes":256}` |
+
+1. **List and summarize.** The list accepts optional `app_name`, `pinned_only` (default
+   `false`), and `limit` (default 20, range 1–100). The summary accepts only `flight_id`.
+   Omitting it selects the newest bundle for summary, causal, and query calls.
+2. **Trace or query.** For a causal slice, choose `anchor` from `last`, `error`, or `mark`.
+   Supply the optional nonnegative integer `mark` only with the `mark` anchor. Narrow the
+   inclusive window with nonnegative `from_seq`, `to_seq`, `from_ms`, `to_ms`, or the
+   string `turn`. Without an explicit anchor, a window selects matching events. With neither,
+   the anchor defaults to `last`. The `max_tokens` default is 4000 (range 1–16000).
+   For a targeted count or comparison, supply one read-only `sql` statement (1–65536 bytes)
+   over `flights`, `events`, `spans`, or `errors`. Only the query tool accepts `flight_id: "*"`
+   for up to 20 newest bundles. Its `limit` defaults to 500 rows (range 1–2000), and
+   `max_bytes` defaults to 65536 (range 1–262144), including the serialized result.
+   The server allows two seconds per query.
+3. **Inspect referenced content.** A snapshot requires `flight_id` and nonnegative `seq`.
+   Set `include_styles` (default `false`) only for a visual question. Its `max_bytes` has
+   the same default and range as the query result. A blob requires `flight_id` and the
+   64-hex-digit `digest` without a prefix. Its byte `offset` defaults to 0 and must be
+   nonnegative. Its `max_bytes` counts source bytes (default 16384, range 1–65536).
+   The response encodes them as hexadecimal. Cite the sequence or digest you inspected
+   using the [debug report](debug-report.md#the-debug-report-template).
+
+**Command-line fallback.** Use the application's executable in place of `<app>` if it offers
+these subcommands. The examples use Talaria v0.9.5 flags. Set `$store` to one selected root
+and `$id` to the flight ID from the listing.
+Choose a window around the observed error.
+
+```text
+<app> flight ls --flight-dir "$store" --limit 5 --json
+<app> flight summary "$id" --flight-dir "$store" --json
+<app> flight causal "$id" --flight-dir "$store" --around-error --max-tokens 1000 --json
+<app> flight slice "$id" --flight-dir "$store" --from-seq 40 --to-seq 45 --max-tokens 1000 --json
+```
+
+Keep only the events that support the finding. When bounded tools exist, never dump raw
+event-log files directly into context.
+
 ### Recent changes + git bisect
 
 ```bash

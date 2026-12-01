@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import unittest
@@ -44,6 +45,36 @@ def authored_files() -> list[Path]:
 
 
 class InvestigateContractTests(unittest.TestCase):
+    def test_flight_bundle_forensics_workflow_and_graceful_fallback(self) -> None:
+        root = PACKAGE / "skills" / "investigate"
+        skill = (root / "SKILL.md").read_text(encoding="utf-8")
+        method = (root / "references/methodology.md").read_text(encoding="utf-8")
+        report = (root / "references/debug-report.md").read_text(encoding="utf-8")
+        for name in (
+            "flight_list_bundles", "flight_bundle_summary", "flight_causal_slice",
+            "flight_query_sql", "flight_get_snapshot", "flight_get_blob",
+        ):
+            with self.subTest(tool=name):
+                self.assertIn(name, skill)
+                self.assertIn(name, method)
+        for command in ("ls", "summary", "causal", "slice"):
+            self.assertIn(f"<app> flight {command}", method)
+        phase_one = skill.split("## Phase 1 — Investigate", 1)[1].split("## Phase 2", 1)[0]
+        instructions = " ".join(phase_one.split()).lower()
+        self.assertIn("never dump raw event-log files directly into context", instructions)
+        self.assertIn("no usable flight store", instructions)
+        self.assertIn("neither reader is available", instructions)
+        self.assertIn("silently skip", instructions)
+        evidence = report.split("## Evidence\n", 1)[1].split("## Regression test", 1)[0]
+        self.assertIn("flight_id=<32-hex> seq=<start>..<end> snapshot=<seq> blob=sha256:<64-hex>", evidence)
+
+        port = json.loads((REPO / "ports/investigate.json").read_text(encoding="utf-8"))
+        self.assertCountEqual(port["installation"]["tiers"], ("full", "lean"))
+        fields = ("credential_prefixes", "package_scripts", "mutating_operations", "entrypoints")
+        self.assertCountEqual(port["assessment"]["declared_none"], fields)
+        for field in fields:
+            self.assertEqual(port["assessment"][field], [])
+
     def test_forbidden_couplings_are_absent(self) -> None:
         hits: list[str] = []
         for path in authored_files():
@@ -67,8 +98,6 @@ class InvestigateContractTests(unittest.TestCase):
         self.assertFalse(commands.exists())
 
     def test_portable_and_claude_manifests_agree_on_name(self) -> None:
-        import json
-
         portable = json.loads((PACKAGE / "plugin.json").read_text(encoding="utf-8"))
         claude = json.loads((PACKAGE / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(portable["name"], "investigate")

@@ -109,7 +109,7 @@
     {
       "name": "investigate",
       "source": "./plugins/investigate",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "description": "Root-cause debugging with a gated trivial fix and a debug report.",
       "author": {
         "name": "Infiquetra",
