@@ -32,6 +32,11 @@ diagnosis-only, or the proper fix is real implementation work routed to mission-
 The observations that ground the root cause: instrumented boundary captures, log lines, runtime values,
 the reproduction showing the fix works, full-suite result. Concrete, not "it looks fixed".
 
+For Flight Bundle evidence, cite the flight ID and inclusive event sequence range. Add the
+snapshot sequence or the blob's SHA-256 digest only for artifacts you actually inspected.
+
+`flight_id=<32-hex> seq=<start>..<end> snapshot=<seq> blob=sha256:<64-hex>`
+
 ## Regression test
 Path to the failing-then-passing test (or "recommended: <path + what it should assert>" when diagnosis
 only). Whether existing tests should have caught this and why they did not.

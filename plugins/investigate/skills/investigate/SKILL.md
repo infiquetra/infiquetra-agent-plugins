@@ -172,6 +172,22 @@ wrong — the cause is where bad state **originates**.
 reference). Harvest evidence from `gh` (issue/PR/check output, read-only), application logs, issue and log
 evidence from Phase 0, and any prior-session skeletons — all read-only.
 
+**1.5 Flight Bundle forensics.** For a recorded application, look for the read-only
+`flight-mcp` tools in the client's Model Context Protocol (MCP) tool list. If a local store
+is needed, check `FLIGHT_RECORDER_DIR` (a platform path list), then the application's
+`<APP>_FLIGHT_DIR`, then `~/.<app>/flights`. Pass each selected root via `--flight-dir`
+when launching the server. If the tools are unavailable, use the application's bounded
+`<app> flight` commands (`ls`, `summary`, `causal`, `slice`) on the selected store.
+If there is no usable flight store or neither reader is available, silently skip this step
+and continue with the other evidence.
+
+Use `flight_list_bundles` to identify the relevant run and `flight_bundle_summary` to locate
+the symptom. Pin that flight ID for subsequent calls. Use `flight_causal_slice` for the
+event chain or `flight_query_sql` for a specific question. Fetch a screen with
+`flight_get_snapshot` or an attachment range with `flight_get_blob` only when it resolves
+an open question. When bounded tools exist, never dump raw event-log files directly into context.
+Use the [methodology](references/methodology.md#flight-bundle-forensics) for arguments and limits.
+
 ---
 
 ## Phase 2 — Root cause
