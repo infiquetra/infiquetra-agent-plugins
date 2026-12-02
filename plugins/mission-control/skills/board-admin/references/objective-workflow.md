@@ -28,21 +28,23 @@ and pivot/persist/pause decision authority.
 ### 2. Create Or Reuse The Field Option
 
 ```bash
-python3 sdlc_manager.py flow field-options \
+python3 scripts/sdlc_manager.py flow field-options \
   --project <project> --field Objective
 
-python3 sdlc_manager.py fields create-option \
+python3 scripts/sdlc_manager.py fields create-option \
   --project <project> --field Objective --option "<Objective name>"
 ```
 
-Field helpers discover live IDs; never cache option IDs.
+Field helpers discover live IDs. `fields create-option` inspects the field.
+Add the option in the project settings or use `fields set-options` with the full
+option list and existing IDs.
 
 ### 3. Create Top-Level Capabilities And Assign Objective
 
 ```bash
-python3 sdlc_manager.py issue create --repo <repo> --type capability
-python3 sdlc_manager.py board add --project <project> --repo <repo> --number <N>
-python3 sdlc_manager.py flow set-field \
+python3 scripts/sdlc_manager.py issue create --repo <repo> --type capability
+python3 scripts/sdlc_manager.py board add --project <project> --repo <repo> --number <N>
+python3 scripts/sdlc_manager.py flow set-field \
   --project <project> --repo <repo> --number <N> \
   --field Objective --option "<Objective name>"
 ```
@@ -54,7 +56,7 @@ board contract.
 ### 4. Add Executable Children When Needed
 
 ```bash
-python3 sdlc_manager.py flow link-sub-issue \
+python3 scripts/sdlc_manager.py flow link-sub-issue \
   --parent-repo <capability-repo> --parent-number <capability-number> \
   --child-repo <child-repo> --child-number <child-number>
 ```
@@ -66,7 +68,7 @@ closing either issue.
 ### 5. Create A Milestone When Useful
 
 ```bash
-python3 sdlc_manager.py milestones create \
+python3 scripts/sdlc_manager.py milestones create \
   --repo <repo> \
   --title "<Objective name>" \
   --due-date <YYYY-MM-DD> \

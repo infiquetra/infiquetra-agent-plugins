@@ -20,7 +20,7 @@ default; native sub-issues represent real decomposition.
 
 On a long-lived initiative board whose contract uses dated proof cards, an
 Outcome issue may sit between the Objective field and Capability. Do not add
-that tier to ordinary Operations or Asgard work merely to manufacture a parent.
+that tier to ordinary per-project work merely to manufacture a parent.
 
 ## GitHub Constructs
 

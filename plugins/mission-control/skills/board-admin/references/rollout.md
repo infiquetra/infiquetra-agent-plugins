@@ -1,36 +1,3 @@
----
-name: rollout
-description: |
-  Track and drive SDLC rollout across Infiquetra organization repositories. Provides rollout
-  status dashboards, gap analysis per repo, and label and template deployment.
-  Uses GitHub repos, issue templates, labels, project mapping, and rollout-status tracking.
-metadata:
-  when_to_use: |
-    Use this skill when the user wants to:
-
-    Rollout status and progress:
-    - "which repos have SDLC set up", "rollout status", "how's the SDLC rollout going"
-    - "show me rollout progress", "what's the overall status", "rollout dashboard"
-    - "which repos still need setup", "how many repos are complete"
-
-    Gap analysis:
-    - "check if infiquetra-core is SDLC-ready", "what's missing from this repo"
-    - "gap analysis for infiquetra-auth", "run a gap check", "is this repo compliant"
-    - "verify this repo's SDLC setup", "what does this repo still need"
-
-    Label deployment:
-    - "deploy labels to infiquetra-core", "push SDLC labels to this repo"
-    - "set up labels on infiquetra-auth", "create SDLC labels"
-
-    Template deployment:
-    - "copy issue templates to this repo", "does this repo have our issue templates"
-    - "deploy templates to infiquetra-core", "push issue templates", "set up templates"
-
-    Full deployment (labels + templates):
-    - "set up SDLC on this repo", "deploy all SDLC config to infiquetra-core"
-    - "push the SDLC config", "deploy labels and templates", "full SDLC setup"
----
-
 # SDLC Rollout
 
 Track and drive SDLC rollout across Infiquetra organization repositories. Check rollout status,
@@ -89,7 +56,7 @@ Rollout work is tracked through GitHub issues, project fields, and `rollout-stat
 
 ```bash
 # Status for all repos
-python3 sdlc_manager.py rollout status
+python3 scripts/sdlc_manager.py rollout status
 ```
 
 Output shows a table: repo, tier, and status of each tracking field.
@@ -98,8 +65,8 @@ Output shows a table: repo, tier, and status of each tracking field.
 
 ```bash
 # Check what a specific repo is missing
-python3 sdlc_manager.py rollout gap-analysis --repo infiquetra-core
-python3 sdlc_manager.py rollout gap-analysis --repo infiquetra-auth
+python3 scripts/sdlc_manager.py rollout gap-analysis --repo infiquetra-core
+python3 scripts/sdlc_manager.py rollout gap-analysis --repo infiquetra-auth
 ```
 
 Gap analysis checks:
@@ -112,7 +79,7 @@ Gap analysis checks:
 
 ```bash
 # Deploy (or update) all SDLC labels to a repo
-python3 sdlc_manager.py rollout deploy-labels --repo infiquetra-core
+python3 scripts/sdlc_manager.py rollout deploy-labels --repo infiquetra-core
 ```
 
 Uses `gh label create --force` — creates new labels and updates existing ones.
@@ -122,10 +89,10 @@ Safe to run multiple times (idempotent).
 
 ```bash
 # Deploy all required issue templates to a repo
-python3 sdlc_manager.py rollout deploy-templates --repo infiquetra-core
+python3 scripts/sdlc_manager.py rollout deploy-templates --repo infiquetra-core
 
 # Tier 3 repos get minimal templates (defect + enhancement only)
-python3 sdlc_manager.py rollout deploy-templates --repo infiquetra-agent-plugins
+python3 scripts/sdlc_manager.py rollout deploy-templates --repo infiquetra-agent-plugins
 ```
 
 Copies templates from `infiquetra-sdlc` checkout into `.github/ISSUE_TEMPLATE/` in the
@@ -135,7 +102,7 @@ target repo via GitHub API. Creates or updates template files.
 
 ```bash
 # Deploy labels and templates in one operation + show gap report
-python3 sdlc_manager.py rollout deploy-all --repo infiquetra-core
+python3 scripts/sdlc_manager.py rollout deploy-all --repo infiquetra-core
 ```
 
 Runs `deploy-labels` and `deploy-templates` in sequence, then produces a gap report
@@ -167,10 +134,10 @@ showing what still needs attention (claude_md, project board mapping).
 
 ```bash
 # 1. Check current state
-python3 sdlc_manager.py rollout gap-analysis --repo infiquetra-core
+python3 scripts/sdlc_manager.py rollout gap-analysis --repo infiquetra-core
 
 # 2. Deploy labels and templates
-python3 sdlc_manager.py rollout deploy-all --repo infiquetra-core
+python3 scripts/sdlc_manager.py rollout deploy-all --repo infiquetra-core
 
 # 3. Remaining steps (manual or via other commands):
 #    - Add SDLC guidance section to CLAUDE.md
@@ -181,11 +148,11 @@ python3 sdlc_manager.py rollout deploy-all --repo infiquetra-core
 
 ```bash
 # Check status first
-python3 sdlc_manager.py rollout status
+python3 scripts/sdlc_manager.py rollout status
 
 # For each pending repo, run gap analysis then deploy
-python3 sdlc_manager.py rollout gap-analysis --repo infiquetra-auth
-python3 sdlc_manager.py rollout deploy-all --repo infiquetra-auth
+python3 scripts/sdlc_manager.py rollout gap-analysis --repo infiquetra-auth
+python3 scripts/sdlc_manager.py rollout deploy-all --repo infiquetra-auth
 # ... repeat for each repo
 ```
 
@@ -193,10 +160,10 @@ python3 sdlc_manager.py rollout deploy-all --repo infiquetra-auth
 
 ```bash
 # Run gap analysis to confirm all fields are present
-python3 sdlc_manager.py rollout gap-analysis --repo infiquetra-core
+python3 scripts/sdlc_manager.py rollout gap-analysis --repo infiquetra-core
 
 # Check if rollout status reflects current state
-python3 sdlc_manager.py rollout status
+python3 scripts/sdlc_manager.py rollout status
 ```
 
 ## Special Cases
@@ -209,6 +176,6 @@ python3 sdlc_manager.py rollout status
 
 ## Reference Documents
 
-- `references/work-hierarchy.md` — Initiative, Objective, Capability hierarchy reference
+- `work-hierarchy.md` — Initiative, Objective, Capability hierarchy reference
 - `$INFIQUETRA_SDLC_PATH/config/rollout-status.json` — Live rollout tracking data
 - `$INFIQUETRA_SDLC_PATH/config/project-mappings.json` — Repo-to-project mappings

@@ -1066,7 +1066,9 @@ class TestMissionControlSelfReferentialAliasDriftGuard:
 class TestMissionControlSkillsTableBijectionGuard:
     """Drift guards asserting a bijection between plugins/mission-control/skills/ and README table (#820)."""
 
-    SKILLS_TABLE_ROW_PATTERN = re.compile(r"^\|\s*`([a-zA-Z0-9_-]+)`\s*\|\s*([^|]+?)\s*\|")
+    SKILLS_TABLE_ROW_PATTERN = re.compile(
+        r"^\|\s*(?:\[)?`([a-zA-Z0-9_-]+)`(?:\]\([^)]+\))?\s*\|\s*([^|]+?)\s*\|"
+    )
 
     @classmethod
     def _extract_skills_table(cls, readme_text: str) -> dict[str, str]:
@@ -1127,30 +1129,26 @@ class TestMissionControlSkillsTableBijectionGuard:
 
         self._assert_skills_bijection(skills_dir, readme_text)
 
-    def test_flow_skill_row_present_with_accurate_activation_text(self) -> None:
-        """The flow skill is present with activation text consistent with flow/SKILL.md."""
+    def test_board_ops_row_documents_merged_flow_operations(self) -> None:
         mc_dir = PACKAGE
         readme_text = (mc_dir / "README.md").read_text(encoding="utf-8")
         table = self._extract_skills_table(readme_text)
 
-        assert "flow" in table, "flow skill missing from README skills table"
-        activation = table["flow"]
+        assert "board-ops" in table
+        activation = table["board-ops"]
         assert "field" in activation.lower()
         assert "sub-issue" in activation.lower()
-        assert "label" in activation.lower()
-        assert "card" in activation.lower()
 
-    def test_mutation_proof_removing_flow_row_fails_naming_flow(self) -> None:
-        """Mutation-prove that removing the flow row from README fails the guard naming flow."""
+    def test_removing_board_ops_row_fails_naming_board_ops(self) -> None:
         mc_dir = PACKAGE
         skills_dir = mc_dir / "skills"
         readme_text = (mc_dir / "README.md").read_text(encoding="utf-8")
 
-        # Mutate by removing the flow row
+        # Mutate by removing the board operations row
         mutated_lines = [
             line
             for line in readme_text.splitlines()
-            if not re.match(r"^\|\s*`flow`\s*\|", line.strip())
+            if not line.startswith("| [`board-ops`]")
         ]
         mutated_readme = "\n".join(mutated_lines)
 
@@ -1158,7 +1156,7 @@ class TestMissionControlSkillsTableBijectionGuard:
             self._assert_skills_bijection(skills_dir, mutated_readme)
 
         msg = str(exc_info.value)
-        assert "flow" in msg
+        assert "board-ops" in msg
         assert "Shipped skills missing from README table" in msg
 
     def test_mutation_proof_extra_skill_row_fails_naming_extra_skill(self) -> None:
@@ -1169,8 +1167,8 @@ class TestMissionControlSkillsTableBijectionGuard:
 
         # Mutate by adding a phantom skill row
         mutated_readme = readme_text.replace(
-            "| `board` |",
-            "| `phantom-skill` | Phantom activation |\n| `board` |",
+            "| [`board-ops`]",
+            "| `phantom-skill` | Phantom activation |\n| [`board-ops`]",
         )
 
         with pytest.raises(AssertionError) as exc_info:
@@ -1191,14 +1189,14 @@ class TestMissionControlSkillsTableBijectionGuard:
         fake_skills = tmp_path / "skills"
         fake_skills.mkdir()
         for d in (mc_dir / "skills").iterdir():
-            if d.is_dir() and d.name != "metrics":
+            if d.is_dir() and d.name != "board-admin":
                 (fake_skills / d.name).mkdir()
 
         with pytest.raises(AssertionError) as exc_info:
             self._assert_skills_bijection(fake_skills, readme_text)
 
         msg = str(exc_info.value)
-        assert "metrics" in msg
+        assert "board-admin" in msg
         assert "README table rows with no shipped skill directory" in msg
 
 
@@ -1303,8 +1301,8 @@ class TestMissionControlRolloutSurfaceGuard:
                         f"Found beads-config write reference in {py_file.name}:{lineno}: {line}"
                     )
 
-        # 2. Check README.md and SKILL.md for rollout update or beads-config write mentions
-        for doc_path in [mc_dir / "README.md", mc_dir / "skills" / "rollout" / "SKILL.md"]:
+        # 2. Check the package README and all skill guidance, including references.
+        for doc_path in [mc_dir / "README.md", *(mc_dir / "skills").rglob("*.md")]:
             text = doc_path.read_text(encoding="utf-8")
             assert "rollout update" not in text, f"Found 'rollout update' in {doc_path.name}"
             for lineno, line in enumerate(text.splitlines(), start=1):

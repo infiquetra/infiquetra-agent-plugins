@@ -6,6 +6,9 @@
   "installation": {
     "tiers": [
       "full"
+    ],
+    "explicit_only_skills": [
+      "board-admin"
     ]
   },
   "assessment": {
@@ -57,14 +60,9 @@
       "scripts/sync_template_docs.py"
     ],
     "skill_units": [
-      "skills/board",
-      "skills/flow",
-      "skills/issues",
-      "skills/labels",
-      "skills/metrics",
-      "skills/milestones",
-      "skills/rollout",
-      "skills/triage"
+      "skills/board-admin",
+      "skills/board-ops",
+      "skills/issues"
     ],
     "declared_none": []
   }

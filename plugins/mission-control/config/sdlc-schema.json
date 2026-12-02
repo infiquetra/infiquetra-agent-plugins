@@ -1,5 +1,5 @@
 {
-  "schema_version": "2026-11-26",
+  "schema_version": "2026-11-29",
   "migration_notes": [
     "2026-06-13: Added additive saga_lifecycle block derived from the vendored saga-docs-model.yaml snapshot (plugin 0.21.0). At that migration, this was strictly additive and existing consumers (for example, wip_limits.olympus) were unchanged; superseded for Olympus routing by the 2026-06-17 retirement.",
     "2026-06-13.2: Merged hand-authored config/saga-lifecycle-extras.yaml (combinations, reset_edges, gate_classification, phase_board_map, phase_command_map) into the saga_lifecycle block. Strictly additive; snapshot-derived keys and existing consumers unchanged.",
@@ -35,7 +35,8 @@
     "2026-11-21: Provisioned the Pip Learning Studio per-project GitHub Projects V2 board (Project #21, board_key pip-learning-studio) across infiquetra/teacher-agent and infiquetra/teacher-agent-context-library alongside the existing twelve active boards. Pip Learning Studio shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map. No top-level key is added or removed.",
     "2026-11-23: Registered the Infiquetra SDLC per-project GitHub Projects V2 board (Project #22, board_key infiquetra-sdlc) for infiquetra/infiquetra-sdlc, moving that repository from Agent Platform (Project #14). Infiquetra SDLC shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map. No top-level key is added or removed.",
     "2026-11-23.1: Registered the Voice Platform per-project GitHub Projects V2 board (Project #23, board_key voice-platform) for infiquetra/voice-forge and infiquetra/voice-forge-context-library, moving voice-forge from Home Lab (Project #15). Voice Platform shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map.",
-    "2026-11-26: Registered the Eval Foundry per-project GitHub Projects V2 board (Project #24, board_key eval-foundry) across infiquetra/eval-foundry, infiquetra/campps-eval-corpus, infiquetra/argus-eval-corpus, and infiquetra/pip-eval-corpus. Eval Foundry shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map."
+    "2026-11-26: Registered the Eval Foundry per-project GitHub Projects V2 board (Project #24, board_key eval-foundry) across infiquetra/eval-foundry, infiquetra/campps-eval-corpus, infiquetra/argus-eval-corpus, and infiquetra/pip-eval-corpus. Eval Foundry shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map.",
+    "2026-11-29: Registered the Galdris per-project GitHub Projects V2 board (Project #25, board_key galdris) for infiquetra/galdris. Galdris shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map."
   ],
   "status": "active",
   "description": "Canonical Infiquetra SDLC board, team, routing, review, approval, and deployment-state schema. This file intentionally contains no live GitHub Projects field option IDs; tooling must resolve those from GitHub at runtime.",
@@ -181,7 +182,7 @@
     "agent-platform": {
       "name": "Agent Platform",
       "status": "active",
-      "purpose": "Per-project execution board for Herdr console, portable Agent Plugins, Context Library, and Agent Operations",
+      "purpose": "Per-project execution board for Herdr console, portable Agent Plugins, Context Library, Agent Operations, and Flight Recorder",
       "owner": "operations",
       "workflow": "stage_flow",
       "live_creation": "created_2026-11-10_project_14"
@@ -203,9 +204,9 @@
       "live_creation": "created_2026-11-10_project_16"
     },
     "cognitive-ai-research": {
-      "name": "Cognitive AI Research",
+      "name": "AI Research Lab",
       "status": "active",
-      "purpose": "Per-project execution board for the Cognitive AI Research lab application",
+      "purpose": "Per-project execution board for the AI Research Lab application and context library",
       "owner": "operations",
       "workflow": "stage_flow",
       "live_creation": "created_2026-11-10_project_17"
@@ -265,6 +266,14 @@
       "owner": "operations",
       "workflow": "stage_flow",
       "live_creation": "created_2026-11-26_project_24"
+    },
+    "galdris": {
+      "name": "Galdris",
+      "status": "active",
+      "purpose": "Per-project execution board for the Galdris mobile rune-casting arcade game",
+      "owner": "operations",
+      "workflow": "stage_flow",
+      "live_creation": "created_2026-11-29_project_25"
     }
   },
   "workflows": {
@@ -285,7 +294,7 @@
       "terminal_statuses": ["Ready to close"],
       "entry_option_rule": "The first name in each stage_statuses list is the entry option: defaulting there invents no recorded progress (R49). Ready for Active (Planning) and Ready to close (Verify/Retro) are terminal exceptions that preserve recorded progress.",
       "status_scoping": "A GitHub single-select field cannot scope options per stage, so each board's Status field carries the flat 26-option union and the per-stage sets are authoritative only here. No defensive mechanism blocks a manual out-of-stage choice (R42); consistency is descriptive.",
-      "canonical_for": ["campps", "sovereign-circuit", "company", "argus", "talaria", "agent-platform", "home-lab", "eve-mimir", "cognitive-ai-research", "ai-native-engine", "caliber", "infiquetra-website", "pip-learning-studio", "infiquetra-sdlc", "voice-platform", "eval-foundry"]
+      "canonical_for": ["campps", "sovereign-circuit", "company", "argus", "talaria", "agent-platform", "home-lab", "eve-mimir", "cognitive-ai-research", "ai-native-engine", "caliber", "infiquetra-website", "pip-learning-studio", "infiquetra-sdlc", "voice-platform", "eval-foundry", "galdris"]
     },
     "campps_initiative": {
       "status": "retired_historical",
@@ -317,7 +326,8 @@
     "pip-learning-studio": ["Stage", "Status", "Objective", "Priority"],
     "infiquetra-sdlc": ["Stage", "Status", "Objective", "Priority"],
     "voice-platform": ["Stage", "Status", "Objective", "Priority"],
-    "eval-foundry": ["Stage", "Status", "Objective", "Priority"]
+    "eval-foundry": ["Stage", "Status", "Objective", "Priority"],
+    "galdris": ["Stage", "Status", "Objective", "Priority"]
   },
   "work_hierarchy": {
     "source_note": "Canonical machine-readable hierarchy for the Objective, Outcome and Capability roles, plus the structural meaning of Component in the components block below. Component is NOT one of these roles and never was a legitimate one: it is an architectural and structural concept - a named part of a larger system - that an issue may name as scope metadata, never a dispatch role and never an issue type (E7, operator decision 2026-09-06, which closed the graduation hypothesis permanently and superseded the 2026-06-17 role-plus-field decision).",
@@ -481,7 +491,7 @@
     "rule": {
       "applies_to": "every board that uses workflows.stage_flow and dispatches Active work",
       "gate": "planning_to_active_readiness",
-      "bound": ["campps", "sovereign-circuit", "company", "argus", "talaria", "agent-platform", "home-lab", "eve-mimir", "cognitive-ai-research", "ai-native-engine", "caliber", "infiquetra-website", "pip-learning-studio", "infiquetra-sdlc", "voice-platform", "eval-foundry"],
+      "bound": ["campps", "sovereign-circuit", "company", "argus", "talaria", "agent-platform", "home-lab", "eve-mimir", "cognitive-ai-research", "ai-native-engine", "caliber", "infiquetra-website", "pip-learning-studio", "infiquetra-sdlc", "voice-platform", "eval-foundry", "galdris"],
       "inherited_by_contract": true,
       "note": "adding a board binds it; no per-board policy"
     },
@@ -539,6 +549,9 @@
       "Active": ["dispatch_gates.planning_to_active_readiness"]
     },
     "eval-foundry": {
+      "Active": ["dispatch_gates.planning_to_active_readiness"]
+    },
+    "galdris": {
       "Active": ["dispatch_gates.planning_to_active_readiness"]
     },
     "planning_to_active_readiness": {
@@ -2158,7 +2171,8 @@
         "pip-learning-studio": ["Intake"],
         "infiquetra-sdlc": ["Intake"],
         "voice-platform": ["Intake"],
-        "eval-foundry": ["Intake"]
+        "eval-foundry": ["Intake"],
+        "galdris": ["Intake"]
       },
       "brainstorm": {
         "campps": ["Shaping"],
@@ -2176,7 +2190,8 @@
         "pip-learning-studio": ["Shaping"],
         "infiquetra-sdlc": ["Shaping"],
         "voice-platform": ["Shaping"],
-        "eval-foundry": ["Shaping"]
+        "eval-foundry": ["Shaping"],
+        "galdris": ["Shaping"]
       },
       "plan": {
         "campps": ["Planning"],
@@ -2194,7 +2209,8 @@
         "pip-learning-studio": ["Planning"],
         "infiquetra-sdlc": ["Planning"],
         "voice-platform": ["Planning"],
-        "eval-foundry": ["Planning"]
+        "eval-foundry": ["Planning"],
+        "galdris": ["Planning"]
       },
       "review": {
         "campps": ["Planning"],
@@ -2213,6 +2229,7 @@
         "infiquetra-sdlc": ["Planning"],
         "voice-platform": ["Planning"],
         "eval-foundry": ["Planning"],
+        "galdris": ["Planning"],
         "note": "The doc-review gate is the Planning->Active gate on all active boards (plan approved before work goes Active)."
       },
       "work": {
@@ -2232,6 +2249,7 @@
         "infiquetra-sdlc": ["Active"],
         "voice-platform": ["Active"],
         "eval-foundry": ["Active"],
+        "galdris": ["Active"],
         "note": "Work (with code-review at the PR boundary) runs in Active on all active boards."
       },
       "qa": {
@@ -2251,6 +2269,7 @@
         "infiquetra-sdlc": ["Verify"],
         "voice-platform": ["Verify"],
         "eval-foundry": ["Verify"],
+        "galdris": ["Verify"],
         "note": "Verify is entered when delivery succeeds, so a card whose stored phase is already qa can still be sitting in the Active column: the acceptance verdict is evaluated against the delivered outcome once the card is in Verify. The entry condition itself is defined once, in the verify_entry block of config/sdlc-schema.json, and is not restated here."
       },
       "retro": {
@@ -2270,6 +2289,7 @@
         "infiquetra-sdlc": ["Retro"],
         "voice-platform": ["Retro"],
         "eval-foundry": ["Retro"],
+        "galdris": ["Retro"],
         "note": "Learn (/retro) runs in the Retro Stage after verification closes."
       }
     },

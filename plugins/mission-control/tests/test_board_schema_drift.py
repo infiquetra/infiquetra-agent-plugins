@@ -115,7 +115,7 @@ ACTIVE_BOARD_KEYS = _active_board_keys()
 # nothing, which is the same failure class this module exists to catch. Assert
 # the list is populated, and pin the count so a board appearing or disappearing
 # is a deliberate edit rather than a quiet loss of coverage.
-EXPECTED_ACTIVE_BOARD_COUNT = 16
+EXPECTED_ACTIVE_BOARD_COUNT = 17
 
 
 def test_the_guard_actually_covers_the_active_boards() -> None:
@@ -356,8 +356,8 @@ def _prose_surfaces() -> list[Path]:
 # records of past instructions are not.
 
 
-# 16 skill documents, the package README, four Claude commands, and the operator agent.
-EXPECTED_PROSE_SURFACE_COUNT = 22
+# 14 skill documents, the package README, four Claude commands, and the operator agent.
+EXPECTED_PROSE_SURFACE_COUNT = 20
 
 
 def test_the_prose_sweep_actually_scans_something() -> None:

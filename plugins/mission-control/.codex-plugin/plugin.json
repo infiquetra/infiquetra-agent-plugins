@@ -1,7 +1,7 @@
 {
   "name": "mission-control",
-  "version": "2.22.0",
-  "description": "Manage issues, labels, fields, and metrics across 16 per-project stage_flow boards (#4 and #10–#24).",
+  "version": "2.23.0",
+  "description": "Manage issues, labels, fields, and metrics across 17 per-project stage_flow boards (#4 and #10–#25).",
   "author": {
     "name": "Infiquetra",
     "email": "hello@infiquetra.com"
@@ -22,6 +22,6 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Mission Control",
-    "shortDescription": "Manage issues, labels, fields, and metrics across 16 per-project stage_flow boards (#4 and #10–#24)."
+    "shortDescription": "Manage issues, labels, fields, and metrics across 17 per-project stage_flow boards (#4 and #10–#25)."
   }
 }

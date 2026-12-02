@@ -13,14 +13,14 @@ Quick reference for Infiquetra board-flow metrics. Source of truth:
 
 | Board | Start | Terminal |
 |-------|-------|----------|
-| Operations / Asgard / CAMPPS | `Active` stage | `Ready to close` |
+| Active project boards | `Active` stage | `Ready to close` |
 
 > **How the start boundary is actually detected.** `_cycle_start_statuses` in
 > `scripts/sdlc_manager.py` returns the literal option name `Active`, and the
 > timeline query it feeds (`QUERY_GET_ISSUE_TIMELINE`) captures only the option
 > *name* of a single-select change — it records no field name or id, so it cannot
 > tell a `Stage` change from a `Status` change. `Active` is a live `Stage` option
-> on all three boards and is not a `Status` option at all, so the start boundary is
+> on active project boards and is not a `Status` option at all, so the start boundary is
 > whichever field first carried an option named `Active`. That is close to the
 > boundary this table declares, but it is matched by name rather than by field.
 > Making the field explicit is outside issue #1020, whose scope is the cached
@@ -55,7 +55,7 @@ with those names.
 
 | Board | Counted terminal status |
 |-------|-------------------------|
-| Operations / Asgard / CAMPPS | `Ready to close` |
+| Active project boards | `Ready to close` |
 
 ---
 
@@ -67,7 +67,7 @@ with those names.
 
 | Board | Status | Threshold |
 |-------|--------|-----------|
-| Operations / Asgard / CAMPPS | every non-terminal Status | > 3 days |
+| Active project boards | every non-terminal Status | > 3 days |
 
 `_active_age_thresholds` in `scripts/sdlc_manager.py` derives this from the
 workflow: every stage-flow Status that is not terminal, at three days. The
@@ -119,6 +119,6 @@ Target: greater than 50%.
 |--------|---------|----------|
 | Cycle time all types | `metrics cycle-time --project campps` | `--days N` |
 | Cycle time by type | `metrics cycle-time --project campps --type capability` | `--type` |
-| Throughput | `metrics throughput --project asgard` | `--weeks N` |
-| WIP age | `metrics wip-age --project operations` | -- |
+| Throughput | `metrics throughput --project agent-platform` | `--weeks N` |
+| WIP age | `metrics wip-age --project home-lab` | -- |
 | Status breakdown | `metrics column-time --project campps --number 42` | `--number` |

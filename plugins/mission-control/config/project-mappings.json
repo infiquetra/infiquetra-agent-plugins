@@ -1,6 +1,6 @@
 {
   "_comment": "Vendored canonical project-to-repository mapping for the Infiquetra org (fallback #2 in _resolve_project_mappings). External $INFIQUETRA_SDLC_PATH/config/project-mappings.json takes precedence when present. Workflow names are NOT pinned here (#1020 U5): sdlc-schema.json boards.<key>.workflow is the single workflow authority.",
-  "_provenance": "Active repository routing for all 16 boards (#4 and #10–#24) from infiquetra/infiquetra-sdlc at 0adf4e1177c7cf4810290f9470c72d286b73ac4a.",
+  "_provenance": "Active repository routing for all 17 boards (#4 and #10–#25) from infiquetra/infiquetra-sdlc at 6f1908faf6476cf23542f0f2de5d3a351d4cfb27.",
   "organization": "infiquetra",
   "projects": {
     "campps": {
@@ -82,7 +82,8 @@
         "infiquetra-herdr-console",
         "saga-review-corpus",
         "infiquetra-context-library",
-        "infiquetra-agent-operations"
+        "infiquetra-agent-operations",
+        "flight-recorder"
       ]
     },
     "home-lab": {
@@ -111,10 +112,11 @@
     "cognitive-ai-research": {
       "number": 17,
       "id": "PVT_kwDODdfJoc4BrC-5",
-      "name": "Cognitive AI Research",
+      "name": "AI Research Lab",
       "board_key": "cognitive-ai-research",
       "repositories": [
-        "cognitive-ai-research"
+        "ai-research-lab",
+        "ai-research-lab-context-library"
       ]
     },
     "ai-native-engine": {
@@ -201,6 +203,15 @@
         "campps-eval-corpus",
         "argus-eval-corpus",
         "pip-eval-corpus"
+      ]
+    },
+    "galdris": {
+      "number": 25,
+      "id": "PVT_kwDODdfJoc4Btx1k",
+      "name": "Galdris",
+      "board_key": "galdris",
+      "repositories": [
+        "galdris"
       ]
     }
   },

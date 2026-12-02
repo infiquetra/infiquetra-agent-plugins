@@ -6,6 +6,7 @@ This module runs the same probe for the scripts the port descriptor names.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -44,3 +45,42 @@ def test_entrypoint_help_exits_zero_without_github_credentials(relative: str) ->
     assert completed.returncode == 0, completed.stderr
     combined = (completed.stdout + completed.stderr).lower()
     assert "usage:" in combined or "pagination lint passed" in combined
+
+
+@pytest.mark.parametrize(
+    ("repo", "board_key", "display_name", "project_number"),
+    [
+        ("galdris", "galdris", "Galdris", 25),
+        ("ai-research-lab", "cognitive-ai-research", "AI Research Lab", 17),
+    ],
+)
+def test_board_discovery_uses_the_vendored_registry(
+    tmp_path: Path, repo: str, board_key: str, display_name: str, project_number: int
+) -> None:
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    # Satisfy ancillary reads locally, leaving the registry on its vendored fallback.
+    for name in ("labels.json", "beads-config.json"):
+        (config_dir / name).write_text("{}", encoding="utf-8")
+    env = {
+        **os.environ,
+        "INFIQUETRA_SDLC_PATH": str(tmp_path),
+        "PATH": str(tmp_path),
+    }
+    command = [sys.executable, str(PACKAGE / "scripts/sdlc_manager.py"), "--format", "json"]
+
+    def run(*args: str) -> object:
+        completed = subprocess.run(
+            [*command, *args], capture_output=True, text=True, env=env, timeout=10, check=False
+        )
+        assert completed.returncode == 0, completed.stderr
+        return json.loads(completed.stdout)
+
+    config = run("config", "show")
+    assert isinstance(config, dict)
+    projects = config["project_mappings"]["projects"]
+    assert {board["number"] for board in projects.values()} == {4, *range(10, 26)}
+    assert projects[board_key]["name"] == display_name
+    assert run("flow", "discover-project", "--repo", repo) == [
+        {"name": display_name, "number": project_number},
+    ]

@@ -50,6 +50,10 @@
               "name": "Herdr-app-customization"
             },
             {
+              "id": "f47edf91",
+              "name": "daily-ops-command-shelf"
+            },
+            {
               "id": "d4a271b9",
               "name": "improve-agent-plugins"
             },
@@ -1437,6 +1441,10 @@
               "name": "cognitive-lab-builder"
             },
             {
+              "id": "ae7022de",
+              "name": "eval-foundry-and-visual-taste"
+            },
+            {
               "id": "15dff045",
               "name": "hybrid-compute-fabric"
             },
@@ -1446,7 +1454,7 @@
             },
             {
               "id": "6e0ebce9",
-              "name": "living-bench-rerun-marimo"
+              "name": "native-living-bench"
             },
             {
               "id": "6effb9e0",
@@ -1702,6 +1710,14 @@
             {
               "id": "a1335826",
               "name": "company-interface"
+            },
+            {
+              "id": "5cd88fed",
+              "name": "heimdall-cockpit-ergonomics"
+            },
+            {
+              "id": "447b27bd",
+              "name": "heimdall-pane-craft"
             },
             {
               "id": "b429c4d1",
@@ -2454,6 +2470,249 @@
       "id": "PVT_kwDODdfJoc4BrC-x",
       "number": 16,
       "title": "EVE Mimir"
+    },
+    "galdris": {
+      "fields": {
+        "Assignees": {
+          "dataType": "ASSIGNEES",
+          "id": "PVTF_lADODdfJoc4Btx1kzhr5kPg",
+          "name": "Assignees"
+        },
+        "Closed": {
+          "dataType": "CLOSED",
+          "id": "PVTF_lADODdfJoc4Btx1kzhr5kQQ",
+          "name": "Closed"
+        },
+        "Created": {
+          "dataType": "CREATED",
+          "id": "PVTF_lADODdfJoc4Btx1kzhr5kQI",
+          "name": "Created"
+        },
+        "Labels": {
+          "dataType": "LABELS",
+          "id": "PVTF_lADODdfJoc4Btx1kzhr5kPo",
+          "name": "Labels"
+        },
+        "Linked pull requests": {
+          "dataType": "LINKED_PULL_REQUESTS",
+          "id": "PVTF_lADODdfJoc4Btx1kzhr5kPs",
+          "name": "Linked pull requests"
+        },
+        "Milestone": {
+          "dataType": "MILESTONE",
+          "id": "PVTF_lADODdfJoc4Btx1kzhr5kPw",
+          "name": "Milestone"
+        },
+        "Objective": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Btx1kzhr5l8k",
+          "name": "Objective",
+          "options": [
+            {
+              "id": "93f005e0",
+              "name": "phase-1-phone-prototype"
+            }
+          ]
+        },
+        "Parent issue": {
+          "dataType": "PARENT_ISSUE",
+          "id": "PVTF_lADODdfJoc4Btx1kzhr5kQA",
+          "name": "Parent issue"
+        },
+        "Priority": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Btx1kzhr5kQc",
+          "name": "Priority",
+          "options": [
+            {
+              "id": "add445df",
+              "name": "P0"
+            },
+            {
+              "id": "0997a720",
+              "name": "P1"
+            },
+            {
+              "id": "856c6cd9",
+              "name": "P2"
+            },
+            {
+              "id": "3fb9869c",
+              "name": "P3"
+            }
+          ]
+        },
+        "Repository": {
+          "dataType": "REPOSITORY",
+          "id": "PVTF_lADODdfJoc4Btx1kzhr5kP0",
+          "name": "Repository"
+        },
+        "Reviewers": {
+          "dataType": "REVIEWERS",
+          "id": "PVTF_lADODdfJoc4Btx1kzhr5kP8",
+          "name": "Reviewers"
+        },
+        "Stage": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Btx1kzhr5kQU",
+          "name": "Stage",
+          "options": [
+            {
+              "id": "779832e4",
+              "name": "Active"
+            },
+            {
+              "id": "54c3ba79",
+              "name": "Intake"
+            },
+            {
+              "id": "d4a17b66",
+              "name": "Planning"
+            },
+            {
+              "id": "ce36a090",
+              "name": "Retro"
+            },
+            {
+              "id": "7248adf8",
+              "name": "Shaping"
+            },
+            {
+              "id": "46255ad2",
+              "name": "Verify"
+            }
+          ]
+        },
+        "Status": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Btx1kzhr5kPk",
+          "name": "Status",
+          "options": [
+            {
+              "id": "30bb1127",
+              "name": "Awaiting operator input"
+            },
+            {
+              "id": "a2fd26c8",
+              "name": "Awaiting verification"
+            },
+            {
+              "id": "a1e0e126",
+              "name": "Backlog"
+            },
+            {
+              "id": "105076b6",
+              "name": "Blocked"
+            },
+            {
+              "id": "711d3c78",
+              "name": "Capturing"
+            },
+            {
+              "id": "d0947f64",
+              "name": "Capturing learnings"
+            },
+            {
+              "id": "be830e34",
+              "name": "Closeout"
+            },
+            {
+              "id": "81fe31e4",
+              "name": "Code review"
+            },
+            {
+              "id": "4b750190",
+              "name": "Defining requirements"
+            },
+            {
+              "id": "495bbaa4",
+              "name": "Deploying to non-production"
+            },
+            {
+              "id": "a67db2e4",
+              "name": "Design review"
+            },
+            {
+              "id": "22ae669f",
+              "name": "Designing"
+            },
+            {
+              "id": "842312b4",
+              "name": "Discovering"
+            },
+            {
+              "id": "337ec396",
+              "name": "Execution planning"
+            },
+            {
+              "id": "d7d56013",
+              "name": "Gathering evidence"
+            },
+            {
+              "id": "87b08535",
+              "name": "Implementing"
+            },
+            {
+              "id": "fdf376cf",
+              "name": "Integrating"
+            },
+            {
+              "id": "317599fc",
+              "name": "Needs clarification"
+            },
+            {
+              "id": "b582aca3",
+              "name": "Ready for Active"
+            },
+            {
+              "id": "5c7d7906",
+              "name": "Ready for Planning"
+            },
+            {
+              "id": "acb4a325",
+              "name": "Ready to close"
+            },
+            {
+              "id": "624a7d96",
+              "name": "Ready to merge"
+            },
+            {
+              "id": "a252be74",
+              "name": "Repairing"
+            },
+            {
+              "id": "423fedb3",
+              "name": "Triage"
+            },
+            {
+              "id": "25ababa8",
+              "name": "Verification failed"
+            },
+            {
+              "id": "4dd0e7fe",
+              "name": "Verifying"
+            }
+          ]
+        },
+        "Sub-issues progress": {
+          "dataType": "SUB_ISSUES_PROGRESS",
+          "id": "PVTF_lADODdfJoc4Btx1kzhr5kQE",
+          "name": "Sub-issues progress"
+        },
+        "Title": {
+          "dataType": "TITLE",
+          "id": "PVTF_lADODdfJoc4Btx1kzhr5kPc",
+          "name": "Title"
+        },
+        "Updated": {
+          "dataType": "UPDATED",
+          "id": "PVTF_lADODdfJoc4Btx1kzhr5kQM",
+          "name": "Updated"
+        }
+      },
+      "id": "PVT_kwDODdfJoc4Btx1k",
+      "number": 25,
+      "title": "Galdris"
     },
     "home-lab": {
       "fields": {

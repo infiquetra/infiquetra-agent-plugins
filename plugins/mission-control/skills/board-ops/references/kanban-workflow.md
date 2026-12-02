@@ -9,14 +9,9 @@ truth is `$INFIQUETRA_SDLC_PATH/config/sdlc-schema.json`, with prose context in
 
 ## Active Boards
 
-| Project key | Board | Purpose |
-|-------------|-------|---------|
-| `operations` | Operations | Raw operator intent, approvals, personal/operator work, and shaping |
-| `asgard` | Asgard | Jeff-proximal rapid action, incubation, and mission-mode work |
-| `campps` | CAMPPS | Long-lived initiative execution board (Outcome / Capability / Component slices) |
-
-No board is a default: board operations require an explicit `--project`. Prefer project
-views over new boards until scale, automation, or reporting needs justify a separate board.
+Use `python3 scripts/sdlc_manager.py config show` to list the active board keys,
+names, and numbers. Use `flow discover-project --repo <repo>` to resolve a
+repository's mapping. Pass the resolved key to `--project` where required.
 
 The former project #1 (`Mount Olympus`) is closed and archived history (see the legacy
 read-only section below); it is not an active board or a routing target.
@@ -25,8 +20,7 @@ read-only section below); it is not an active board or a routing target.
 
 ## Workflow
 
-All three active boards — Operations, Asgard and CAMPPS — run the one shared
-`stage_flow` workflow. There is no per-board ladder:
+Active boards run the shared `stage_flow` workflow.
 
 ```
 Intake -> Shaping -> Planning -> Active -> Verify -> Retro
@@ -80,7 +74,7 @@ so the review order is the same everywhere:
 
 | Board | Review order |
 |-------|--------------|
-| Operations / Asgard / CAMPPS | Retro -> Verify -> Active -> Planning -> Shaping -> Intake |
+| Active project boards | Retro -> Verify -> Active -> Planning -> Shaping -> Intake |
 
 Ask:
 
@@ -126,14 +120,14 @@ Cycle time starts when active ownership begins:
 
 | Board | Start | Terminal |
 |-------|-------|----------|
-| Operations / Asgard / CAMPPS | `Active` stage | `Ready to close` |
+| Active project boards | `Active` stage | `Ready to close` |
 
 > **How the start boundary is actually detected.** `_cycle_start_statuses` in
 > `scripts/sdlc_manager.py` returns the literal option name `Active`, and the
 > timeline query it feeds (`QUERY_GET_ISSUE_TIMELINE`) captures only the option
 > *name* of a single-select change — it records no field name or id, so it cannot
 > tell a `Stage` change from a `Status` change. `Active` is a live `Stage` option
-> on all three boards and is not a `Status` option at all, so the start boundary is
+> on active project boards and is not a `Status` option at all, so the start boundary is
 > whichever field first carried an option named `Active`. That is close to the
 > boundary this table declares, but it is matched by name rather than by field.
 > Making the field explicit is outside issue #1020, whose scope is the cached

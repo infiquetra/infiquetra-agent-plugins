@@ -41,7 +41,7 @@ DESCRIPTOR = ROOT / "ports" / "mission-control.json"
 SYNC_SENTINEL = PACKAGE / "scripts" / "sdlc_manager.py"
 BUNDLE_SENTINEL = PACKAGE / "scripts" / "_bundled" / "tier_palette.py"
 
-SEVEN_SKILLS = ("board", "flow", "issues", "labels", "metrics", "milestones", "rollout")
+SKILLS = {"board-admin", "board-ops", "issues"}
 
 # The audited mutating subcommand table, mirrored from the port descriptor's
 # ``assessment.mutating_operations``. A test below pins the two together, so
@@ -216,7 +216,7 @@ class PortableReadmeTests(unittest.TestCase):
         authored version the manifests declare. There is no provenance file
         to derive either number from."""
         manifest = json.loads((PACKAGE / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["version"], "2.22.0")
+        self.assertEqual(manifest["version"], "2.23.0")
         self.assertIn(f"The package version is {manifest['version']}.", self.text)
         self.assertIn("(upstream plugin version 2.21.0)", self.text)
         self.assertFalse(PROVENANCE.is_file())
@@ -247,10 +247,21 @@ class PortableReadmeTests(unittest.TestCase):
                     "exactly the defect this README supersedes",
                 )
 
-    def test_all_seven_skills_and_the_operational_boundary_are_documented(self) -> None:
-        """Child #14: the upstream table omitted flow; the boundary must be stated."""
+    def test_all_skills_and_the_operational_boundary_are_documented(self) -> None:
+        descriptor = json.loads(DESCRIPTOR.read_text(encoding="utf-8"))
+        self.assertEqual(
+            {path.parent.name for path in (PACKAGE / "skills").glob("*/SKILL.md")},
+            SKILLS,
+        )
+        self.assertEqual(
+            {Path(unit).name for unit in descriptor["assessment"]["skill_units"]},
+            SKILLS,
+        )
+        self.assertEqual(descriptor["installation"]["explicit_only_skills"], ["board-admin"])
+        admin = (PACKAGE / "skills/board-admin/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("\ndisable-model-invocation: true\n", admin.split("---", 2)[1])
         required = (
-            *SEVEN_SKILLS,
+            *(f"skills/{skill}/SKILL.md" for skill in SKILLS),
             "INFIQUETRA_SDLC_PATH",
             "PyYAML",
             "gh ",

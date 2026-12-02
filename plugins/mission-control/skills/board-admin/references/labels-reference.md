@@ -212,12 +212,13 @@ canonical source of truth:
 Set fields directly:
 
 ```bash
-python3 sdlc_manager.py flow set-field --project mount-olympus \
+python3 scripts/sdlc_manager.py flow set-field --project <board> \
   --repo <repo> --number <N> \
   --field Objective --option "platform-launch"
 ```
 
-When creating a new initiative or objective, add the field option using `fields create-option`.
+Inspect options with `fields discover`. Add options in the project settings or use
+`fields set-options` with the complete list and existing IDs.
 
 Example label names:
 - `initiative:olympus-v1`
@@ -232,7 +233,7 @@ Example label names:
 When deploying labels to a new repository:
 
 ```bash
-python3 sdlc_manager.py labels deploy --repo <repo-name>
+python3 scripts/sdlc_manager.py labels deploy --repo <repo-name>
 ```
 
 - Creates labels that don't exist
@@ -243,7 +244,7 @@ python3 sdlc_manager.py labels deploy --repo <repo-name>
 When auditing a repository:
 
 ```bash
-python3 sdlc_manager.py labels audit --repo <repo-name>
+python3 scripts/sdlc_manager.py labels audit --repo <repo-name>
 ```
 
 Output categories:

@@ -1,141 +1,77 @@
----
-name: flow
-description: |
-  Operator-facing GraphQL + REST helpers for the active project boards. Wraps
-  the GitHub APIs the orchestrator uses, so Jeff can do per-card work
-  (set Initiative/Objective fields, link or unlink sub-issues, validate card bodies,
-  self-heal labels, open or close repair windows, discover project mappings, assign covered issues to Team Mimir) without writing GraphQL by
-  hand. Each command is idempotent where possible, and surfaces partial
-  failures clearly.
-metadata:
-  when_to_use: |
-    Use this skill when the user wants to:
-
-    Set Initiative or Objective on a card (project FIELDS, not labels):
-    - "Set Initiative on this card to platform-quality"
-    - "Mark this issue as part of the Auth MVP Objective"
-    - "Update the Objective field on campps-mvp#42"
-
-    Discover what fields/options exist on a project (live, not cached):
-    - "What Initiative options exist?"
-    - "List the Objective field options"
-    - "What can I set Initiative to?"
-
-    Find which project a repo belongs to:
-    - "Which project does athena-service map to?"
-    - "Where do I add cards from this repo?"
-
-    Assign an issue to Team Mimir intake:
-    - "Assign this issue to Mimir"
-    - "Send infiquetra/infiquetra-agent-plugins#42 through Mimir intake"
-
-    Link a child issue as a sub-issue of a parent:
-    - "Link #43 as a sub-issue of #42"
-    - "Make this a child of campps-context-library#1"
-    - "Set up the parent/child relationship between these issues"
-
-    Remove an accidental or retired parent layer:
-    - "Unlink #43 from #42"
-    - "Make this capability top-level again"
-    - "Remove the redundant outcome parent without closing either issue"
-
-    Self-heal missing labels (so other operations don't fail mid-flow):
-    - "Make sure the high-priority label exists on campps-mvp"
-    - "Verify the type labels are on this repo's label set"
-    - "Create the capability label if it's missing"
-
-    Open or close a repair window (a card's own verification failed):
-    - "Open a repair window on #42 — here's the failing test run"
-    - "Close the repair window on campps-mvp#42; the fix passed every scenario"
-    - "Record that this card's own verification failed, with the citation"
-
-    Pre-flight an issue body against the card_validator schema:
-    - "Validate the card body for #42"
-    - "Will this issue pass plan-review?"
-    - "Check if my issue body matches the card_validator contract"
-
-    Don't use this skill for:
-    - Creating issues (use `issues:create`)
-    - Moving cards between Status columns (use `board:move`)
-    - General board health (use `board:view`)
-
-    These are *helpers*, not full workflows. The full issue-creation and optional-parent
-    card-creation workflow is in `infiquetra-sdlc/docs/workflows/blueprint-to-issue.md`;
-    this skill provides the building blocks the workflow uses.
----
-
-# flow
+# Flow command reference
 
 Operator-facing helpers over the GraphQL + REST APIs the active boards use.
 Each command is a thin wrapper with idempotency + clear error messages.
 
 ## Commands
 
+Run from the Mission Control package root and resolve the target board and its fields before changing values.
+
 ```bash
 # Set a single-select project field on a card
-sdlc_manager.py flow set-field \
-  --project campps --repo campps-mvp --number 42 \
+python3 scripts/sdlc_manager.py flow set-field \
+  --project campps --repo campps-platform --number 42 \
   --field Initiative --option platform-quality
 
 # Lifecycle fields (Status, Stage) write EVERY board carrying the issue —
 # all-or-none. --project is validated as a carrying board, not honored as a
 # single-board restriction, and --reason (optional) is recorded per board.
-sdlc_manager.py flow set-field \
-  --project operations --repo infiquetra-sdlc --number 42 \
+python3 scripts/sdlc_manager.py flow set-field \
+  --project infiquetra-sdlc --repo infiquetra-sdlc --number 42 \
   --field Status --option Implementing --reason "failed verify, returning to active"
 
 # Set the same single-select field on multiple cards in one discovery pass
-sdlc_manager.py flow set-field \
-  --project operations --repo infiquetra-agent-plugins --numbers 101,102,103 \
+python3 scripts/sdlc_manager.py flow set-field \
+  --project agent-platform --repo infiquetra-agent-plugins --numbers 101,102,103 \
   --field Status --option Capturing
 
 # Set multiple fields on multiple cards in one discovery pass
-sdlc_manager.py flow set-field \
-  --project operations --repo infiquetra-agent-plugins --numbers 101,102,103 \
+python3 scripts/sdlc_manager.py flow set-field \
+  --project agent-platform --repo infiquetra-agent-plugins --numbers 101,102,103 \
   --field Status --option Capturing \
   --field Objective --option defects-claude-plugins
 
 # List the options on a project field (live discovery — IDs rotate)
-sdlc_manager.py flow field-options \
+python3 scripts/sdlc_manager.py flow field-options \
   --project campps --field Objective
 
 # Resolve which project a repo maps to
-sdlc_manager.py flow discover-project --repo athena-service
+python3 scripts/sdlc_manager.py flow discover-project --repo infiquetra-agent-plugins
 
 # Apply the live-covered repository's existing Mimir intake trigger
-sdlc_manager.py flow assign-mimir \
+python3 scripts/sdlc_manager.py flow assign-mimir \
   --repo infiquetra-agent-plugins --number 42
 
 # Link child as native sub-issue of parent (cross-repo OK; idempotent)
-sdlc_manager.py flow link-sub-issue \
+python3 scripts/sdlc_manager.py flow link-sub-issue \
   --parent-repo campps-context-library --parent-number 1 \
-  --child-repo campps-mvp --child-number 42
+  --child-repo campps-platform --child-number 42
 
 # Remove only the native relationship (cross-repo OK; idempotent)
-sdlc_manager.py flow unlink-sub-issue \
+python3 scripts/sdlc_manager.py flow unlink-sub-issue \
   --parent-repo campps-context-library --parent-number 1 \
-  --child-repo campps-mvp --child-number 42
+  --child-repo campps-platform --child-number 42
 
 # Self-healing label: 404 → create; exists → no-op; other errors raise
-sdlc_manager.py flow verify-label \
-  --repo campps-mvp --name high-priority \
+python3 scripts/sdlc_manager.py flow verify-label \
+  --repo campps-platform --name high-priority \
   --color D93F0B --description "High priority"
 
 # Pre-flight a card body against the card_validator schema
-sdlc_manager.py flow validate-card --repo campps-mvp --number 42
+python3 scripts/sdlc_manager.py flow validate-card --repo campps-platform --number 42
 
 # Open a repair window: adds the schema-declared `repair-window` label and
 # posts the FAILING result as the citation. --citation is required and must
 # be non-blank. Idempotent: a card already carrying the label is a no-op.
-sdlc_manager.py flow repair-window \
-  --repo campps-mvp --number 42 \
+python3 scripts/sdlc_manager.py flow repair-window \
+  --repo campps-platform --number 42 \
   --action open \
   --citation "uv run pytest tests/test_x.py::test_y -q → 1 failed"
 
 # Close a repair window: removes the label and posts the PASSING result.
 # Close only when a later deployed version passes every prescribed scenario.
-sdlc_manager.py flow repair-window \
-  --repo campps-mvp --number 42 \
+python3 scripts/sdlc_manager.py flow repair-window \
+  --repo campps-platform --number 42 \
   --action close \
   --citation "uv run pytest tests/test_x.py::test_y -q → 1 passed"
 ```
