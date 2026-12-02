@@ -3,6 +3,7 @@
 ## [3.1.1] - 2026-12-02
 
 - Require explicit skill invocation to start the agent session workflow.
+- The role prompts use revision `1d2e33e` of `infiquetra-sdlc`.
 
 ## [3.1.0] - 2026-11-29
 
