@@ -1101,6 +1101,9 @@ class MutationProofBindingTest(unittest.TestCase):
         changes a graded file's bytes. Counting that as a kill made every
         mutation a kill by construction -- see the cycle-12 proof's header.
 
+        Cycle 37 grades the skill context and explicit-invocation guards in
+        scripts/check_repo.py and scripts/port_config.py.
+
         Cycle 36 grades Markdown link containment in scripts/check_repo.py.
         The other four files retain their cycle-35 digests.
 
@@ -1213,7 +1216,7 @@ class MutationProofBindingTest(unittest.TestCase):
         """
         root = self.EVIDENCE.parent.parent
         recorded = self._recorded(
-            "2026-11-29-cycle36-mutation-proof-markdown-link-containment.txt"
+            "2026-12-02-cycle37-mutation-proof-skill-context.txt"
         )
         self.assertEqual(set(recorded), set(self.GRADED), recorded)
         for relative in self.GRADED:

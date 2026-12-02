@@ -33,7 +33,6 @@ def _load(name: str, filename: str) -> Any:
 
 tc = _load("typesafe_client_for_reference_drift", "typesafe_client.py")
 log = _load("jev_log_for_reference_drift", "jev_log.py")
-ev = _load("jev_eval_for_reference_drift", "jev_eval.py")
 verbs = _load("jev_verbs_for_reference_drift", "jev_verbs.py")
 staffing = _load("staffing_for_reference_drift", "staffing.py")
 
@@ -109,10 +108,10 @@ def test_the_log_location_matches_the_code() -> None:
     assert log.VERDICT_FILENAME in DOC
 
 
-def test_the_documented_bands_match_the_defaults() -> None:
-    lows = [str(low) for low, _high, _name in ev.DEFAULT_BANDS]
-    assert "0.6" in DOC and "0.8" in DOC
-    assert lows == ["0.0", "0.6", "0.8"]
+def test_the_reference_defines_all_three_confidence_bands() -> None:
+    assert "0.0 ≤ p < 0.6" in DOC
+    assert "0.6 ≤ p < 0.8" in DOC
+    assert "0.8 ≤ p ≤ 1.0" in DOC
 
 
 def test_the_documented_secret_key_names_are_all_recognized() -> None:

@@ -58,12 +58,18 @@ How a harness on a machine installs the catalog is
 (`scripts/install_client.py`, with `--check` readback and a legacy uninstall
 for placements that recorded the old repository).
 
-The default global Full tier includes nine packages. The nine skills in
+The default global Full tier includes nine packages. The eight skills in
 `home-lab-ops` and `unifi` target the `infiquetra/home-lab` checkout.
 Preview their installation with `python3 scripts/install_client.py --target-repo ../home-lab`.
 Add `--execute` to sync or `--check` to verify the copies, relative Claude
 skill links, and project settings. To preview cleanup of earlier global
 installs, run `python3 scripts/install_client.py --client all --prune-repo-scoped`.
+
+The global implicit skill listing must stay under 6,000 characters. Package port
+descriptors identify skills that Claude Code and Codex expose by explicit invocation.
+Repository-scoped skills are counted separately. In Mission Control, use `issues` to
+file work, `board-ops` to triage and move cards, and `board-admin` by name for
+labels, metrics, or milestones.
 
 Compatibility evidence binds to a released package version rather than to
 every tree (2026-09-22 decision). The ten-client matrices under
@@ -91,18 +97,18 @@ The record of the work, in the order a new reader should take it:
 
 | Package | Version | Description | Installable surfaces |
 |---|---|---|---|
-| [`plugins/agent-launcher/`](plugins/agent-launcher/README.md) | `3.1.0` | Headless sandboxed review, the SDLC roles library, and the herdr-app plus hc session workflow | Claude, Codex, Muse, 1 skill |
-| [`plugins/brainstorm/`](plugins/brainstorm/README.md) | `0.1.0` | Pressure-tests one chosen idea into a right-sized requirements document | Claude, Codex, Muse, 1 skill |
-| [`plugins/deploy/`](plugins/deploy/README.md) | `0.2.5` | Tag-promotion deployment operations for Infiquetra repositories | Claude, Codex, Muse, 1 skill |
-| [`plugins/fleet-core/`](plugins/fleet-core/README.md) | `0.36.1` | Shared staffing, tier resolution, retries, run intent, TypeSafe judgments, and Langfuse | Build-time library |
-| [`plugins/home-lab-ops/`](plugins/home-lab-ops/README.md) | `1.3.0` | Proxmox VE cluster operations, Ansible pre-flight validation, Ceph management,… | Claude, Codex, Muse, 7 skills |
-| [`plugins/ideate/`](plugins/ideate/README.md) | `0.1.0` | Generates and critically evaluates grounded product, architecture, and workflow ideas | Claude, Codex, Muse, 1 skill |
-| [`plugins/investigate/`](plugins/investigate/README.md) | `0.1.0` | Finds the root cause of a bug or failure before any fix | Claude, Codex, Muse, 1 skill |
-| [`plugins/mission-control/`](plugins/mission-control/README.md) | `2.22.0` | Issues, labels, fields, and metrics for 16 per-project `stage_flow` boards (#4 and #10–#24) | Claude, Codex, Muse, 8 skills |
-| [`plugins/plan/`](plugins/plan/README.md) | `0.1.0` | Lightweight planning package: guidelines for breaking work into verifiable units | Claude, Codex, Muse, 1 skill |
-| [`plugins/reviews/`](plugins/reviews/README.md) | `0.4.2` | Standalone code review, security review, document rubrics, and review-tool setup | Claude, Codex, Muse, 4 skills |
-| [`plugins/strategy/`](plugins/strategy/README.md) | `0.1.0` | Maintains the repository root STRATEGY.md | Claude, Codex, Muse, 1 skill |
-| [`plugins/unifi/`](plugins/unifi/README.md) | `2.0.7` | Portable UniFi Network and Protect package: two Agent Skills with their bundled Python… | Claude, Codex, Muse, 2 skills |
+| [`plugins/agent-launcher/`](plugins/agent-launcher/README.md) | `3.1.1` | Headless sandboxed review, the SDLC roles library, and the herdr-app plus hc session workflow | Claude, Codex, Muse, 1 skill |
+| [`plugins/brainstorm/`](plugins/brainstorm/README.md) | `0.1.1` | Pressure-tests one chosen idea into a right-sized requirements document | Claude, Codex, Muse, 1 skill |
+| [`plugins/deploy/`](plugins/deploy/README.md) | `0.2.6` | Tag-promotion deployment operations for Infiquetra repositories | Claude, Codex, Muse, 1 skill |
+| [`plugins/fleet-core/`](plugins/fleet-core/README.md) | `0.37.0` | Shared staffing, tier resolution, retries, run intent, TypeSafe judgments, and Langfuse | Build-time library |
+| [`plugins/home-lab-ops/`](plugins/home-lab-ops/README.md) | `1.4.0` | Proxmox VE cluster operations, Ansible pre-flight validation, Ceph management,… | Claude, Codex, Muse, 6 skills |
+| [`plugins/ideate/`](plugins/ideate/README.md) | `0.1.1` | Generates and critically evaluates grounded product, architecture, and workflow ideas | Claude, Codex, Muse, 1 skill |
+| [`plugins/investigate/`](plugins/investigate/README.md) | `0.2.0` | Finds the root cause of a bug or failure before any fix | Claude, Codex, Muse, 1 skill |
+| [`plugins/mission-control/`](plugins/mission-control/README.md) | `2.23.0` | Issues, labels, fields, and metrics for 17 per-project boards (#4 and #10–#25) | Claude, Codex, Muse, 3 skills |
+| [`plugins/plan/`](plugins/plan/README.md) | `0.1.1` | Lightweight planning package: guidelines for breaking work into verifiable units | Claude, Codex, Muse, 1 skill |
+| [`plugins/reviews/`](plugins/reviews/README.md) | `0.4.3` | Standalone code review, security review, document rubrics, visual review, and review-tool setup | Claude, Codex, Muse, 5 skills |
+| [`plugins/strategy/`](plugins/strategy/README.md) | `0.1.1` | Maintains the repository root STRATEGY.md | Claude, Codex, Muse, 1 skill |
+| [`plugins/unifi/`](plugins/unifi/README.md) | `2.0.8` | Portable UniFi Network and Protect package: two Agent Skills with their bundled Python… | Claude, Codex, Muse, 2 skills |
 
 ### Portable Fleet Core scope
 

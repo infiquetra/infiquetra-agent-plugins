@@ -1,8 +1,0 @@
----
-all:
-  children:
-    agent_vms:
-      hosts:
-        hephaestus.infiquetra.com:
-          ansible_host: 10.220.1.54
-          ansible_user: agent

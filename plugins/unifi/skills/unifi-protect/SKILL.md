@@ -1,5 +1,6 @@
 ---
 name: unifi-protect
+disable-model-invocation: true
 description: Manage UniFi Protect cameras, liveviews, lights, sensors, chimes, and viewers via the UniFi Protect Integration API
 ---
 

@@ -1,5 +1,6 @@
 ---
 name: unifi-network
+disable-model-invocation: true
 description: Manage UniFi network infrastructure — devices, clients, VLANs, firewall rules, traffic routes, port forwards, WLANs, VPN, DNS, DHCP, stats, and backups — via the UniFi OS API
 ---
 

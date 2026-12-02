@@ -1,6 +1,6 @@
 {
   "name": "plan",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Auto-triggered planning guidelines, a plan-file checker, and an advisory hook when a file under docs/plans is written.",
   "author": {
     "name": "Infiquetra",

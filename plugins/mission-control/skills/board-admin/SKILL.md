@@ -1,13 +1,13 @@
 ---
 name: board-admin
-description: Run requested Mission Control administration for repository labels, board metrics, objective milestones, or rollout.
+description: Administer repository labels, inspect board metrics, and manage objective milestones in Mission Control.
 disable-model-invocation: true
 ---
 
 # Board administration
 
 Use when the operator explicitly requests label administration, a metrics
-report, objective milestones, or rollout. For ordinary board operations use
+report, or objective milestones. For ordinary board operations use
 [board operations](../board-ops/SKILL.md).
 
 Run commands from the Mission Control package root. Use
@@ -49,6 +49,3 @@ milestone. Keep the Objective field as the board's work grouping and
 confirm milestone changes. See the
 [Objective workflow](references/objective-workflow.md) and
 [work hierarchy](references/work-hierarchy.md).
-
-For rollout status, gap analysis, and label or template deployment, see the
-[rollout command reference](references/rollout.md).

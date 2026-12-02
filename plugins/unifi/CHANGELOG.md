@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.0.8] - 2026-12-02
 
 ### Changed
 
@@ -8,8 +8,8 @@
   portable `plugin.json`. The Claude manifest keeps `author` and its paths, and no longer
   repeats `repository` or `keywords`.
 
-- The bundled `retry_backoff.py` copies in both clients now carry the Fleet Core 0.33.2
-  stamp.
+- The bundled `retry_backoff.py` copies in both clients carry the Fleet Core 0.37.0 stamp.
+- Make the Network and Protect skills explicit-only inside the target repository.
 
 ## [2.0.7] - 2026-09-22
 

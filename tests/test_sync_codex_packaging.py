@@ -251,6 +251,50 @@ class StalenessTests(PackagingCase):
         problems = sync.check_codex_packaging(self.root)
         self.assertTrue(any("sync_codex_packaging.py" in problem for problem in problems))
 
+    def test_explicit_policy_is_checked_repaired_and_removed_when_opted_back_in(self) -> None:
+        package = self.add_package("alpha")
+        descriptor = self.root / "ports/alpha.json"
+        descriptor.parent.mkdir()
+        fields = ("credential_prefixes", "package_scripts", "mutating_operations", "entrypoints")
+        doc = {
+            "schema_version": "5", "package": "alpha", "package_root": "plugins/alpha",
+            "assessment": {**dict.fromkeys(fields, []), "declared_none": list(fields)},
+            "installation": {"tiers": ["full"], "explicit_only_skills": ["alpha"]},
+        }
+        descriptor.write_text(json.dumps(doc))
+        policy = package / "skills/alpha/agents/openai.yaml"
+        self.assertTrue(any("openai.yaml" in e for e in sync.check_codex_packaging(self.root)))
+        sync.write_packaging(self.root)
+        self.assertEqual(policy.read_bytes(), b"policy:\n  allow_implicit_invocation: false\n")
+        policy.write_text("policy:\n  allow_implicit_invocation: true\n")
+        self.assertTrue(any("openai.yaml is stale" in e for e in sync.check_codex_packaging(self.root)))
+        sync.write_packaging(self.root)
+        self.assertEqual(sync.check_codex_packaging(self.root), [])
+
+        del doc["installation"]["explicit_only_skills"]
+        descriptor.write_text(json.dumps(doc))
+        other = policy.with_name("notes.txt")
+        other.write_text("keep")
+        self.assertTrue(any("unexpected" in e for e in sync.check_codex_packaging(self.root)))
+        sync.write_packaging(self.root)
+        self.assertFalse(policy.exists())
+        self.assertEqual(other.read_text(), "keep")
+        self.assertEqual(sync.write_packaging(self.root), [])
+
+        policy.write_text("interface:\n  display_name: Example\n")
+        with self.assertRaisesRegex(sync.PackagingError, "differs from the generated policy"):
+            sync.write_packaging(self.root)
+        self.assertIn("display_name: Example", policy.read_text())
+
+        doc["installation"]["explicit_only_skills"] = ["alpha"]
+        descriptor.write_text(json.dumps(doc))
+        policy.unlink()
+        policy.symlink_to(other)
+        self.assertTrue(any("symlink" in e for e in sync.check_codex_packaging(self.root)))
+        with self.assertRaisesRegex(sync.PackagingError, "symlink"):
+            sync.write_packaging(self.root)
+        self.assertEqual(other.read_text(), "keep")
+
     def test_the_repository_gate_runs_this_check(self) -> None:
         """Wired in, not merely importable: the gate is what has to catch a stale file."""
         self.add_package("alpha")

@@ -2,7 +2,7 @@
 
 Portable Agent Plugins package for operating a Proxmox VE and Ceph cluster
 with Ansible: preflight checks, inventory change lists, monitoring guards,
-vault workflows, and a generator that stands up an agent-team repository.
+and vault workflows.
 The procedures live in the skills. Claude-only behavior is the
 `homelab-sre` agent under the client extension directory. This package does
 not ship a Fleet Core bundle and does not read credentials from the
@@ -25,13 +25,10 @@ it are in [CHANGELOG.md](CHANGELOG.md).
 | [`skills/proxmox-operations/`](skills/proxmox-operations/SKILL.md) | Proxmox VE 9 and Ceph command patterns. |
 | [`skills/vault-helper/`](skills/vault-helper/SKILL.md) | Inline `!vault` secrets: `--stdin-name` encryption, `no_log`, rotation. |
 | [`skills/ai-keys/`](skills/ai-keys/SKILL.md) | Per-project AI provider keys with the `ai-keys` command: list, emit, run, and the `mac-studio`-only create, set, and rotate. |
-| [`skills/team-scaffold/`](skills/team-scaffold/SKILL.md) | Generator and validators. The runnable command is here. |
 | [`com.infiquetra.claude/`](com.infiquetra.claude/plugin.json) | Claude adapter: manifest and the `homelab-sre` agent. |
-| [`tests/`](tests/) | Pytest suite for the generator, the validators, and the launcher. |
+| [`tests/`](tests/) | Checks the six installed skills and their invocation policies. |
 
-The six knowledge skills have no script. `team-scaffold` does. Its
-dependencies and the two checkout variables are in
-[`skills/team-scaffold/README.md`](skills/team-scaffold/README.md).
+Invoke `inventory-sync` and `monitoring-guard` by name in Claude Code and Codex.
 
 ## How a harness reaches it
 
@@ -42,26 +39,6 @@ together. The agent is `homelab-sre`.
 OpenCode, Gemini CLI, Muse, and Hermes are skill-scoped. Point each of them
 at a directory under [`skills/`](skills/). Each directory has a `SKILL.md`
 whose `name` is the directory name.
-
-The generator does not need a harness:
-
-```bash
-python3 plugins/home-lab-ops/skills/team-scaffold/scripts/team-scaffold --help
-```
-
-PyYAML has to be importable. `--help` does not read a checkout and does not
-read a credential.
-
-## Checkouts
-
-`HOME_LAB_ROOT` defaults to `~/home-lab`. `register-host` reads
-`$HOME_LAB_ROOT/ansible/inventory/hosts.yml`.
-
-`INFIQUETRA_CONTEXT_LIBRARY` defaults to `~/infiquetra-context-library`.
-`stamp` copies archetype templates from that checkout.
-
-Set either variable when the checkout is not in the home directory under
-that name.
 
 ## Tests
 

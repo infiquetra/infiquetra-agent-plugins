@@ -1251,6 +1251,19 @@ class SkillFrontmatterTests(unittest.TestCase):
     def test_compatibility_is_not_a_top_level_skill_field(self) -> None:
         self.assertNotIn("compatibility", check_repo.SKILL_FRONTMATTER_FIELDS)
 
+    def test_invocation_switch_takes_a_boolean_and_requires_a_declaration(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = make_plugin(root) / "skills/unifi-network/SKILL.md"
+            for value in ('"true"', "'false'", "yes", "1", ""):
+                with self.subTest(value=value):
+                    write(path, CONFORMANT_SKILL.replace("license:", f"disable-model-invocation: {value}\nlicense:"))
+                    errors = check_repo.check_skill_frontmatter(root)
+                    self.assertTrue(any("must be true or false" in e for e in errors), errors)
+            for value, valid in (("true", False), ("false", True)):
+                write(path, CONFORMANT_SKILL.replace("license:", f"disable-model-invocation: {value}\nlicense:"))
+                self.assertEqual(not check_repo.check_skill_frontmatter(root), valid)
+
 
 class SecretFreeValueTests(unittest.TestCase):
     """C6: the guarantee is about credential values, not credential field names."""

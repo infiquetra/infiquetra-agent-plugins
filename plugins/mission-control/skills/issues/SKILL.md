@@ -1,6 +1,6 @@
 ---
 name: issues
-description: Create, edit, triage, or assign an Infiquetra GitHub issue. Use for issue type selection, prepared drafts from notes or plans, card readiness, and Team Mimir intake.
+description: Create, edit, or assign an Infiquetra GitHub issue. Select the issue type, prepare a draft from source material, check readiness, or send a covered issue to Team Mimir.
 ---
 
 # Issues
@@ -59,22 +59,14 @@ contract, source resolution, approval, advisory suggestions, and intent
 envelopes. The interactive alternative for an issue without source material
 is `issue create --repo <repo> --type <type>`.
 
-## Triage an existing issue
-
-Read the issue, recommend the type and defect priority, and check the mapped
-board's available fields before setting them. Claude exposes this as
-`/triage repo#number`.
+## Check readiness and assign an issue
 
 ```bash
-python3 scripts/sdlc_manager.py labels auto-label --repo <repo> --number <N> --suggest
 python3 scripts/sdlc_manager.py flow validate-card --repo <repo> --number <N>
 python3 scripts/sdlc_manager.py flow assign-mimir --repo <repo> --number <N>
 ```
 
-The label suggestion prints recommendations without applying them and may
-send the issue text to the advisory model. Use plain `labels auto-label` for
-the requested write. Assign to Team Mimir only on request. The assignment
+Assign to Team Mimir only on request. The assignment
 helper verifies live repository coverage, permissions, issue state, and the
 existing `intake:mimir` label before applying it.
-Use [board operations](../board-ops/SKILL.md) for membership, field updates,
-and native sub-issue relationships.
+Use [board operations](../board-ops/SKILL.md) to triage an existing issue.

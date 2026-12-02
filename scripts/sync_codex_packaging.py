@@ -43,6 +43,10 @@ entry's ``category``, are kept from the existing file. Nothing under
 is always ``installation = AVAILABLE`` and ``authentication = ON_INSTALL``,
 which is the policy block in both marketplaces the CLI already loads.
 
+For skills listed in a package's ``installation.explicit_only_skills``, Codex
+reads the generated ``agents/openai.yaml`` in the skill directory. When a
+skill leaves the list, the generator removes its old two-line policy.
+
 Standard library only, and no network access, matching the rest of this
 repository's tooling.
 """
@@ -55,12 +59,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import port_config
 
 MARKETPLACE_PATH = Path(".agents") / "plugins" / "marketplace.json"
 PLUGIN_PARENT = "plugins"
 PORTABLE_MANIFEST_NAME = "plugin.json"
 CODEX_MANIFEST_RELATIVE = Path(".codex-plugin") / "plugin.json"
 ADAPTER_NAME = "com.infiquetra.codex"
+SKILL_POLICY_PATH = Path("agents/openai.yaml")
+EXPLICIT_ONLY_POLICY = "policy:\n  allow_implicit_invocation: false\n"
 
 #: Marketplace keys that describe the catalog, not a package.
 PRESERVED_TOP_LEVEL = ("name", "interface")
@@ -223,23 +230,33 @@ def render(payload: dict[str, Any]) -> str:
     return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
 
 
+def _skill_policy_path(root: Path, relative: Path) -> Path:
+    path = root / relative
+    if path.resolve() != root.resolve() / relative:
+        raise PackagingError(f"{relative}: skill policy path passes through a symlink")
+    return path
+
+
 def expected_texts(root: Path) -> dict[Path, str]:
     """Repository-relative path to the text the generator would write."""
     texts: dict[Path, str] = {}
     for package in portable_packages(root):
         relative = Path(PLUGIN_PARENT) / package.name / CODEX_MANIFEST_RELATIVE
         texts[relative] = render(build_plugin_manifest(package))
+        for skill in port_config.package_explicit_only_skills(root, package.name):
+            policy = package.relative_to(root) / "skills" / skill / SKILL_POLICY_PATH
+            _skill_policy_path(root, policy)
+            texts[policy] = EXPLICIT_ONLY_POLICY
     texts[MARKETPLACE_PATH] = render(build_marketplace(root))
     return texts
 
 
-def _manifests_on_disk(root: Path) -> list[Path]:
+def _generated_files_on_disk(root: Path) -> list[Path]:
     packages = root / PLUGIN_PARENT
-    if not packages.is_dir():
-        return []
     return sorted(
         path.relative_to(root)
-        for path in packages.glob(f"*/{CODEX_MANIFEST_RELATIVE.as_posix()}")
+        for pattern in (f"*/{CODEX_MANIFEST_RELATIVE}", f"*/skills/*/{SKILL_POLICY_PATH}")
+        for path in packages.glob(pattern)
         if path.is_file()
     )
 
@@ -253,7 +270,7 @@ def check_codex_packaging(root: Path) -> list[str]:
     """
     try:
         expected = expected_texts(root)
-    except PackagingError as error:
+    except (PackagingError, port_config.PortConfigError) as error:
         return [f"codex packaging: {error}"]
 
     problems: list[str] = []
@@ -265,43 +282,45 @@ def check_codex_packaging(root: Path) -> list[str]:
                 "Run `python3 scripts/sync_codex_packaging.py`"
             )
             continue
-        if path.read_text(encoding="utf-8") != text:
+        if path.read_bytes() != text.encode("utf-8"):
             problems.append(
                 f"{relative} is stale. Run `python3 scripts/sync_codex_packaging.py`"
             )
-    expected_manifests = {
-        relative
-        for relative in expected
-        if relative.name == "plugin.json" and ".codex-plugin" in relative.parts
-    }
-    for relative in _manifests_on_disk(root):
-        if relative not in expected_manifests:
-            problems.append(
-                f"unexpected Codex manifest: {relative}. The generator writes one "
-                "only for a package that has a portable plugin.json"
-            )
+    for relative in _generated_files_on_disk(root):
+        if relative not in expected:
+            problems.append(f"unexpected Codex packaging file: {relative}")
     return problems
 
 
 def write_packaging(root: Path) -> list[str]:
     """Write the generated files. Returns the relative paths that changed."""
     expected = expected_texts(root)
+    stale = set(_generated_files_on_disk(root)) - expected.keys()
+    for relative in sorted(stale):
+        if relative.name != SKILL_POLICY_PATH.name:
+            continue
+        path = _skill_policy_path(root, relative)
+        if path.read_bytes() != EXPLICIT_ONLY_POLICY.encode():
+            raise PackagingError(
+                f"{relative}: unexpected skill metadata differs from the generated policy"
+            )
     changed: list[str] = []
     for relative, text in expected.items():
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        if path.is_file() and path.read_text(encoding="utf-8") == text:
+        payload = text.encode("utf-8")
+        if path.is_file() and path.read_bytes() == payload:
             continue
-        path.write_text(text, encoding="utf-8")
+        path.write_bytes(payload)
         changed.append(relative.as_posix())
-    for relative in _manifests_on_disk(root):
-        if relative in expected:
-            continue
+    for relative in sorted(stale):
         path = root / relative
         path.unlink()
         parent = path.parent
         if parent.is_dir() and not any(parent.iterdir()):
             parent.rmdir()
+            if relative.name == SKILL_POLICY_PATH.name and not any(parent.parent.iterdir()):
+                parent.parent.rmdir()
         changed.append(f"removed {relative.as_posix()}")
     return changed
 
@@ -329,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         changed = write_packaging(root)
-    except PackagingError as error:
+    except (PackagingError, port_config.PortConfigError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
     if not changed:

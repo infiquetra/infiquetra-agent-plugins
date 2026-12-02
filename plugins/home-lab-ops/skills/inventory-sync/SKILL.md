@@ -1,5 +1,6 @@
 ---
 name: inventory-sync
+disable-model-invocation: true
 description: Validates inventory consistency and generates checklists when hardware changes — prevents cascade update misses across host_vars, group_vars, monitoring, and playbooks
 metadata:
   when_to_use: |

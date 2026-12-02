@@ -1,6 +1,6 @@
 ---
 name: board-ops
-description: Operate Infiquetra GitHub project boards. Use to review board state, add or move issues, archive terminal items, find blockers, prepare standup, discover fields and options, update project fields, or manage sub-issue links.
+description: Triage existing issues and operate Infiquetra GitHub project boards. Review work in progress, move cards, prepare standup, update fields, and manage sub-issue links.
 ---
 
 # Board operations
@@ -29,6 +29,13 @@ rename or recreation. Objective is a project field associated with a
 scorecard. Native parent links represent real decomposition.
 
 ## Review and update a board
+
+To triage an existing issue, read the card, recommend a type and defect priority,
+and discover the mapped board's fields. Claude exposes this as `/triage repo#number`.
+For advisory label suggestions, `labels auto-label --repo <repo> --number <N> --suggest`
+can send issue text to the advisory model. It prints recommendations without
+applying them. Confirm the proposed labels and field values before writing.
+Use `board add` to place the issue, then verify its membership and fields.
 
 ```bash
 python3 scripts/sdlc_manager.py board view --project <board>

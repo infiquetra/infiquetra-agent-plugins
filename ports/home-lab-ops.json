@@ -10,35 +10,30 @@
     "scope": "repo",
     "target_repos": [
       "infiquetra/home-lab"
+    ],
+    "explicit_only_skills": [
+      "inventory-sync",
+      "monitoring-guard"
     ]
   },
   "assessment": {
     "credential_prefixes": [],
-    "package_scripts": [
-      "cli.py",
-      "materialize_specs.py",
-      "team-scaffold"
-    ],
-    "mutating_operations": [
-      "gen-harness",
-      "register-host",
-      "stamp",
-      "vault-wire"
-    ],
-    "entrypoints": [
-      "skills/team-scaffold/scripts/team-scaffold"
-    ],
+    "package_scripts": [],
+    "mutating_operations": [],
+    "entrypoints": [],
     "skill_units": [
       "skills/ai-keys",
       "skills/ansible-preflight",
       "skills/inventory-sync",
       "skills/monitoring-guard",
       "skills/proxmox-operations",
-      "skills/team-scaffold",
       "skills/vault-helper"
     ],
     "declared_none": [
-      "credential_prefixes"
+      "credential_prefixes",
+      "package_scripts",
+      "mutating_operations",
+      "entrypoints"
     ]
   }
 }

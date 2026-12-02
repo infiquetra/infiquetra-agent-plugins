@@ -1,6 +1,6 @@
 {
   "name": "ideate",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Claude adapter for the ideate skill. Behavior lives in the portable skill.",
   "author": {
     "name": "Infiquetra",

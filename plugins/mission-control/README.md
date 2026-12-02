@@ -37,9 +37,9 @@ are `issue prepare` and `issue create-prepared`.
 
 | Skill | Activates when... |
 |---|---|
-| [`issues`](skills/issues/SKILL.md) | Issue creation, the five issue types, prepared drafts, triage, and Team Mimir intake |
-| [`board-ops`](skills/board-ops/SKILL.md) | Board discovery, review, movement, project fields, sub-issue links, and standup |
-| [`board-admin`](skills/board-admin/SKILL.md) | Explicit requests for label administration, metrics, milestones, and rollout |
+| [`issues`](skills/issues/SKILL.md) | Issue creation, the five issue types, prepared drafts, and Team Mimir intake |
+| [`board-ops`](skills/board-ops/SKILL.md) | Triage, board discovery, card movement, project fields, sub-issue links, and standup |
+| [`board-admin`](skills/board-admin/SKILL.md) | Explicit requests for label administration, metrics, and milestones |
 
 Use `config show` for current board keys and `flow discover-project --repo <repo>`
 for repository routing. The four Claude commands remain `/issue`, `/board`,

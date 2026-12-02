@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "strategy",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Maintains the repository root STRATEGY.md: the durable direction anchor for the target problem, approach, audience, metrics, and tracks.",
   "author": {
     "name": "Infiquetra",

@@ -130,7 +130,7 @@ TOP_LEVEL_FIELDS = REQUIRED_TOP_LEVEL + DERIVATION_FIELDS + (
 #: on the clients the harness map assigns to that tier).
 INSTALLATION_TIER_NAMES = ("full", "lean")
 
-INSTALLATION_FIELDS = ("tiers", "scope", "target_repos")
+INSTALLATION_FIELDS = ("tiers", "scope", "target_repos", "explicit_only_skills")
 INSTALLATION_SCOPES = ("global", "repo")
 GITHUB_SLUG = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/[A-Za-z0-9_.-]{1,100}")
 
@@ -139,6 +139,7 @@ class Installation(NamedTuple):
     tiers: tuple[str, ...] = ()
     scope: str = "global"
     target_repos: tuple[str, ...] = ()
+    explicit_only_skills: tuple[str, ...] = ()
 
 #: The declarative harness map. Client names live here, not as a second list
 #: inside `scripts/install_client.py`.
@@ -439,6 +440,7 @@ class PortConfig:
         "installation_tiers",
         "installation_scope",
         "target_repos",
+        "explicit_only_skills",
         "root",
         "path",
     )
@@ -466,7 +468,10 @@ class PortConfig:
         self.assessment = assessment
         self.notes = notes
         self.dropped_reason = dropped_reason
-        self.installation_tiers, self.installation_scope, self.target_repos = installation
+        self.installation_tiers = installation.tiers
+        self.installation_scope = installation.scope
+        self.target_repos = installation.target_repos
+        self.explicit_only_skills = installation.explicit_only_skills
         self.root = root
         self.path = path
 
@@ -619,13 +624,13 @@ def _authored(
         assessment=_assessment_config(document, where),
         notes=_provenance_fields(document, where, drops_paths=False)[0],
         dropped_reason="",
-        installation=_installation(document, where),
+        installation=_installation(document, where, root / package_root),
         root=root,
         path=path,
     )
 
 
-def _installation(document: dict[str, Any], where: str) -> Installation:
+def _installation(document: dict[str, Any], where: str, package: Path) -> Installation:
     """Read the package's tiers and optional repository scope together."""
     if "installation" not in document:
         return Installation()
@@ -653,9 +658,17 @@ def _installation(document: dict[str, Any], where: str) -> Installation:
     )
     scope = raw.get("scope", "global")
     _require(scope in INSTALLATION_SCOPES, f"{where}.installation.scope is invalid: {scope!r}")
+    explicit = _string_tuple(raw, "explicit_only_skills", f"{where}.installation")
+    _require(len(set(explicit)) == len(explicit), f"{where}: explicit_only_skills repeats a skill")
+    for skill in explicit:
+        _require(
+            re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", skill) is not None
+            and (package / "skills" / skill / "SKILL.md").is_file(),
+            f"{where}: explicit_only_skills entry {skill!r} must name a packaged skill directory",
+        )
     if scope == "global":
         _require("target_repos" not in raw, f"{where}: target_repos requires repo scope")
-        return Installation(tuple(tiers))
+        return Installation(tuple(tiers), explicit_only_skills=explicit)
     targets = raw.get("target_repos")
     _require(isinstance(targets, list) and bool(targets),
              f"{where}.installation.target_repos must be a non-empty list")
@@ -667,7 +680,7 @@ def _installation(document: dict[str, Any], where: str) -> Installation:
         )
     _require(len({slug.lower() for slug in targets}) == len(targets),
              f"{where}.installation.target_repos repeats a repository")
-    return Installation(tuple(tiers), scope, tuple(targets))
+    return Installation(tuple(tiers), scope, tuple(targets), explicit)
 
 
 def parse(document: object, *, root: Path, path: Path) -> PortConfig:
@@ -861,7 +874,7 @@ def parse(document: object, *, root: Path, path: Path) -> PortConfig:
         assessment=assessment,
         notes=notes,
         dropped_reason=dropped_reason,
-        installation=_installation(document, where),
+        installation=_installation(document, where, root / package_root),
         root=root,
         path=path,
     )
@@ -936,6 +949,12 @@ def package_target_repos(root: Path, name: str) -> tuple[str, ...]:
     if not descriptor_path(name, root).is_file():
         return ()
     return load(name, root).target_repos
+
+
+def package_explicit_only_skills(root: Path, package_name: str) -> tuple[str, ...]:
+    if not descriptor_path(package_name, root).is_file():
+        return ()
+    return load(package_name, root).explicit_only_skills
 
 
 def load_harness_installation(root: Path | None = None) -> dict[str, Any]:

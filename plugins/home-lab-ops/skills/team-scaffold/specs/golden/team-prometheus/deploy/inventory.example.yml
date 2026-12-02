@@ -1,8 +1,0 @@
----
-all:
-  children:
-    agent_vms:
-      hosts:
-        prometheus.infiquetra.com:
-          ansible_host: 10.220.1.56
-          ansible_user: agent

@@ -79,9 +79,10 @@ DOC_SURFACES = (
     CHANGELOG,
 )
 
-# The open Agent Skills specification permits exactly these frontmatter fields.
+# The catalog adds Claude's skill-local invocation switch to the portable fields.
 PERMITTED_FRONTMATTER_FIELDS = frozenset(
-    {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
+    {"name", "description", "license", "compatibility", "metadata", "allowed-tools",
+     "disable-model-invocation"}
 )
 
 # Removed from the Protect client in 8a14ad49; a capability enumeration may not name them.
@@ -495,6 +496,7 @@ def test_parser_surface_matches_the_behavior_parity_inventory() -> None:
 @pytest.mark.parametrize("skill", [NETWORK_SKILL, PROTECT_SKILL], ids=lambda p: p.parent.name)
 def test_skill_frontmatter_carries_only_permitted_fields(skill: Path) -> None:
     keys, values = _frontmatter(skill)
+    assert values["disable-model-invocation"] == "true"
     disallowed = sorted(set(keys) - PERMITTED_FRONTMATTER_FIELDS)
     assert not disallowed, (
         f"{skill.parent.name}/SKILL.md frontmatter carries disallowed field(s): {disallowed}"

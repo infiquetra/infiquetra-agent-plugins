@@ -7,6 +7,11 @@
     "tiers": [
       "full",
       "lean"
+    ],
+    "explicit_only_skills": [
+      "review-setup",
+      "security-review",
+      "visual-review"
     ]
   },
   "assessment": {

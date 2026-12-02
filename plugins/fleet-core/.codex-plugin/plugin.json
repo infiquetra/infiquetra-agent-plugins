@@ -1,6 +1,6 @@
 {
   "name": "fleet-core",
-  "version": "0.36.1",
+  "version": "0.37.0",
   "description": "Shared library for staffing, tier resolution, retry and backoff, run intent, TypeSafe judgments, and Langfuse. Plugins bundle the modules they use at build time.",
   "author": {
     "name": "Infiquetra",

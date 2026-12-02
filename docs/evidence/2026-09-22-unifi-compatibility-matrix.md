@@ -1,4 +1,6 @@
-<!-- matrix-status: current -->
+<!-- matrix-status: superseded -->
+<!-- superseded-by: 2026-12-02-unifi-compatibility-notice.md -->
+<!-- superseded-reason: UniFi 2.0.8 changes skill invocation metadata. This assessment covered 2.0.7. -->
 
 # Ten-client compatibility matrix — portable unifi package (2.0.7)
 

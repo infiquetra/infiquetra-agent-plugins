@@ -930,6 +930,10 @@ class InvalidEntrypointTest(unittest.TestCase):
             )
             document = json.loads(CONFIG.path.read_text(encoding="utf-8"))
             document["assessment"]["entrypoints"] = ["scripts/absent.py"]
+            for name in CONFIG.explicit_only_skills:
+                skill = root / CONFIG.package_root / "skills" / name
+                skill.mkdir(parents=True)
+                (skill / "SKILL.md").touch()
             (root / "ports" / f"{CONFIG.name}.json").write_text(
                 json.dumps(document), encoding="utf-8"
             )

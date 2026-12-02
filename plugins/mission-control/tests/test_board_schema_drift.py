@@ -356,8 +356,8 @@ def _prose_surfaces() -> list[Path]:
 # records of past instructions are not.
 
 
-# 14 skill documents, the package README, four Claude commands, and the operator agent.
-EXPECTED_PROSE_SURFACE_COUNT = 20
+# 13 skill documents, the package README, four Claude commands, and the operator agent.
+EXPECTED_PROSE_SURFACE_COUNT = 19
 
 
 def test_the_prose_sweep_actually_scans_something() -> None:

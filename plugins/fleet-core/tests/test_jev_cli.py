@@ -181,7 +181,7 @@ def test_the_tool_and_the_registry_carry_the_same_verbs() -> None:
         action for action in parser._actions if hasattr(action, "choices") and action.choices
     ]
     declared = set(subparsers[0].choices)
-    assert declared == set(jev_verbs.verb_names()) | {"ask", "eval", "sweep"}
+    assert declared == set(jev_verbs.verb_names()) | {"ask", "sweep"}
 
 
 def test_a_verb_carries_its_policy_text_in_one_place() -> None:
@@ -318,17 +318,6 @@ def test_empty_state_is_sent_rather_than_invented(capsys, _stub_the_client) -> N
     code, out, _err = _run(["ask", "--state", "{}", "--noul", "q", "--dry-run"], capsys)
     assert code == 0
     assert json.loads(out)["request"]["state"] == {}
-
-
-# --------------------------------------------------------------------------- #
-# eval
-# --------------------------------------------------------------------------- #
-
-
-def test_eval_on_a_missing_path_exits_non_zero(capsys) -> None:
-    code, _out, err = _run(["e" + "val", "--cached", "/nonexistent/path"], capsys)
-    assert code == 1
-    assert "no such" in err
 
 
 # --------------------------------------------------------------------------- #

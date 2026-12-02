@@ -143,19 +143,24 @@ BUNDLE_REQUIRED_STAMP_FIELDS = (
 FLEET_CORE_PLUGIN_NAME = "fleet-core"
 FLEET_BUNDLE_FILENAME = "fleet-bundle.json"
 
-# The open Agent Skills specification defines six frontmatter fields, and requires a
-# skill's `name` to match its parent directory name. This catalog admits five at the top
-# level and not `compatibility`: the Python floor sits under `metadata` (a string-to-string
-# map in the specification) because the Muse validator ignores a top-level `compatibility`
-# key. The 2026-10-13 entries in docs/engineering-journal/DECISIONS.md record the deviation.
+# Catalog frontmatter includes Claude's per-skill invocation switch. See the
+# 2026-10-13 and 2026-12-02 decisions for the exceptions to the portable schema.
 SKILL_FRONTMATTER_FIELDS = (
     "name",
     "description",
     "license",
     "metadata",
     "allowed-tools",
+    "disable-model-invocation",
 )
 SKILL_DOCUMENT_NAME = "SKILL.md"
+MAX_SKILL_LINES = 600
+MAX_GLOBAL_LISTING_CHARS = 6000  # Exclusive.
+SIBLING_WORKFLOWS = ("ideate", "brainstorm", "plan", "strategy", "doc-review")
+SIBLING_WORKFLOW_NAME = re.compile(
+    r"(?<![A-Za-z0-9_-])/?(" + "|".join(map(re.escape, SIBLING_WORKFLOWS)) + r")(?![A-Za-z0-9_-])",
+    re.IGNORECASE | re.ASCII,
+)
 
 FRONTMATTER_DELIMITER = "---"
 FRONTMATTER_KEY = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]*):(?:[ \t]+(.*))?$")
@@ -991,27 +996,61 @@ def check_fleet_bundle_outputs(root: Path) -> list[str]:
     return errors
 
 
+def check_fleet_consumers_and_retirements(root: Path) -> list[str]:
+    from bundle_fleet_module import BundleError, load_declaration
+
+    errors = []
+    if (root / "plugins/saga").exists():
+        errors.append("retired package plugins/saga is present")
+    consumers = set()
+    for path in (root / "plugins").glob(f"*/{FLEET_BUNDLE_FILENAME}"):
+        try:
+            declaration = load_declaration(path, origin=str(path.relative_to(root)))
+        except BundleError:
+            continue  # check_fleet_bundle_declarations reports the invalid declaration.
+        consumers.update(module["name"] for module in declaration["modules"])
+    modules = root / "plugins/fleet-core/scripts/fleet_commons"
+    for path in sorted(modules.glob("*.py")):
+        if path.stem != "__init__" and path.stem not in consumers:
+            errors.append(f"{path.relative_to(root)} has no fleet-bundle consumer")
+    return errors
+
+
 def read_frontmatter(text: str) -> dict[str, str] | None:
     """Read the top-level scalar keys of a YAML frontmatter block.
 
     Deliberately minimal, because this validator stays standard-library-only
-    and Python ships no YAML parser. It reads top-level keys and their scalar
-    values, which is all the two conformance rules need, and ignores nested
-    mapping and sequence content. Returns ``None`` when the document carries no
-    terminated frontmatter block.
+    and Python ships no YAML parser. Read top-level scalar fields, folding
+    description lines for the skill index. Keep booleans distinct from
+    quoted strings and ignore nested metadata. Return ``None`` for a
+    missing or unterminated block.
     """
     lines = text.splitlines()
     if not lines or lines[0].strip() != FRONTMATTER_DELIMITER:
         return None
     fields: dict[str, str] = {}
+    key = ""
     for line in lines[1:]:
-        if line.strip() == FRONTMATTER_DELIMITER:
+        if line.rstrip() == FRONTMATTER_DELIMITER:
+            if "description" in fields:
+                fields["description"] = " ".join(_frontmatter_scalar(fields["description"]).split())
             return fields
+        if key == "description" and line.startswith((" ", "\t")):
+            fields[key] += " " + line.strip()
+            continue
         if not line.strip() or line[0] in " \t-#":
             continue
         match = FRONTMATTER_KEY.match(line)
         if match:
-            fields[match.group(1)] = _frontmatter_scalar(match.group(2))
+            key, raw = match.groups()
+            value = (raw or "").strip()
+            if key == "description":
+                fields[key] = "" if value in {">", ">-", ">+", "|", "|-", "|+"} else value
+            elif key == "disable-model-invocation":
+                # Keep quotes: "true" is a YAML string, not a boolean.
+                fields[key] = re.split(r"\s+#", value, maxsplit=1)[0]
+            else:
+                fields[key] = _frontmatter_scalar(value)
     return None
 
 
@@ -1029,10 +1068,19 @@ def check_skill_frontmatter(root: Path) -> list[str]:
     extension directory carries that client's own conventions and is out of
     scope for the portable rules.
     """
+    import port_config
+
     errors: list[str] = []
+    tier1: list[tuple[str, str]] = []
     for plugin_dir in plugin_directories(root):
         skills = plugin_dir / "skills"
         if not skills.is_dir():
+            continue
+        try:
+            scope = port_config.package_installation_scope(root, plugin_dir.name)
+            explicit = port_config.package_explicit_only_skills(root, plugin_dir.name)
+        except port_config.PortConfigError as exc:
+            errors.append(str(exc))
             continue
         for skill_dir in sorted(path for path in skills.iterdir() if path.is_dir()):
             document = skill_dir / SKILL_DOCUMENT_NAME
@@ -1045,6 +1093,9 @@ def check_skill_frontmatter(root: Path) -> list[str]:
             except (OSError, UnicodeDecodeError) as exc:
                 errors.append(f"unreadable skill document {relative}: {exc}")
                 continue
+            limit = 250 if plugin_dir.name == "mission-control" else MAX_SKILL_LINES
+            if len(text.splitlines()) > limit:
+                errors.append(f"{relative} exceeds {limit} lines")
             fields = read_frontmatter(text)
             if fields is None:
                 errors.append(f"missing or unterminated frontmatter in {relative}")
@@ -1058,6 +1109,23 @@ def check_skill_frontmatter(root: Path) -> list[str]:
                     )
                 elif field not in SKILL_FRONTMATTER_FIELDS:
                     errors.append(f"disallowed skill frontmatter field in {relative}: {field}")
+            switch = fields.get("disable-model-invocation", "false")
+            if switch not in {"true", "false"}:
+                errors.append(f"{relative}: disable-model-invocation must be true or false")
+            elif (switch == "true") != (skill_dir.name in explicit):
+                errors.append(
+                    f"{relative}: disable-model-invocation disagrees with explicit_only_skills"
+                )
+            description = fields.get("description", "")
+            if not description:
+                errors.append(f"missing frontmatter description in {relative}")
+            if scope != "repo" and skill_dir.name not in explicit:
+                tier1.append((skill_dir.name, description))
+                # The frozen investigate skill routes design questions to /brainstorm.
+                if (plugin_dir.name, skill_dir.name) != ("investigate", "investigate"):
+                    slugs = {slug.lower() for slug in SIBLING_WORKFLOW_NAME.findall(description)}
+                    for slug in sorted(slugs - {skill_dir.name}):
+                        errors.append(f"{relative}: description names sibling skill {slug!r}")
             name = fields.get("name")
             if name is None:
                 errors.append(f"missing frontmatter name in {relative}")
@@ -1066,7 +1134,16 @@ def check_skill_frontmatter(root: Path) -> list[str]:
                     f"skill name mismatch in {relative}: frontmatter name {name!r} "
                     f"does not match directory {skill_dir.name!r}"
                 )
+    size = implicit_listing_size(tier1)
+    if size >= MAX_GLOBAL_LISTING_CHARS:
+        errors.append(
+            f"global implicit skill listing has {size} characters, must be < {MAX_GLOBAL_LISTING_CHARS}"
+        )
     return errors
+
+
+def implicit_listing_size(tier1: list[tuple[str, str]]) -> int:
+    return len("\n".join(f"- {name}: {desc}" for name, desc in sorted(tier1)))
 
 
 def _names_a_secret(value: str) -> bool:
@@ -1428,6 +1505,7 @@ def check_repo(root: Path) -> list[str]:
         *check_bundled_files(root),
         *check_fleet_bundle_declarations(root),
         *check_fleet_bundle_outputs(root),
+        *check_fleet_consumers_and_retirements(root),
         *check_skill_frontmatter(root),
         *check_secret_free_values(root),
         *check_machine_specific_paths(root),

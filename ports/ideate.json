@@ -6,6 +6,9 @@
   "installation": {
     "tiers": [
       "full"
+    ],
+    "explicit_only_skills": [
+      "ideate"
     ]
   },
   "assessment": {

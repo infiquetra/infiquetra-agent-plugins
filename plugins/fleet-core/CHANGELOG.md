@@ -9,6 +9,14 @@ describe the derived slice and are left as the record of those releases.
 
 The catalog requires `python>=3.12`.
 
+## [0.37.0] - 2026-12-02
+
+### Removed
+
+- Removed the `jev eval --cached` command and its `jev_eval.py` module.
+  This is a breaking command-line change. No package declared a bundle
+  dependency on the evaluator. The confidence bands remain in the TypeSafe reference.
+
 ## [0.36.1] - 2026-12-02
 
 ### Fixed

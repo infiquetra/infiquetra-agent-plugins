@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.1] - 2026-12-02
+
+- Clarify when to turn a selected idea into requirements.
+
 ## [0.1.0] - 2026-11-19
 
 ### Added

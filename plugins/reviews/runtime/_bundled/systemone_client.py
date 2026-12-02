@@ -1,6 +1,6 @@
 # --- generated bundle stamp: do not edit ---
 # generated-by: scripts/bundle_fleet_module.py
-# source-version: 0.36.1
+# source-version: 0.37.0
 # source-commit: authored
 # source-path: scripts/fleet_commons/systemone_client.py
 # source-sha256: 490c1649e093cce48f3d6060f8c90533deb23395c491e360b918e588882126de

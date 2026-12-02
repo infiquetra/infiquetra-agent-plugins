@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.4.3] - 2026-12-02
+
+- Narrow the implicit descriptions for code and document reviews. Review setup,
+  security review, and visual review now require explicit invocation.
+
 ## [0.4.2] - 2026-12-02
 
 ### Fixed

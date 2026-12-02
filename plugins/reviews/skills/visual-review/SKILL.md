@@ -1,5 +1,6 @@
 ---
 name: visual-review
+disable-model-invocation: true
 description: Judge a user interface screenshot against its design reference and guard iterative UI repair against regressions. Use when someone asks to review a screen visually, check a UI against a mockup, score a screenshot, or decide whether a UI change made things better. Works for any rendering engine that can save a PNG. Suggest code-review for a diff or pull request and review-setup when review tools are missing.
 ---
 

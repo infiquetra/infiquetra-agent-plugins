@@ -12,7 +12,7 @@
     {
       "name": "agent-launcher",
       "source": "./plugins/agent-launcher",
-      "version": "3.1.0",
+      "version": "3.1.1",
       "description": "Headless sandboxed review, the SDLC roles library, and the herdr-app plus hc session workflow.",
       "author": {
         "name": "Infiquetra",
@@ -31,7 +31,7 @@
     {
       "name": "brainstorm",
       "source": "./plugins/brainstorm",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Socratic requirements shaping with fail-open typed judgments.",
       "author": {
         "name": "Infiquetra",
@@ -48,7 +48,7 @@
     {
       "name": "deploy",
       "source": "./plugins/deploy",
-      "version": "0.2.5",
+      "version": "0.2.6",
       "description": "tag-promotion deployment operations for Infiquetra repositories.",
       "author": {
         "name": "Infiquetra",
@@ -68,7 +68,7 @@
     {
       "name": "home-lab-ops",
       "source": "./plugins/home-lab-ops",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "description": "Proxmox VE cluster operations, Ansible pre-flight validation, Ceph management, monitoring guard, and vault helper for home lab infrastructure",
       "author": {
         "name": "Infiquetra",
@@ -85,14 +85,13 @@
         "monitoring",
         "grafana",
         "prometheus",
-        "vault",
-        "team-scaffold"
+        "vault"
       ]
     },
     {
       "name": "ideate",
       "source": "./plugins/ideate",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Grounded divergent-to-convergent ideation with fail-open typed judgments.",
       "author": {
         "name": "Infiquetra",
@@ -126,8 +125,8 @@
     {
       "name": "mission-control",
       "source": "./plugins/mission-control",
-      "version": "2.22.0",
-      "description": "Manage issues, labels, fields, and metrics across 16 per-project stage_flow boards (#4 and #10–#24).",
+      "version": "2.23.0",
+      "description": "Manage issues, labels, fields, and metrics across 17 per-project stage_flow boards (#4 and #10–#25).",
       "author": {
         "name": "Infiquetra",
         "email": "hello@infiquetra.com"
@@ -149,7 +148,7 @@
     {
       "name": "plan",
       "source": "./plugins/plan",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Auto-triggered planning guidelines, a plan-file checker, and an advisory hook when a file under docs/plans is written.",
       "author": {
         "name": "Infiquetra",
@@ -167,7 +166,7 @@
     {
       "name": "reviews",
       "source": "./plugins/reviews",
-      "version": "0.4.2",
+      "version": "0.4.3",
       "description": "Standalone code review, security review, document review, visual review, and review-tool setup. Skills are the command surface.",
       "author": {
         "name": "Infiquetra",
@@ -187,7 +186,7 @@
     {
       "name": "strategy",
       "source": "./plugins/strategy",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Interview-driven maintenance of the repository root STRATEGY.md.",
       "author": {
         "name": "Infiquetra",
@@ -204,7 +203,7 @@
     {
       "name": "unifi",
       "source": "./plugins/unifi",
-      "version": "2.0.7",
+      "version": "2.0.8",
       "description": "UniFi Network and Protect CLI for managing UDM devices, clients, VLANs, firewall rules, traffic routes, DNS, cameras, liveviews, lights, sensors, chimes, and viewers",
       "author": {
         "name": "Infiquetra",

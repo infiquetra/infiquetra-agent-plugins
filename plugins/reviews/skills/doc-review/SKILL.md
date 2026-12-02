@@ -1,6 +1,6 @@
 ---
 name: doc-review
-description: Review a plan, spec, issue, or other SDLC document for implementation readiness. Use when someone asks to review a plan, review a spec, review an issue, or check whether a document is ready to implement. Suggest code-review for a diff or pull request, security-review for a repository security audit, and review-setup when review tools are missing.
+description: Review an implementation blueprint, spec, or issue for implementation readiness. Check evidence, scope, and whether an implementer can verify completion.
 ---
 
 # Doc Review
