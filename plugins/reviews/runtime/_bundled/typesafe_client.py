@@ -1,6 +1,6 @@
 # --- generated bundle stamp: do not edit ---
 # generated-by: scripts/bundle_fleet_module.py
-# source-version: 0.36.0
+# source-version: 0.36.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/typesafe_client.py
 # source-sha256: cdb5e6e5f54317c74e3d2cf0ec843eb92e00aa9878cf3603ebe178a7121b65cb

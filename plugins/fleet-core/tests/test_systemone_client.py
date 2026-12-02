@@ -574,13 +574,29 @@ def test_per_image_byte_limit() -> None:
     assert opener.calls == 0
 
 
-@pytest.mark.parametrize("kind", ["box", "boxes"])
+@pytest.mark.parametrize(
+    ("provider", "kind", "error"),
+    [
+        ("liquid", "box", "exactly 1 image"),
+        ("liquid", "boxes", "exactly 1 image"),
+        ("typesafe", "box", "exactly 1 image"),
+        ("typesafe", "boxes", "does not send to typesafe"),
+    ],
+)
 @pytest.mark.parametrize("count", [0, 2])
-def test_box_questions_need_exactly_one_image(kind: str, count: int) -> None:
+def test_box_questions_need_exactly_one_image(
+    provider: str, kind: str, error: str, count: int
+) -> None:
     opener = FakeOpener()
     questions = {"faces": {"type": kind, "instructions": "Every face."}}
-    with pytest.raises(sc.SystemOneRequestError, match="exactly 1 image"):
-        _ask(opener, questions, images=[make_png(64, 64)] * count)
+    with pytest.raises(sc.SystemOneRequestError, match=error):
+        _ask(
+            opener,
+            questions,
+            provider=provider,
+            images=[make_png(400, 400)] * count,
+            allow_typesafe_retained_images=True,
+        )
     assert opener.calls == 0
 
 
@@ -697,6 +713,37 @@ def test_box_null_when_not_found() -> None:
     )
     assert answer.value is None
     assert answer.found == pytest.approx(0.12)
+
+
+@pytest.mark.parametrize("found_field", [{}, {"found": None}])
+def test_typesafe_null_box_without_found_parses_cleanly_while_liquid_requires_found_under_half(
+    tmp_path: Path, found_field: dict[str, None],
+) -> None:
+    question = {"type": "box", "instructions": "Locate the mug."}
+    raw = {"type": "box", "box": None, "confidence": 0.9, **found_field}
+    opener = FakeOpener(_ok({"mug": raw}, model=sc.TYPESAFE_DEFAULT_MODEL))
+    for transport in ("http", "cache"):
+        result = _ask(
+            opener,
+            {"mug": question},
+            provider="typesafe",
+            images=[make_png(400, 400)],
+            allow_typesafe_retained_images=True,
+            cache_dir=tmp_path,
+        )
+        assert result.transport == transport
+        assert result.answers["mug"] == sc.Answer(
+            key="mug", type="box", value=None, found=None, confidence=0.9
+        )
+    assert opener.calls == 1
+
+    with pytest.raises(sc.SystemOneProtocolError):
+        sc.parse_answer("mug", raw, question, provider="liquid")
+    for provider in ("typesafe", "liquid"):
+        with pytest.raises(sc.SystemOneProtocolError):
+            sc.parse_answer("mug", {**raw, "found": 0.5}, question, provider=provider)
+        answer = sc.parse_answer("mug", {**raw, "found": 0.49}, question, provider=provider)
+        assert answer.value is None and answer.found == 0.49
 
 
 @pytest.mark.parametrize(

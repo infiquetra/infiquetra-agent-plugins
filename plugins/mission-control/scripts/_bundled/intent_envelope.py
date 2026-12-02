@@ -1,6 +1,6 @@
 # --- generated bundle stamp: do not edit ---
 # generated-by: scripts/bundle_fleet_module.py
-# source-version: 0.36.0
+# source-version: 0.36.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/intent_envelope.py
 # source-sha256: 7252a8914858b1b29bab417c8df1bf77bc84127de3e759980b22435a6140fe3b

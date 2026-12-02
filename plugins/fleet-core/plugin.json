@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "fleet-core",
-  "version": "0.36.0",
+  "version": "0.36.1",
   "description": "Shared library for staffing, tier resolution, retry and backoff, run intent, TypeSafe judgments, and Langfuse. Plugins bundle the modules they use at build time.",
   "author": {
     "name": "Infiquetra",

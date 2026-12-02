@@ -65,7 +65,7 @@ Each question carries the fields the provider reads (`type`, `instructions`, and
 
 Score questions have six levels, 0 to 5, so a level maps straight onto the five-point scale. A rubric with a different number of levels is scaled to the same range.
 
-`questions.compare` holds the one question `compare` asks. It must be a `choice` with exactly the options `first`, `second` and `tie`.
+`questions.compare` holds the one question `compare` asks. It must be a `choice` with exactly the options `candidate_a`, `candidate_b` and `tie`. The command adds the image number to each candidate's description. With a reference, A and B are Images 2 and 3. Without one, they are Images 1 and 2.
 
 ## Compare
 
@@ -75,7 +75,7 @@ Score questions have six levels, 0 to 5, so a level maps straight onto the five-
 |---|---|
 | After wins both | `PROMOTE` |
 | After wins or ties in each, and every tie has a hygiene gain | `PROMOTE` |
-| The same slot wins both (`first` twice or `second` twice) | `REVERT`, `position_bias` |
+| The same slot wins both (`candidate_a` twice or `candidate_b` twice) | `REVERT`, `position_bias` |
 | Before wins both | `REVERT`, `regressed` |
 | After triggers the hygiene cap and Before does not | `REVERT`, `hygiene_regressed` |
 | A tie without a hygiene gain, or any other split | `REVERT` |
