@@ -63,6 +63,31 @@ HEREDOC_EXPANSION = re.compile(r"\\.|\$\(|`", re.S)
 OP = re.compile(r"&>>?|>>|>\||>&|<>|<<-|<<<|<<|<&|&&|\|\||[><;&|\n]")
 
 
+def shell_command_string(argv):
+    """Return the command-string operand, stopping at a script name or end of options."""
+    options = iter(argv[1:])
+    command_mode = False
+    for option in options:
+        if option in {"--", "-"}:
+            return next(options, None) if command_mode else None
+        if option in {"--rcfile", "--init-file"}:
+            next(options, None)
+        elif option.startswith("--"):
+            continue
+        elif option.startswith(("-", "+")) and len(option) > 1:
+            flags = option[1:]
+            for index, flag in enumerate(flags):
+                if flag == "c":
+                    command_mode = True
+                if flag in "oO":
+                    if argv[0] == "zsh" and flag == "o" and index + 1 < len(flags):
+                        break  # zsh accepts an option name attached to -o.
+                    next(options, None)
+        else:
+            return option if command_mode else None
+    return None
+
+
 def shell_commands(source, cwd="."):
     """Yield each command's arguments, output paths, here-documents and working directory."""
     pos = 0
@@ -127,10 +152,12 @@ def shell_commands(source, cwd="."):
                 quoted = True
                 pos += 1
                 continue
-            if c == "`" or source.startswith("$(", pos):
+            process_sub = not double and source.startswith(("<(", ">("), pos)
+            if c == "`" or source.startswith("$(", pos) or process_sub:
                 pos += 1 if c == "`" else 2
                 yield from scan(directory, "`" if c == "`" else ")", depth + 1)
-                word.append("$(...)")
+                # Process substitution supplies one filename to the enclosing command.
+                word.append(c + "(...)" if process_sub else "$(...)")
                 continue
             if double:
                 match = DOUBLE.match(source, pos)
@@ -206,7 +233,6 @@ def shell_commands(source, cwd="."):
     for argv, outputs, documents, directory in scan(cwd):
         yield argv, outputs, documents, directory
         if argv and argv[0] in {"bash", "sh", "zsh", "dash", "ksh"}:
-            for i, option in enumerate(argv[1:-1], 2):
-                if option.startswith("-") and "c" in option:
-                    yield from shell_commands(argv[i], directory)
-                    break
+            command = shell_command_string(argv)
+            if command is not None:
+                yield from shell_commands(command, directory)

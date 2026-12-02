@@ -2,6 +2,20 @@
 
 ## 2026-12-02
 
+### Shell guards need to distinguish option values, command strings, and filenames
+
+**Evidence.** The safety hook regressions in `plugins/agent-launcher/tests/test_safety_hooks.py`
+exercise both hook entry points with shell options, infrastructure options, and input and
+output process substitution. The tests send tool events to the hooks through standard input.
+
+**Mechanism.** Shell startup options determine which argument holds a command string.
+Infrastructure tools also accept options before their subcommands. Both parsers need to
+account for options that consume the next word. Process substitution runs an inner
+command and supplies its filename as one argument to the outer command.
+
+**Generalizable rule.** Test command recognition with option values and ordinary read-only
+operations, and verify that nested commands still receive the same policy checks.
+
 ### Provider and image order determine how to interpret visual review answers
 
 **Evidence.** For issue #393, the null-box cases in

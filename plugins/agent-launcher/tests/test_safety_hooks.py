@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
 HOOKS = Path(__file__).resolve().parents[1] / "scripts" / "hooks"
 
 
@@ -103,6 +105,75 @@ def test_guard_control_plane_blocks_destructive_iac_across_compound_subshells_an
     assert run("cdk destroy", env=allowed).returncode == 0
     assert run("echo example > .mcp.json", env=allowed).returncode == 2
     assert run("echo 'terraform destroy' && terraform plan").returncode == 0
+
+
+@pytest.mark.parametrize("options", [
+    "bash --norc -c", "bash --noprofile --norc -c", "bash --init-file example.rc -ec",
+    "bash -O extglob -c", "bash +O extglob -c", "bash -o pipefail -lc", "sh -lc",
+    "bash -c -x --", "zsh -oNO_RCS -c",
+])
+def test_shell_options_locate_the_command_string(tmp_path, options):
+    result = invoke("guard_control_plane.py", "Bash",
+                    {"command": f'{options} "terraform destroy"'}, tmp_path)
+    assert result.returncode == 2 and "terraform destroy requires" in result.stderr
+
+
+def test_shell_options_preserve_script_arguments_and_host_audio_policy(tmp_path):
+    for sound, expected in [("beep", 2), ("return 1", 0)]:
+        command = f'''bash --rcfile /tmp/x -c "osascript -e '{sound}'"'''
+        result = invoke("guard_host_gui.py", "exec_command", {"cmd": command}, tmp_path,
+                        platform="darwin")
+        assert result.returncode == expected
+        if expected == 2:
+            assert "osascript" in result.stderr and "ssh macos-test-02" in result.stderr
+    for command in ('sh -- example.sh -c "terraform destroy"',
+                    'bash example.sh -c "terraform destroy"',
+                    'bash --norc -c "printf ok" -c "terraform destroy"'):
+        result = invoke("guard_control_plane.py", "Bash", {"command": command}, tmp_path)
+        assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(("options", "blocked", "allowed"), [
+    ("cdk --profile prod", "destroy", "synth destroy"),
+    ("cdk -c env=prod", "destroy", "synth"),
+    ('cdk --app "python3 example.py"', "destroy", "synth"),
+    ("cdk --profile=destroy --debug false", "destroy", "synth"),
+    ("cdk --verbose", "destroy", "synth destroy"),
+    ("cdk --profile destroy", "destroy", "synth"),
+    ("cdk -cenv=prod --", "destroy", "synth destroy"),
+    ("ceph -c /etc/ceph/ceph.conf", "osd purge", "status"),
+    ("ceph --cluster example", "osd purge", "osd status"),
+    ("ceph --example-option example", "osd purge", "osd status"),
+    ("ceph --example-switch", "osd purge", "osd status"),
+    ("pvesh --output-format json", "delete /nodes/example", "get /nodes"),
+    ("terraform -chdir=foo", "destroy", "plan"),
+    ("tofu -chdir=foo", "destroy", "show"),
+    ("qm --output-format json", "destroy", "list"),
+    ("pct --output-format json", "destroy", "list"),
+])
+def test_global_options_preserve_the_command_position(tmp_path, options, blocked, allowed):
+    result = invoke("guard_control_plane.py", "exec_command",
+                    {"cmd": f"{options} {blocked}"}, tmp_path)
+    assert result.returncode == 2 and "requires parent-process" in result.stderr
+    result = invoke("guard_control_plane.py", "exec_command",
+                    {"cmd": f"{options} {allowed}"}, tmp_path)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(("command", "reason"), [
+    ("diff <(git show a) <(git show b)", ""),
+    ("tee >(cat) < <(printf sample)", ""),
+    ('printf "%s" "<(terraform destroy)"', ""),
+    ("cat <(terraform destroy)", "terraform destroy requires"),
+    ("diff <(pvesh delete /nodes/example) /dev/null", "pvesh delete requires"),
+    ("tee >(cat > .codex/settings)", "protected harness path"),
+    ("cat <(cat <(terraform destroy))", "terraform destroy requires"),
+])
+def test_process_substitution_inspects_commands_and_supplies_a_filename(tmp_path, command, reason):
+    result = invoke("guard_control_plane.py", "Bash", {"command": command}, tmp_path)
+    assert result.returncode == (2 if reason else 0), result.stderr
+    if reason:
+        assert reason in result.stderr
 
 
 def test_entrypoint_help():

@@ -21,6 +21,9 @@ def uses_gui(argv):
         # An external script or stdin is opaque to a pre-tool hook.
         if "-e" not in args:
             return True
+        for flag, script in zip(args, args[1:]):
+            if flag == "-e" and re.search(r"(?:^|\bthen)\s*beep\b", script, re.I | re.M):
+                return True
         return re.search(r"\b(system events|click|keystroke|key code|activate|tell (?:app|application))\b",
                          " ".join(args), re.I) is not None
     return command in GUI_COMMANDS

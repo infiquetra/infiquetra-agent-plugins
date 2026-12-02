@@ -11,6 +11,27 @@ DESTRUCTIVE = {
     "cdk": ("destroy",), "terraform": ("destroy",), "tofu": ("destroy",),
     "pvesh": ("delete",), "qm": ("destroy",), "pct": ("destroy",), "ceph": ("osd", "purge"),
 }
+# Options with a separate operand, scoped to the programs in the policy above.
+PROXMOX_VALUES = {"--output-format", "-output-format"}
+VALUE_OPTIONS = {
+    "cdk": {"-a", "--app", "-c", "--context", "-o", "--output", "-p", "--plugin",
+            "-r", "--role-arn", "--profile", "--build", "--proxy", "--ca-bundle-path",
+            "--toolkit-stack-name", "--toolkit-bucket-name", "--outputs-file"},
+    "ceph": {"-c", "--conf", "--cluster", "-n", "--name", "--id", "--user",
+             "-k", "--keyring", "--keyfile", "-m", "--mon-host", "--mon_host",
+             "-f", "--format", "-i", "--in-file", "-o", "--out-file"},
+    "pvesh": PROXMOX_VALUES,
+    "qm": PROXMOX_VALUES,
+    "pct": PROXMOX_VALUES,
+    "terraform": {"-chdir"},
+    "tofu": {"-chdir"},
+}
+SWITCH_OPTIONS = {
+    "cdk": {"-v", "--verbose", "--debug", "--trace", "--strict", "--color", "--no-color",
+            "--lookups", "--no-lookups", "--ci", "--asset-metadata", "--path-metadata",
+            "--notices", "--staging", "--version-reporting"},
+    "ceph": {"-s", "--status", "--verbose", "--version"},
+}
 PATCH_PATH = re.compile(r"^\*\*\* (Add File|Delete File|Update File|Move to): (.+)$")
 
 
@@ -82,6 +103,48 @@ def file_targets(argv, cwd):
         yield from (arg[3:] for arg in args if arg.startswith("of="))
 
 
+def matches_subcommand(argv, subcommand):
+    """Match the command position, allowing global options between command words."""
+    values = VALUE_OPTIONS[argv[0]]
+    switches = SWITCH_OPTIONS.get(argv[0], ())
+    # Track the number of matching command words for each possible option arity.
+    # Only the current and next argument need state, even for a long option list.
+    progress = {0}
+    taking_value = set()
+    for index in range(1, len(argv)):
+        arg = argv[index]
+        following = taking_value
+        taking_value = set()
+        if arg == "--":
+            for matched in progress:
+                remaining = subcommand[matched:]
+                if tuple(argv[index + 1:index + 1 + len(remaining)]) == remaining:
+                    return True
+        elif arg in values:
+            taking_value.update(progress)
+        elif arg in switches:
+            if argv[0] == "cdk" and index + 1 < len(argv) and argv[index + 1] in {"true", "false"}:
+                taking_value.update(progress)
+            else:
+                following.update(progress)
+        elif arg.startswith("-"):
+            following.update(progress)
+            # An unrecognized option can be a switch or take a separate value.
+            # Consider both arities until the first unambiguous command word.
+            if "=" not in arg and not (len(arg) > 2 and arg[:2] in values):
+                taking_value.update(progress)
+        else:
+            for matched in progress:
+                if arg == subcommand[matched]:
+                    if matched + 1 == len(subcommand):
+                        return True
+                    following.add(matched + 1)
+        progress = following
+        if not progress and not taking_value:
+            break
+    return False
+
+
 def check_shell(command, cwd):
     allow_destructive = os.environ.get("INFIQUETRA_ALLOW_DESTRUCTIVE") == "1"
     for argv, outputs, documents, directory in shell_commands(command, cwd):
@@ -90,9 +153,8 @@ def check_shell(command, cwd):
         if not argv:
             continue
         program = argv[0]
-        args = [arg for arg in argv[1:] if not arg.startswith("-")]
         subcommand = DESTRUCTIVE.get(program)
-        if subcommand and tuple(args[:len(subcommand)]) == subcommand and not allow_destructive:
+        if subcommand and not allow_destructive and matches_subcommand(argv, subcommand):
             raise ValueError(f"{program} {' '.join(subcommand)} requires parent-process "
                              "INFIQUETRA_ALLOW_DESTRUCTIVE=1")
         for target in file_targets(argv, directory):
