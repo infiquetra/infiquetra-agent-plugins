@@ -9,6 +9,14 @@ describe the derived slice and are left as the record of those releases.
 
 The catalog requires `python>=3.12`.
 
+## [0.36.1] - 2026-12-02
+
+### Fixed
+
+- The System One client accepts a TypeSafe `box: null` answer with an omitted or null
+  `found` field, including when reading cached answers. Liquid still requires a
+  `found` probability below 0.5 for an absent box.
+
 ## [0.36.0] - 2026-11-29
 
 ### Added

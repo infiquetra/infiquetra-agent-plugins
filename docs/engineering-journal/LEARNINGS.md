@@ -1,5 +1,23 @@
 # Learnings - infiquetra-agent-plugins
 
+## 2026-12-02
+
+### Provider and image order determine how to interpret visual review answers
+
+**Evidence.** For issue #393, the null-box cases in
+`plugins/fleet-core/tests/test_systemone_client.py` exercise TypeSafe replies and cache hits.
+The comparison cases in `plugins/reviews/tests/test_visual_review_evaluate.py` inspect
+the image bytes, choice descriptions, winners and verdict records in both orders.
+
+**Mechanism.** A null box is a complete negative answer from TypeSafe. Liquid also requires
+a `found` probability below 0.5. Both the network and cache paths need the provider to
+interpret the same fields. In a comparison, prepending a reference shifts both candidates'
+image numbers by one. Naming each candidate and its image number in the choices lets the
+same answer map back to the correct screenshot in either order.
+
+**Generalizable rule.** Carry the provider into response parsing and bind each visual choice
+to its position in the image list the provider receives.
+
 ## 2026-11-29
 
 ### A read-only `/deps` mirror for Vite needs the package source copied beside it

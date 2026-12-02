@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.2] - 2026-12-02
+
+### Fixed
+
+- Visual comparisons label each candidate with its image number in both orders.
+  In custom rubrics, rename the `first` and `second` compare options to
+  `candidate_a` and `candidate_b`, and update the compare prompt to use those names.
+  A design reference stays in Image 1 while the candidates swap between Images 2 and 3.
+
 ## [0.4.1] - 2026-11-30
 
 ### Added

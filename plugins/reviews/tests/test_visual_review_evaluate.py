@@ -24,6 +24,7 @@ import json
 import math
 import os
 import random
+import re
 import socket
 import subprocess
 import sys
@@ -625,10 +626,13 @@ def test_an_unknown_view_name_is_refused(env, capsys, monkeypatch):
 # --- compare: the position-swapped Select-Best guard ---------------------------------------------
 
 
-def _compare(env, capsys, fake: FakeSystemOne, before: str, after: str) -> tuple[int, dict]:
+def _compare(
+    env, capsys, fake: FakeSystemOne, before: str, after: str, *extra: str
+) -> tuple[int, dict]:
     fake.names = {
         _sha(env[before].read_bytes()): "before",
         _sha(env[after].read_bytes()): "after",
+        _sha(env["reference"].read_bytes()): "reference",
     }
     code = visual_review.main(
         [
@@ -645,6 +649,7 @@ def _compare(env, capsys, fake: FakeSystemOne, before: str, after: str) -> tuple
             str(env["out"]),
             "--ledger-dir",
             str(env["ledger"]),
+            *extra,
         ]
     )
     summary = json.loads(capsys.readouterr().out)
@@ -654,29 +659,62 @@ def _compare(env, capsys, fake: FakeSystemOne, before: str, after: str) -> tuple
 
 
 def _prefers(name: str) -> Callable[[list[str]], str]:
-    return lambda names: "first" if names[0] == name else "second"
+    return lambda names: "candidate_a" if names[-2] == name else "candidate_b"
 
 
-def test_compare_sends_both_orders_and_promotes_a_consistent_winner(env, capsys, monkeypatch):
-    fake = _use(monkeypatch, FakeSystemOne(choose=_prefers("after")))
-    code, run = _compare(env, capsys, fake, "muddy", "good")
-    assert len(fake.requests) == 2
-    assert [fake.image_names(r) for r in fake.requests] == [
-        ["before", "after"],
-        ["after", "before"],
-    ]
-    assert [o["slot"] for o in run["orders"]] == ["second", "first"]
-    assert code == 0 and run["decision"] == "PROMOTE" and run["reasons"] == []
-    assert len([r for r in _ledger_lines(env) if r["kind"] == "visual_verdict"]) == 2
+@pytest.mark.parametrize("with_reference", [False, True])
+@pytest.mark.parametrize("fixed_slot", [None, "candidate_a", "candidate_b"])
+def test_compare_with_and_without_reference_uses_unambiguous_candidate_slot_criteria(
+    env, capsys, monkeypatch, with_reference, fixed_slot
+):
+    choose = (lambda _names: fixed_slot) if fixed_slot else _prefers("after")
+    fake = _use(monkeypatch, FakeSystemOne(choose=choose))
+    flags = ("--reference", str(env["reference"])) if with_reference else ()
+    code, run = _compare(env, capsys, fake, "muddy", "good", *flags)
+
+    if fixed_slot:
+        assert code == 1 and run["decision"] == "REVERT"
+        assert any(reason.startswith("position_bias") for reason in run["reasons"])
+        expected_slots = [fixed_slot, fixed_slot]
+    else:
+        assert code == 0 and run["decision"] == "PROMOTE" and run["reasons"] == []
+        expected_slots = ["candidate_b", "candidate_a"]
+
+    prefix = ["reference"] if with_reference else []
+    image_a, image_b = (2, 3) if with_reference else (1, 2)
+    if with_reference:
+        assert run["inputs"]["reference"]["sha256"] == _sha(env["reference"].read_bytes())
+    for request, order, record, sides, slot in zip(
+        fake.requests,
+        run["orders"],
+        _ledger_lines(env),
+        [("before", "after"), ("after", "before")],
+        expected_slots,
+        strict=True,
+    ):
+        roles = prefix + list(sides)
+        assert fake.image_names(request) == roles
+        assert [image["role"] for image in order["call"]["images"]] == roles
+        body = fake.body(request)
+        assert f"Candidate A is Image {image_a}" in body["state"]
+        assert f"Candidate B is Image {image_b}" in body["state"]
+        if with_reference:
+            assert "Image 1 is the design reference" in body["state"]
+        criteria = body["questions"]["better_version"]["criteria"]
+        assert set(criteria) == {"candidate_a", "candidate_b", "tie"}
+        assert re.findall(r"Image (\d+)", criteria["candidate_a"]) == [str(image_a)]
+        assert re.findall(r"Image (\d+)", criteria["candidate_b"]) == [str(image_b)]
+        assert order["slot"] == slot
+        assert order["winner"] == (sides[0] if slot == "candidate_a" else sides[1])
+        assert record["kind"] == "visual_verdict"
+        assert set(record) == {
+            "kind", "decision_id", "provider", "requested_model", "resolved_model", "images",
+            "image_digests", "reference_sha256", "candidate_sha256", "questions_hash", "answers",
+            "verdict", "rationale", "label", "at", "verdict_hash",
+        }
+        assert [image["role"] for image in record["images"]] == roles
+        assert record["answers"]["better_version"]["value"] == slot
     _assert_no_secret_or_bytes(env["out"], env["ledger"])
-
-
-@pytest.mark.parametrize("slot", ["first", "second"])
-def test_compare_reverts_a_slot_that_wins_both_orders(env, capsys, monkeypatch, slot):
-    fake = _use(monkeypatch, FakeSystemOne(choose=lambda _names: slot))
-    code, run = _compare(env, capsys, fake, "muddy", "good")
-    assert code == 1 and run["decision"] == "REVERT"
-    assert any(r.startswith("position_bias") for r in run["reasons"])
 
 
 def test_compare_reverts_a_regression(env, capsys, monkeypatch):
@@ -700,7 +738,7 @@ def test_compare_promotes_a_tie_only_with_a_hygiene_gain(env, capsys, monkeypatc
 
 
 def test_compare_reverts_when_after_wins_only_once(env, capsys, monkeypatch):
-    answers = iter(["second", "tie"])
+    answers = iter(["candidate_b", "tie"])
     fake = _use(monkeypatch, FakeSystemOne(choose=lambda _names: next(answers)))
     code, run = _compare(env, capsys, fake, "good", "good")
     assert code == 1 and run["decision"] == "REVERT"
@@ -736,7 +774,7 @@ def test_compare_without_credentials_is_degraded(env, capsys, monkeypatch):
 def test_select_best_rule(winners, gain, regressed, decision) -> None:
     orders = []
     for winner, order in zip(winners, visual_review.ORDERS):
-        slot = "tie" if winner == "tie" else ("first" if order[0] == winner else "second")
+        slot = {order[0]: "candidate_a", order[1]: "candidate_b", "tie": "tie"}[winner]
         orders.append({"order": "/".join(order), "slot": slot, "winner": winner})
     assert visual_review.decide(orders, gain, regressed)[0] == decision
 
@@ -1035,7 +1073,7 @@ def test_crops_from_an_earlier_run_are_cleared_in_every_mode(env, capsys, monkey
 def test_select_best_last_rule_reverts_a_split_that_no_other_rule_names(winners) -> None:
     orders = []
     for winner, order in zip(winners, visual_review.ORDERS):
-        slot = "tie" if winner == "tie" else ("first" if order[0] == winner else "second")
+        slot = {order[0]: "candidate_a", order[1]: "candidate_b", "tie": "tie"}[winner]
         orders.append({"order": "/".join(order), "slot": slot, "winner": winner})
     decision, reasons = visual_review.decide(orders, True, False)
     assert decision == "REVERT"
@@ -1085,47 +1123,3 @@ def test_score_questions_are_weighted_by_the_rubric(env, capsys, monkeypatch):
     assert run["scores"]["system1"] != pytest.approx(5.0 * 6 / 7), "not an unweighted mean"
     (hierarchy,) = [s for s in run["system1"]["scores"] if s["question"] == "hierarchy"]
     assert hierarchy["score"] == 0.0 and hierarchy["weight"] == 0.2
-
-
-def test_compare_with_a_reference_sends_it_first_in_both_orders(env, capsys, monkeypatch):
-    fake = _use(
-        monkeypatch,
-        FakeSystemOne(choose=lambda names: "second" if names[2] == "after" else "first"),
-    )
-    fake.names = {
-        _sha(env["reference"].read_bytes()): "reference",
-        _sha(env["muddy"].read_bytes()): "before",
-        _sha(env["good"].read_bytes()): "after",
-    }
-    code, summary = _run_main(
-        [
-            "compare",
-            "--view",
-            "ref",
-            "--before",
-            str(env["muddy"]),
-            "--after",
-            str(env["good"]),
-            "--reference",
-            str(env["reference"]),
-            "--out-root",
-            str(env["out"]),
-            "--ledger-dir",
-            str(env["ledger"]),
-        ],
-        capsys,
-    )
-    assert code == 0 and summary["decision"] == "PROMOTE"
-    assert [fake.image_names(r) for r in fake.requests] == [
-        ["reference", "before", "after"],
-        ["reference", "after", "before"],
-    ]
-    for request in fake.requests:
-        assert "Image 1 is the design reference" in fake.body(request)["state"]
-    run = json.loads((env["out"] / "ref" / "compare-run.json").read_text(encoding="utf-8"))
-    assert run["inputs"]["reference"]["sha256"] == _sha(env["reference"].read_bytes())
-    assert [c["role"] for c in run["orders"][1]["call"]["images"]] == [
-        "reference",
-        "after",
-        "before",
-    ]

@@ -1,6 +1,6 @@
 {
   "schema": "infiquetra.reviews.visual-rubric/v1",
-  "version": "2026-11-29.1",
+  "version": "2026-12-02.1",
   "description": "Default System-1 visual rubric for visual_review.py evaluate and compare. Calibration changes belong in this file; the script reads every threshold, weight and question from it.",
   "provider": {
     "default": "liquid",
@@ -41,7 +41,7 @@
     "pair": "You are reviewing a user interface screenshot against its design reference. Image 1 is the design reference. Image 2 is the candidate implementation. Judge the candidate (image 2); use the reference only as the intended design.",
     "candidate": "You are reviewing one user interface screenshot, the candidate implementation. Locate defects in this image only.",
     "zoom": "You are inspecting a zoomed crop cut from a user interface screenshot, around a region where a defect was reported.",
-    "compare": "You are choosing between two versions of the same user interface screen. {reference_note}The two versions are called first and second, in the order the images are given. Judge only which version is the better implementation."
+    "compare": "You are choosing between two versions of the same user interface screen. {reference_note} Judge only which candidate is the better implementation."
   },
   "questions": {
     "pair": {
@@ -186,8 +186,8 @@
         "type": "choice",
         "instructions": "Which version is the better implementation of this screen?",
         "criteria": {
-          "first": "The first version is clearly better",
-          "second": "The second version is clearly better",
+          "candidate_a": "The clearly better implementation is Candidate A",
+          "candidate_b": "The clearly better implementation is Candidate B",
           "tie": "Neither version is clearly better"
         }
       }

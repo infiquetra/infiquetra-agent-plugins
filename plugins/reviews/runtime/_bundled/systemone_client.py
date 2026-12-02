@@ -1,10 +1,10 @@
 # --- generated bundle stamp: do not edit ---
 # generated-by: scripts/bundle_fleet_module.py
-# source-version: 0.36.0
+# source-version: 0.36.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/systemone_client.py
-# source-sha256: 6cf485491e381379c4d3d32a8ebf10c9e356bdca4d3ad90900a2e079e1f831a6
-# output-sha256: 6cf485491e381379c4d3d32a8ebf10c9e356bdca4d3ad90900a2e079e1f831a6
+# source-sha256: 490c1649e093cce48f3d6060f8c90533deb23395c491e360b918e588882126de
+# output-sha256: 490c1649e093cce48f3d6060f8c90533deb23395c491e360b918e588882126de
 # --- end generated bundle stamp ---
 """Multimodal System One client for Liquid Decisions and TypeSafe (issue #382).
 
@@ -913,7 +913,9 @@ def _optional_str(answer: Mapping[str, Any], key: str, name: str) -> str | None:
     return value
 
 
-def parse_answer(key: str, raw: Any, question: Mapping[str, Any]) -> Answer:
+def parse_answer(
+    key: str, raw: Any, question: Mapping[str, Any], *, provider: str = PROVIDER_LIQUID
+) -> Answer:
     """Parse one answer against the question that asked for it."""
     if not isinstance(raw, Mapping):
         raise _bad(key, "is not a mapping")
@@ -1031,9 +1033,10 @@ def parse_answer(key: str, raw: Any, question: Mapping[str, Any]) -> Answer:
         confidence = _optional_fraction(raw, key, "confidence")
         raw_box = raw.get("box")
         if raw_box is None:
-            # Liquid returns box=null when found < 0.5. Anything else is a
-            # schema this client does not know.
-            if found is None or found >= 0.5:
+            # TypeSafe can report absence with the null box alone.
+            if (found is None and provider != PROVIDER_TYPESAFE) or (
+                found is not None and found >= 0.5
+            ):
                 raise _bad(key, "box is null without a found probability under 0.5")
             return Answer(key=key, type=kind, value=None, found=found, confidence=confidence)
         if found is not None and found < 0.5:
@@ -1071,7 +1074,9 @@ def parse_answer(key: str, raw: Any, question: Mapping[str, Any]) -> Answer:
     raise _bad(key, f"has unknown type {_clip(kind)}")
 
 
-def parse_answers(raw: Any, questions: Mapping[str, Any]) -> dict[str, Answer]:
+def parse_answers(
+    raw: Any, questions: Mapping[str, Any], *, provider: str = PROVIDER_LIQUID
+) -> dict[str, Answer]:
     """Parse every answer; an answer missing, extra or malformed is an error."""
     if not isinstance(raw, Mapping):
         raise SystemOneProtocolError("the response has no 'answers' mapping")
@@ -1081,7 +1086,10 @@ def parse_answers(raw: Any, questions: Mapping[str, Any]) -> dict[str, Answer]:
         raise SystemOneProtocolError(f"the response has no answer for {_clip_names(missing)}")
     if extra:
         raise SystemOneProtocolError(f"the response answers unasked keys {_clip_names(extra)}")
-    return {key: parse_answer(key, raw[key], questions[key]) for key in questions}
+    return {
+        key: parse_answer(key, raw[key], question, provider=provider)
+        for key, question in questions.items()
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -1271,7 +1279,7 @@ def ask(
                 provider=provider,
                 requested_model=prepared.model,
                 resolved_model=str(hit.get("resolved_model") or ""),
-                answers=parse_answers(hit.get("raw_answers"), questions),
+                answers=parse_answers(hit.get("raw_answers"), questions, provider=provider),
                 raw_answers=dict(hit.get("raw_answers") or {}),
                 usage=dict(hit.get("usage") or {}),
                 budget=prepared.budget,
@@ -1334,7 +1342,7 @@ def ask(
             retry_after=lambda exc: getattr(exc, "retry_after", None),
             sleep=_bounded_sleep,
         )
-        answers = parse_answers(parsed.get("answers"), questions)
+        answers = parse_answers(parsed.get("answers"), questions, provider=provider)
     except _Timeout as exc:
         raise _without_key(
             SystemOneTimeoutError(str(exc), provider=provider, attempts=attempts), key

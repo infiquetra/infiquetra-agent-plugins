@@ -564,10 +564,14 @@ def load_rubric(path: Path) -> dict:
     compare = _section(questions, "compare", "rubric questions")
     _check_questions(compare, "questions.compare", frozenset({"choice"}))
     for key, question in compare.items():
-        if set(question.get("criteria") or {}) != {"first", "second", "tie"}:
+        criteria = question.get("criteria")
+        if not isinstance(criteria, dict) or set(criteria) != {"candidate_a", "candidate_b", "tie"}:
             raise VisualInputError(
-                f"rubric questions.compare.{key} criteria must be exactly first, second and tie"
+                f"rubric questions.compare.{key} criteria must be exactly "
+                "candidate_a, candidate_b and tie"
             )
+        if not all(isinstance(text, str) and text.strip() for text in criteria.values()):
+            raise VisualInputError(f"rubric questions.compare.{key} needs text for each choice")
     provider = _section(data, "provider")
     if provider.get("default") not in PROVIDER_NAMES:
         raise VisualInputError("rubric provider.default must be liquid or typesafe")
@@ -1384,10 +1388,7 @@ def _configure_compare(parser: argparse.ArgumentParser) -> None:
 
 
 def _winner(answer: Any, order: tuple[str, str]) -> str:
-    slot = answer.value
-    if slot == "tie":
-        return "tie"
-    return order[0] if slot == "first" else order[1]
+    return {"candidate_a": order[0], "candidate_b": order[1], "tie": "tie"}[answer.value]
 
 
 def decide(orders: Sequence[dict], hygiene_gain: bool, hygiene_regressed: bool) -> tuple[str, list]:
@@ -1456,12 +1457,15 @@ def _run_compare(args: argparse.Namespace) -> int:
         provider, model = _provider_and_model(args, rubric)
         _require_key(provider)
         cache_dir = _cache_dir(args)
-        if reference is not None:
-            note = "Image 1 is the design reference, and images 2 and 3 are the two versions. "
-        else:
-            note = "Images 1 and 2 are the two versions. "
+        image_a, image_b = (2, 3) if reference is not None else (1, 2)
+        note = "Image 1 is the design reference. " if reference is not None else ""
+        note += f"Candidate A is Image {image_a}. Candidate B is Image {image_b}."
         state = rubric["state"]["compare"].replace("{reference_note}", note)
         questions = rubric["questions"]["compare"]
+        for question in questions.values():
+            criteria = question["criteria"]
+            for slot, image_number in (("candidate_a", image_a), ("candidate_b", image_b)):
+                criteria[slot] = f"{criteria[slot]} (Image {image_number})"
         key = next(iter(questions))
         sides = {"before": before, "after": after}
         orders, recorded = [], []
