@@ -1,5 +1,6 @@
 ---
 name: deploy-state
+disable-model-invocation: true
 description: Infiquetra tag-promotion deployment. Mint a policy tag, report environment drift, preview release notes, or prepare a hotfix. Use for deploy, deploy-status, deploy-notes, and deploy-hotfix.
 metadata:
   compatibility: python>=3.12

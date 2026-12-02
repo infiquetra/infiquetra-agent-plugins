@@ -1,5 +1,6 @@
 ---
 name: agent-launcher
+disable-model-invocation: true
 description: Create coding-agent sessions with the local agents wrapper in the Herdr app, then operate them with hc. The package also holds the SDLC roles prompts and a headless sandboxed review command.
 ---
 

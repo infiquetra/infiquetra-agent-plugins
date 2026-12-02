@@ -1,6 +1,6 @@
 ---
 name: brainstorm
-description: Deep-dive one chosen Infiquetra idea into a right-sized requirements document before planning.
+description: Turn one selected product or engineering idea into a requirements document. Resolve scope, tradeoffs, and acceptance criteria with the operator.
 ---
 
 # Brainstorm

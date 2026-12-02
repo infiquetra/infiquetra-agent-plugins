@@ -1,8 +1,7 @@
 # Agent-launcher portable-doc mutation proof
 #
-# Re-graded 2026-11-29 when agent-launcher 3.1.0 added the --security-audit
-# launch contract for Codex Daybreak Blue and Claude Opus 5.5 sessions (#370),
-# preserving the herdr-app, hc, roles, and headless-review surface from 3.0.0.
+# Re-graded 2026-12-02 when agent-launcher 3.1.1 added explicit invocation
+# frontmatter. All six skill mutations and five README mutations were caught.
 # tests/test_agent_launcher_rule_audit.py grades these bytes in process:
 # every mutation class below flips the guard, and the committed bytes pass.
 #
@@ -21,5 +20,5 @@
 #   a required command removed -> killed.
 #   legacy herdr agent re-inserted -> killed.
 #
-plugins/agent-launcher/skills/agent-launcher/SKILL.md sha256:c519eaed8df6d82737e3861ac97eea619fdb87d142cff9996641a7eaa2e3f922
+plugins/agent-launcher/skills/agent-launcher/SKILL.md sha256:9f8af6bab0552c916ec056e542b900a42780253ea1e623e234d0a762946384bd
 plugins/agent-launcher/README.md sha256:81f6e82e50f53e313928c16494d5060f31ce02a987c4104e59fc58d694e80d1f

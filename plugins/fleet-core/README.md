@@ -14,7 +14,7 @@ and the retirement of the former model registry.
 
 | Path | What it is |
 |---|---|
-| [`plugin.json`](plugin.json) | Agent Plugins manifest. Version `0.36.1`. |
+| [`plugin.json`](plugin.json) | Agent Plugins manifest. Version `0.37.0`. |
 | [`CHANGELOG.md`](CHANGELOG.md) | Version history |
 | [`DEFERRED.md`](DEFERRED.md) | Excluded modules and retired data files |
 | [`scripts/jev.py`](scripts/jev.py) | Command-line tool for the judgment verbs |
@@ -41,7 +41,6 @@ and the retirement of the former model registry.
 | `systemone_client.py` | Multimodal System One client for Liquid Decisions (`d1.2-ultra`, `d1.2`) and, with explicit opt-in for images, TypeSafe. Checks the image budget before any request and parses box and boxes answers. |
 | `visual_verdict_log.py` | Append-only visual verdict and override ledger plus the visual answer cache. Stores image digests and dimensions, never image data. |
 | `jev_sweep.py` | Applies a question bank to a set of inputs to identify which need review. |
-| `jev_eval.py` | Scores recorded answers against labels, by confidence band. |
 | `jev_widen.py` | Widen-only union: a pattern floor a model may raise and may not lower. |
 
 The data file beside the modules is `staffing.json` (palette, work shapes,

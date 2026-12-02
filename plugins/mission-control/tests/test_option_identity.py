@@ -526,7 +526,7 @@ def test_unsafe_reference_query_removed_from_mission_control() -> None:
     reference = (
         Path(__file__).resolve().parent.parent
         / "skills"
-        / "board"
+        / "board-ops"
         / "references"
         / "graphql-queries.md"
     )

@@ -120,15 +120,17 @@ The sweep only points and never blocks or clears, so adversarial screening does 
 
 ## 4. Measuring a judgment before trusting it
 
-Ship every judgment in suggest mode with its verdict logged, and log operator overrides beside the verdicts. After roughly thirty real uses of a decision, run the harness:
+Ship each judgment in suggest mode and record operator overrides beside its verdicts.
+After roughly thirty labeled decisions, join verdicts and labels on `decision_id`
+and compare agreement within each confidence band.
 
-```bash
-uv run python plugins/fleet-core/scripts/jev.py eval --cached <recorded answers>
-```
+| Confidence | Decision |
+|---|---|
+| 0.0 ≤ p < 0.6 | Escalate to the operator. |
+| 0.6 ≤ p < 0.8 | Confirm the suggestion. |
+| 0.8 ≤ p ≤ 1.0 | Act when agreement supports automation under the gate's policy. |
 
-It reports agreement overall and per confidence band. The decision then stays advisory, becomes automatic above a band, or is removed — and whichever happens is recorded in `docs/engineering-journal/LEARNINGS.md`.
-
-The harness reads either a list of records carrying `id`, `state`, `questions`, `answer`, `label` and `resolved_model`, or the verdict log itself, joining answers to labels on `decision_id`. Default confidence bands are below 0.6, 0.6 up to 0.8, and 0.8 and above.
+Record the evidence and resulting policy in `docs/engineering-journal/LEARNINGS.md`.
 
 ---
 

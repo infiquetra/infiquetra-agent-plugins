@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.23.0] - 2026-12-02
+
+- Consolidate eight skills into `issues`, `board-ops`, and the explicitly
+  invoked `board-admin`. Move detailed instructions into references. Keep the
+  command-line tool and the `/issue`, `/board`, `/metrics`, and `/triage`
+  Claude commands.
+- Refresh mappings and workflow schema from infiquetra-sdlc revision
+  `6f1908faf6476cf23542f0f2de5d3a351d4cfb27` and read the field census for all
+  17 boards. Galdris is Project #25 and Project #17 is AI Research Lab.
+
 ## [2.22.0] - 2026-11-28
 
 - Add `audit-ingest` to preview and file validated security audit findings. Confirmed

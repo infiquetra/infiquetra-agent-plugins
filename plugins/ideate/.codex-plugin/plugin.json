@@ -1,6 +1,6 @@
 {
   "name": "ideate",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Generates and critically evaluates grounded product, architecture, and workflow ideas, then writes a ranked ideation artifact under docs/ideation/.",
   "author": {
     "name": "Infiquetra",

@@ -9,7 +9,6 @@ reason on standard error.
     jev ask --state-file state.json --noul '...' --dry-run
     jev tier --state '{"task": {"description": "rename a variable across 12 files",
                                 "default_tier": "sonnet/medium"}}'
-    jev eval --cached docs/analysis/2026-09-18-typesafe-jev-research-inputs/
 
 ``--dry-run`` prints the request body and makes no call.  The body never carries
 the credential -- it lives only in the ``Authorization`` header -- so the dry run
@@ -56,7 +55,6 @@ def _load_sibling(name: str):
     return loaded
 
 typesafe_client = _load_sibling("typesafe_client")
-jev_eval = _load_sibling("jev_eval")
 jev_log = _load_sibling("jev_log")
 jev_sweep = _load_sibling("jev_sweep")
 jev_verbs = _load_sibling("jev_verbs")
@@ -166,18 +164,6 @@ def _run_ask(args: argparse.Namespace, questions: dict[str, object]) -> int:
     return 0
 
 
-def _run_eval(args: argparse.Namespace) -> int:
-    try:
-        report = jev_eval.evaluate_path(Path(args.cached), question_key=args.question_key)
-    except jev_eval.EvalInputError as exc:
-        return _fail(str(exc))
-    if args.json:
-        _emit(report.to_dict())
-    else:
-        print(report.render())
-    return 0
-
-
 class _Usage(Exception):
     """A sweep flag is missing, unreadable, or not the shape the command accepts."""
 
@@ -253,23 +239,11 @@ def build_parser() -> argparse.ArgumentParser:
     sweep.add_argument("--repo", default="local", help="repository name recorded on each verdict")
     sweep.add_argument("--head", default="unknown", help="head revision recorded on each verdict")
 
-    evaluate = sub.add_parser("eval", help="score recorded answers against labels")
-    evaluate.add_argument(
-        "--cached", required=True, help="a recorded-answers file or a directory holding one"
-    )
-    evaluate.add_argument(
-        "--question-key", help="score one question out of each record's answer map"
-    )
-    evaluate.add_argument("--json", action="store_true", help="emit JSON rather than text")
-
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-
-    if args.verb == "eval":
-        return _run_eval(args)
 
     if args.verb == "sweep":
         return _run_sweep(args)

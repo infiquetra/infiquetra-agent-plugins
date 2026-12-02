@@ -70,7 +70,8 @@ When the user invokes `/issue`:
 4. If multiple artifacts match, ask the user to choose; do not guess.
 5. If the user gives `--maturity`, pass it through to `issue prepare --maturity`.
 6. If creating from an existing prepared draft, run `issue create-prepared`; show the mutation plan and require confirmation unless the user explicitly requested the confirmed mutation.
-7. If target team or project is ambiguous, ask. Do not guess between the active teams (Asgard and CAMPPS).
+7. Resolve the project's board with `flow discover-project --repo <repo>` and
+   `config show`. Keep the team and board separate. If either is ambiguous, ask.
 8. Ensure the prepared issue is self-contained for the receiving team.
 9. Suggest `/plan <issue>` for `idea-ready` or `requirements-ready`, and `continue <published source>` for `plan-ready` or `resume-ready`.
 10. Do not hand-write actionable issue template bodies in this command; route source text through

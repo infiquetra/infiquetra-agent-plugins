@@ -7,8 +7,8 @@ The ten-client records dated 2026-08-22 describe the derived UniFi package at
 infiquetra-claude-plugins at commit acc99fe7. When this note was written,
 no ten-client run and no post-activation readback had been made against 2.0.7.
 The ten-client run was made on 2026-09-22 and is recorded in
-[2026-09-22-unifi-compatibility-matrix.md](2026-09-22-unifi-compatibility-matrix.md),
-which is the current matrix for the package that ships. No post-activation
+[the historical 2.0.7 compatibility matrix](2026-09-22-unifi-compatibility-matrix.md).
+For 2.0.8, see the [release notice](2026-12-02-unifi-compatibility-notice.md). No post-activation
 readback has been made.
 
 A compatibility matrix binds to the package version. A version bump without a

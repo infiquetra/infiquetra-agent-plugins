@@ -57,7 +57,7 @@ SOURCE_MODEL = "model"
 SOURCE_BOTH = "both"
 
 # The content labels the labels reference documents for the auto-label rules
-# (plugins/mission-control/skills/labels/references/labels-reference.md:160-169).
+# (plugins/mission-control/skills/board-admin/references/labels-reference.md).
 # The issue-type labels those rules also apply are deliberately absent: the issue
 # type is the prepare path's judgment, not the labels path's (plan R14a).
 CONTENT_LABELS: tuple[str, ...] = (

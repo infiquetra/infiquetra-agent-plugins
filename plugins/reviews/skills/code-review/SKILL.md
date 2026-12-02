@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Review a diff or pull request on a standalone git range and write C1 grades into a packet directory. Use when someone asks to review this PR, do a code review, check a diff, or grade a change. Suggest security-review for a repository security audit, doc-review for a plan, spec, or issue, and review-setup when review tools or the Semgrep rule-pack digest are missing.
+description: Review a diff or pull request on a standalone Git range. Record findings, verification evidence, and C1 grades in the review packet.
 ---
 
 # Code Review

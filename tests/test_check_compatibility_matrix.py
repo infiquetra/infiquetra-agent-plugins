@@ -1544,12 +1544,10 @@ class NoticeStatusTest(unittest.TestCase):
 class CurrentMatrixReportTest(unittest.TestCase):
     """The per-package 'current matrix: yes/none' line the summary prints."""
 
-    def test_unifi_has_a_current_matrix(self) -> None:
-        # The 2026-09-22 ten-client run assessed 2.0.7, so the report must say
-        # so. This case asserted `none` while unifi's only non-superseded
-        # compatibility document was the authored-cut notice.
+    def test_unifi_2_0_8_awaits_its_own_assessment(self) -> None:
+        # The September ten-client assessment is historical evidence for 2.0.7.
         lines = ccm.current_matrix_report(ROOT)
-        self.assertIn("unifi: current matrix: yes", lines)
+        self.assertIn("unifi: current matrix: none", lines)
 
     def test_a_package_with_no_current_matrix_reports_none(self) -> None:
         # reviews has no compatibility document yet. It is the standing example
@@ -1616,7 +1614,7 @@ class CLIWiringTest(unittest.TestCase):
         self.assertIn("Current matrix by package:", printed)
         # reviews is the standing "none" case after house-style left the catalog.
         self.assertIn("reviews: current matrix: none", printed)
-        self.assertIn("unifi: current matrix: yes", printed)
+        self.assertIn("unifi: current matrix: none", printed)
 
 
 class MatrixDiscoveryTest(unittest.TestCase):

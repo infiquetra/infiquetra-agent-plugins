@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.0] - 2026-12-02
+
+- Retired the `team-scaffold` skill and its repository generator.
+- The six remaining skills install in the home-lab repository. Invoke
+  `inventory-sync` and `monitoring-guard` by name in Claude Code and Codex.
+
 ## [1.3.0] - 2026-11-27
 
 ### Added

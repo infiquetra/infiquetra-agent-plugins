@@ -20,7 +20,7 @@ All 12 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole 
 
 ## Tooling
 
-- [Port descriptors](ports/README.md) declare each installable package's identity, scope, and assessment settings.
+- [Port descriptors](ports/README.md) declare each installable package's identity, scope, explicit-only skills, and assessment settings.
 - [Porting runbook](docs/runbooks/portable-plugin-port.md): The checklist for porting a plugin into the catalog, derived from the UniFi pilot.
 
 ## Packages
@@ -32,7 +32,7 @@ All 12 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole 
 - [home-lab-ops](plugins/home-lab-ops/README.md) supports cluster and infrastructure operations in the home-lab repository.
 - [ideate](plugins/ideate/README.md) generates and evaluates project ideas.
 - [investigate](plugins/investigate/README.md) traces failures to their causes.
-- [mission-control](plugins/mission-control/README.md) manages issues and the 16 project boards.
+- [mission-control](plugins/mission-control/README.md) files issues and operates the 17 project boards. Invoke board-admin explicitly for labels, metrics, or milestones.
 - [plan](plugins/plan/README.md) breaks changes into verifiable units of work.
 - [reviews](plugins/reviews/README.md) supports code, security, and document reviews.
 - [strategy](plugins/strategy/README.md) maintains a repository's strategy document.

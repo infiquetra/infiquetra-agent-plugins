@@ -1,8 +1,0 @@
----
-all:
-  children:
-    orchestrator_vms:
-      hosts:
-        hermes.infiquetra.com:
-          ansible_host: 10.220.1.69
-          ansible_user: agent

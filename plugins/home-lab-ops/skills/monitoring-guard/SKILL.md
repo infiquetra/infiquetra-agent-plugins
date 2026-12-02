@@ -1,5 +1,6 @@
 ---
 name: monitoring-guard
+disable-model-invocation: true
 description: Validates Prometheus metrics, Grafana dashboards, and the monitoring stack configuration to prevent silent breakage when exporter versions change
 metadata:
   when_to_use: |

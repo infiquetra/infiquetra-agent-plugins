@@ -1,5 +1,6 @@
 ---
 name: ideate
+disable-model-invocation: true
 description: Generate and critically evaluate grounded Infiquetra product, architecture, or workflow ideas. Multi-agent divergent→convergent engine — generate many, critique all, explain survivors only. Triggers on "ideate on X", "give me ideas", "what should I improve", "surprise me", "what would you change".
 ---
 

@@ -1,15 +1,15 @@
 # mission-control portable package
 
 Portable Agent Plugins 1.0 package for managing the software development
-lifecycle on Infiquetra's 16 active per-project `stage_flow` boards,
-#4 and #10–#24 (upstream plugin version 2.21.0).
+lifecycle on Infiquetra's 17 active per-project `stage_flow` boards,
+#4 and #10–#25 (upstream plugin version 2.21.0).
 This tree is authored in this repository from the import of
 `infiquetra-claude-plugins` (a retired, archived repository; this one is the only
-plugin source) at `acc99fe7`. The package version is 2.22.0.
+plugin source) at `acc99fe7`. The package version is 2.23.0.
 It does not ship `PROVENANCE.json`; the pin is the changelog entry above
 the 2.21.0 history.
 
-The shared CLI is `scripts/sdlc_manager.py`. Eight Agent Skills document
+The shared CLI is `scripts/sdlc_manager.py`. Three Agent Skills document
 slices of it. Claude-only files live under `com.infiquetra.claude/`.
 
 `/issue [type]` is the Claude command for issue creation. The script verbs
@@ -28,7 +28,7 @@ are `issue prepare` and `issue create-prepared`.
 | `scripts/sync_template_docs.py` | Regenerates the issue-template reference from infiquetra-sdlc |
 | `scripts/executor_profile_lint.py` | Executor-profile lint over the bundled tier palette |
 | `scripts/triage_suggest.py` | Advisory triage judgments; imported by the CLI, not a second entrypoint |
-| `skills/` | The eight skills below |
+| `skills/` | The three skills below |
 | `config/` | Vendored board and workflow configuration |
 | `com.infiquetra.claude/` | Claude adapter: manifest, four commands, `sdlc-operator` agent |
 | `tests/` | This package's pytest suite |
@@ -37,14 +37,13 @@ are `issue prepare` and `issue create-prepared`.
 
 | Skill | Activates when... |
 |---|---|
-| `board` | Board review, item movement, WIP analysis, standup prep |
-| `flow` | Project field assignment, sub-issue link and unlink, label verification, and card validation |
-| `issues` | Issue creation, the five issue types, and prepared drafts |
-| `labels` | Label deployment, audit, and auto-label rules |
-| `metrics` | Cycle time, throughput, and WIP age |
-| `milestones` | Objective milestones: create, list, progress, and linking |
-| `rollout` | Rollout status, gap analysis, and SDLC deployment |
-| `triage` | Recommend a type label and place an existing issue on a board |
+| [`issues`](skills/issues/SKILL.md) | Issue creation, the five issue types, prepared drafts, and Team Mimir intake |
+| [`board-ops`](skills/board-ops/SKILL.md) | Triage, board discovery, card movement, project fields, sub-issue links, and standup |
+| [`board-admin`](skills/board-admin/SKILL.md) | Explicit requests for label administration, metrics, and milestones |
+
+Use `config show` for current board keys and `flow discover-project --repo <repo>`
+for repository routing. The four Claude commands remain `/issue`, `/board`,
+`/triage`, and `/metrics`.
 
 ## How a harness runs it
 

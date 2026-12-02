@@ -9,14 +9,12 @@ and blockers.
 ## Usage
 
 ```
-/board --project <campps|sovereign-circuit|company|argus|talaria|agent-platform|home-lab|eve-mimir|cognitive-ai-research|ai-native-engine>
+/board --project <board>
 ```
 
 ## Arguments
 
-- `--project` (required) - Active per-project board key (`campps`, `sovereign-circuit`, `company`,
-  `argus`, `talaria`, `agent-platform`, `home-lab`, `eve-mimir`, `cognitive-ai-research`, or
-  `ai-native-engine`). No default; the command errors with the active-board list if omitted.
+- `--project` (required) - Active project board key from `config show`.
 
 ## What This Does
 
@@ -39,6 +37,7 @@ and blockers.
 ```bash
 SCRIPT="$CLAUDE_PLUGIN_ROOT/scripts/sdlc_manager.py"
 
+python3 "$SCRIPT" config show
 python3 $SCRIPT board view --project agent-platform
 python3 $SCRIPT board wip --project agent-platform
 ```
@@ -49,12 +48,12 @@ Replace `agent-platform` with any active per-project board key.
 
 When the user invokes `/board --project <project>`:
 
-1. Require an explicit `--project`. If omitted, error and list the active per-project boards;
-   never default to a board.
+1. Use `config show` to resolve the active project key. If `--project` is
+   omitted, list the active boards and ask for a key.
 2. Run `board view --project <project>`.
 3. Run `board wip --project <project>`.
 4. Summarize items by status, WIP violations, blockers, and aging work.
 5. Suggest concrete follow-up actions when useful: standup prep, move cards, or dry-run archive.
 
-Use the `board` skill for detailed board operations or the `sdlc-operator` agent for
+Use the `board-ops` skill for detailed board operations or the `sdlc-operator` agent for
 multi-step workflows.

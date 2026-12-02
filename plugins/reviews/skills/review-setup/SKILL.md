@@ -1,5 +1,6 @@
 ---
 name: review-setup
+disable-model-invocation: true
 description: Survey the pinned review tools on this machine, record the Semgrep rule-pack digest, and build the offline pip-audit and npm-audit advisory snapshots from local OSV databases. Use when someone asks to set up review tools, check scanner pins, build advisory snapshots, or install the tools a review needs. Suggest code-review for a diff or pull request, security-review for a repository security audit, and doc-review for a plan, spec, or issue.
 ---
 

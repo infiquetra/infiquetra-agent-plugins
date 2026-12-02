@@ -939,6 +939,27 @@ class CommittedDescriptorTest(unittest.TestCase):
 class InstallationTierTest(unittest.TestCase):
     """Schema 5 tiers and the harness map. A package cannot leave the full tier."""
 
+    def test_explicit_only_entries_are_unique_packaged_skill_names(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "ports/example.json"
+            skill = root / "plugins/example/skills/desk"
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").touch()
+            for value in ("desk", [None], [""], ["   "], ["desk", "desk"],
+                          ["missing"], ["../desk"], ["skills/desk"]):
+                with self.subTest(value=value), self.assertRaisesRegex(
+                    port_config.PortConfigError, "explicit_only_skills"
+                ):
+                    doc = authored(installation={"tiers": ["full"], "explicit_only_skills": value})
+                    port_config.parse(doc, root=root, path=path)
+            path.parent.mkdir()
+            path.write_text(json.dumps(authored(installation={
+                "tiers": ["full"], "explicit_only_skills": ["desk"],
+            })))
+            self.assertEqual(port_config.package_explicit_only_skills(root, "example"), ("desk",))
+            self.assertEqual(port_config.package_explicit_only_skills(root, "other"), ())
+
     def test_installation_is_optional_and_full_is_required_when_present(self) -> None:
         self.assertEqual(parse(minimal()).installation_tiers, ())
         document = minimal()

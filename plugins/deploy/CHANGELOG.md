@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.6] - 2026-12-02
+
+- Expose the deployment skill by explicit invocation.
+
 ## [0.2.5] - 2026-11-19
 
 ### Changed

@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Plan a change when asked to plan, break down, sequence, or decide how to build it. Read the code first, record decisions and non-goals, and save a plan file only when the work spans units or sessions.
+description: Plan an implementation when asked how to build a change, break it down, or sequence the work. Read the code and record decisions, dependencies, and verification steps.
 metadata:
   compatibility: python>=3.12
 ---

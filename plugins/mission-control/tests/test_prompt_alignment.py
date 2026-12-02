@@ -45,7 +45,7 @@ def test_sdlc_manager_metadata_and_marketplace_entry_match() -> None:
 
     assert plugin_json["name"] == "mission-control"
     assert (
-        plugin_json["version"] == "2.22.0"
+        plugin_json["version"] == "2.23.0"
     )  # 2.21.1: authored cut in this catalog; upstream at the import pin is 2.21.0.
     # 2.21.0: the Mount Olympus status vocabulary leaves agent-facing prose
     # and the board move --status help (issue 1042). Predecessor 2.20.0:
@@ -94,16 +94,16 @@ def test_issue_type_reference_uses_current_template_labels() -> None:
 
 def test_field_first_hierarchy_guidance_is_consistent() -> None:
     issue_skill = _read(PLUGIN_ROOT / "skills/issues/SKILL.md")
-    flow_skill = _read(PLUGIN_ROOT / "skills/flow/SKILL.md")
-    milestone_skill = _read(PLUGIN_ROOT / "skills/milestones/SKILL.md")
-    rollout_hierarchy = _read(PLUGIN_ROOT / "skills/rollout/references/work-hierarchy.md")
+    flow_reference = _read(PLUGIN_ROOT / "skills/board-ops/references/flow-commands.md")
+    milestone_reference = _read(PLUGIN_ROOT / "skills/board-admin/references/objective-workflow.md")
+    work_hierarchy = _read(PLUGIN_ROOT / "skills/board-admin/references/work-hierarchy.md")
 
     assert "5-type issue" in issue_skill
     assert "Objective is an `Objective` project-field option" in issue_skill
-    assert "flow unlink-sub-issue" in flow_skill
-    assert "Create the Objective issue" not in milestone_skill
-    assert "Capability issue (top-level)" in rollout_hierarchy
-    assert "Objective issue + project field option" not in rollout_hierarchy
+    assert "flow unlink-sub-issue" in flow_reference
+    assert "Create the Objective issue" not in milestone_reference
+    assert "Capability issue (top-level)" in work_hierarchy
+    assert "Objective issue + project field option" not in work_hierarchy
 
 
 def test_operator_prompt_honors_the_card_contract_split() -> None:
@@ -140,8 +140,8 @@ def test_triage_command_uses_project_fields_and_current_actionable_labels() -> N
 
 
 def test_label_docs_mark_legacy_auto_label_rules_as_fallback() -> None:
-    skill = _read(PLUGIN_ROOT / "skills/labels/SKILL.md")
-    reference = _read(PLUGIN_ROOT / "skills/labels/references/labels-reference.md")
+    skill = _read(PLUGIN_ROOT / "skills/board-admin/SKILL.md")
+    reference = _read(PLUGIN_ROOT / "skills/board-admin/references/labels-reference.md")
 
     assert "legacy fallback behavior" in skill
     assert "legacy fallback labels" in skill
@@ -151,7 +151,7 @@ def test_label_docs_mark_legacy_auto_label_rules_as_fallback() -> None:
 
 
 def test_prepared_issue_guidance_routes_natural_language_creation() -> None:
-    skill = _read(PLUGIN_ROOT / "skills/issues/SKILL.md")
+    skill = " ".join(_read(PLUGIN_ROOT / "skills/issues/SKILL.md").split())
     create_command = _read(ADAPTER / "commands/issue.md")
     readme = _read(PLUGIN_ROOT / "README.md")
 
@@ -188,7 +188,7 @@ def test_asgard_campps_model_retires_olympus_as_active_target() -> None:
     schema = json.loads(_read(PLUGIN_ROOT / "config/sdlc-schema.json"))
     roles = schema["work_hierarchy"]["roles"]
 
-    assert schema["schema_version"] == "2026-11-26"
+    assert schema["schema_version"] == "2026-11-29"
     assert roles["objective"]["project_view_group_by"] == "Objective"
     assert roles["outcome"]["required_by_default"] is False
     assert roles["capability"]["default_parent_role"] is None
@@ -218,7 +218,7 @@ def test_asgard_campps_model_retires_olympus_as_active_target() -> None:
     active_surfaces = [
         PLUGIN_ROOT / "config/sdlc-schema.json",
         PLUGIN_ROOT / "scripts/sdlc_manager.py",
-        PLUGIN_ROOT / "skills/board/references/kanban-workflow.md",
+        PLUGIN_ROOT / "skills/board-ops/references/kanban-workflow.md",
         PLUGIN_ROOT / "skills/issues/SKILL.md",
         ADAPTER / "commands/issue.md",
         ADAPTER / "commands/issue.md",
@@ -312,7 +312,7 @@ def test_board_skill_states_compensation_halt_accuracy() -> None:
     always leaves zero boards written — a compensation failure leaves boards
     disagreeing, and the skill must tell the agent to read back before
     retrying."""
-    board_skill = _read(PLUGIN_ROOT / "skills" / "board" / "SKILL.md")
+    board_skill = _read(PLUGIN_ROOT / "skills" / "board-ops" / "SKILL.md")
     assert "no longer leaves other boards written" not in board_skill
     assert "compensation failure" in board_skill
     assert "Do not retry blindly" in board_skill

@@ -13,7 +13,7 @@ Triage an existing issue by analyzing its content, recommending appropriate labe
 
 ## Arguments
 
-- `repo#number` — Repository and issue number, e.g., `athena-service#42`
+- `repo#number` — Repository and issue number, e.g., `infiquetra-agent-plugins#42`
 
 ## What This Does
 
@@ -30,9 +30,9 @@ Triage an existing issue by analyzing its content, recommending appropriate labe
 ## Examples
 
 ```
-/triage athena-service#42
-/triage hermes-gateway#15
-/triage apollo-engine#89
+/triage infiquetra-agent-plugins#42
+/triage galdris#15
+/triage ai-research-lab#89
 ```
 
 ## Script Commands
@@ -41,14 +41,16 @@ Triage an existing issue by analyzing its content, recommending appropriate labe
 SCRIPT="$CLAUDE_PLUGIN_ROOT/scripts/sdlc_manager.py"
 
 # Auto-label based on content
-python3 $SCRIPT labels auto-label --repo athena-service --number 42
+python3 $SCRIPT labels auto-label --repo infiquetra-agent-plugins --number 42
 
-# Add to the named active board (--project is required; no default)
-python3 $SCRIPT board add --project asgard --repo athena-service --number 42
+# Resolve the repository's board and confirm the project key
+python3 "$SCRIPT" flow discover-project --repo infiquetra-agent-plugins
+python3 "$SCRIPT" config show
+python3 $SCRIPT board add --project agent-platform --repo infiquetra-agent-plugins --number 42
 
 # Set project fields directly when needed
-python3 $SCRIPT flow set-field --project asgard \
-  --repo athena-service --number 42 \
+python3 $SCRIPT flow set-field --project agent-platform \
+  --repo infiquetra-agent-plugins --number 42 \
   --field Status --option "Ready for Planning"
 ```
 
@@ -66,18 +68,18 @@ When the user invokes `/triage repo#number`:
    - `python3 $SCRIPT labels auto-label --repo <repo> --number <N>`
 5. Manually apply recommended labels when the template did not apply them:
    - `gh issue edit <N> --repo infiquetra/<repo> --add-label "capability,needs-plan"`
-6. Add to the named active board (`--project` is required; ask which board if unstated):
-   - `python3 $SCRIPT board add --project <operations|asgard|campps> --repo <repo> --number <N>`
+6. Resolve the mapped board with `flow discover-project --repo <repo>`. Use
+   `config show` for the project key, and ask if the destination is ambiguous.
+   - `python3 $SCRIPT board add --project <board> --repo <repo> --number <N>`
 7. Set initiative/objective fields when applicable:
    - `python3 $SCRIPT flow set-field --project <board> --repo <repo> --number <N> --field Initiative --option <name>`
    - `python3 $SCRIPT flow set-field --project <board> --repo <repo> --number <N> --field Objective --option <name>`
 8. Recommend status:
-   All three boards share the one `stage_flow` vocabulary, so the same Status names apply
-   everywhere; there is no per-board split. `board move` writes **Status** only -- it never
+   The active project boards share the `stage_flow` vocabulary. `board move` writes **Status** only -- it never
    touches the Stage column -- so when the recommended Status belongs to a different Stage
    than the card currently sits in, write the Stage too, or the card is left out-of-Stage:
    `flow set-field --field Stage --option <Stage>`. The Stage each Status belongs to is in
-   `skills/board/references/kanban-workflow.md`.
+   `skills/board-ops/references/kanban-workflow.md`.
    - Defect (critical/high): move to `Implementing`
    - Has complete context: `Ready for Planning`
    - Needs more context: keep `needs-plan` on actionable cards, optionally add `needs-context`,

@@ -1,5 +1,43 @@
 # Decisions - infiquetra-agent-plugins
 
+## 2026-12-02
+
+### Declare explicit invocation once and check the skill files each client reads
+
+**Decision.** A package lists operator-invoked skills under
+`installation.explicit_only_skills` in its port descriptor. Claude Code reads
+`disable-model-invocation: true` from the skill frontmatter. Codex reads
+`policy.allow_implicit_invocation: false` from the generated `agents/openai.yaml`
+beside that skill. Both locations are vendor-required exceptions to the portable
+frontmatter and adapter layout established in the 2026-10-13 decision.
+Moving the switches into package adapter directories would leave them undiscovered.
+
+**Evidence.** Muse 1.4.25 accepted the staged strategy plugin with zero diagnostics.
+Its plugin validator reported `enabled_default: null` in every case. In isolated
+installs, `muse skills list --source plugin --json` reported `user-invocable-only`
+with the Claude frontmatter alone and with both files. With the Codex file alone,
+or with neither switch, it reported `on`. The plugin's enabled state and an
+individual skill's activation are separate readings.
+
+**Context budget.** The repository limits the formatted list of global, implicitly
+invoked skills to fewer than 6,000 characters. Repository-scoped skills do not
+enter the global list. The frozen `investigate` 0.2.0 description retains its
+existing referral to `/brainstorm` and is the sole sibling-name exemption.
+The three Mission Control skill documents each have a 250-line limit.
+Unit 2 sets the catalog ceiling at 600 lines until the companion workflow
+refactor in #392 reduces it to 400.
+
+**Retirements.** Mission Control consolidates eight skills into `issues`,
+`board-ops`, and explicit-only `board-admin`. The field and routing registries
+cover all 17 projects, including Galdris and AI Research Lab. The completed
+rollout no longer needs a skill. Its command-line operations remain available.
+Home Lab Operations retires the `team-scaffold` generator. Fleet Core 0.37.0
+removes the unconsumed `jev_eval.py` module and its `jev eval` command. The
+repository checks that each shipped Fleet Core module has a bundle consumer.
+
+**Revisit when** a client changes where it reads invocation policy, the frozen
+skill changes version, or a package needs a standalone Fleet Core module.
+
 ## 2026-11-29
 
 ### Visual review judges in two System-1 calls and promotes only a win that survives the swap
