@@ -86,6 +86,34 @@ class PackagingCase(unittest.TestCase):
 class ListingRuleTests(PackagingCase):
     """A package is listed exactly when it has a portable manifest."""
 
+    def test_hook_adapter_requires_valid_event_matcher_and_contained_script(self):
+        package = self.add_package("alpha")
+        manifest = package / sync.HOOK_TEMPLATE
+        manifest.parent.mkdir(parents=True)
+        script = package / "guard.py"
+        script.write_text("pass\n")
+        command = 'python3 "${CLAUDE_PLUGIN_ROOT}/guard.py"'
+        hook = {"type": "command", "command": command, "timeout": 5}
+        group = {"matcher": "Bash", "hooks": [hook]}
+        for event, groups, error in [
+            ("Other", [group], "event"), ("PreToolUse", {}, "array"),
+            ("PreToolUse", [dict(group, matcher="[")], "matcher"),
+            ("PreToolUse", [dict(group, hooks=[dict(hook, type="other")])], "command"),
+            ("PreToolUse", [dict(group, hooks=[dict(hook, timeout=0)])], "timeout"),
+            ("PreToolUse", [dict(group, hooks=[dict(hook, command=command.replace('"', ''))])], "quoted"),
+        ]:
+            manifest.write_text(json.dumps({"hooks": {event: groups}}))
+            self.assertTrue(any(error in p for p in check_repo.check_codex_packaging_manifest(self.root)))
+        manifest.write_text(json.dumps({"hooks": {"PreToolUse": [group]}}))
+        self.assertEqual(sync.package_hooks(package)["PreToolUse"][0]["hooks"][0]["command"],
+                         f'python3 "{script.resolve()}"')
+        script.unlink()
+        foreign = self.root / "foreign.py"
+        foreign.touch()
+        script.symlink_to(foreign)
+        with self.assertRaisesRegex(sync.PackagingError, "external"):
+            sync.package_hooks(package)
+
     def test_a_package_with_a_portable_manifest_is_listed(self) -> None:
         self.add_package("alpha")
         self.assertEqual(self.entry_names(), ["alpha"])

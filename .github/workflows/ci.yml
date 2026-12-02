@@ -240,24 +240,22 @@ jobs:
             claude --version | grep -Fx "${{ matrix.claude-code }} (Claude Code)"
           '
 
-      # Every package whose Claude adapter names a hooks module is validated
-      # and tested, derived from the tree rather than listed here. The guard
-      # keeps the loop from passing by finding nothing.
-      - name: Validate and test every plugin that ships a mod
+      - name: Validate all hook adapters and test Claude modules
         run: |
           set -euo pipefail
           visited=""
+          tested=""
           for hooks in plugins/*/com.infiquetra.claude/hooks/hooks.json; do
-            grep -q '"modules"' "$hooks" || continue
             plugin="${hooks%%/com.infiquetra.claude/*}"
             claude plugin validate --strict "$plugin"
-            claude plugin test "$plugin"
+            if grep -q '"modules"' "$hooks"; then
+              claude plugin test "$plugin"
+              tested="$tested ${plugin#plugins/}"
+            fi
             visited="$visited ${plugin#plugins/}"
           done
-          echo "validated and tested:${visited:- none}"
-          # Saga and orchestrate were the only packages that shipped a hooks
-          # module. Both left in #332. The loop above still validates every
-          # surviving package that names one. An empty visit is success.
+          echo "validated:${visited:- none}"
+          echo "validated and tested:${tested:- none}"
 
       # Static assertions run once in the stdlib root gate. This explicit
       # entrypoint requires the installed matrix build and validates every manifest.

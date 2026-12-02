@@ -2,6 +2,25 @@
 
 ## 2026-12-02
 
+### Claude Code and Codex run the same safety checks before tool use
+
+The agent-launcher package keeps the two Python guards in its portable scripts
+directory. Each client adapter selects its own tool names. A denial exits with
+status 2 and writes the reason to standard error, which both clients recognize.
+Only the hook process environment can authorize destructive infrastructure commands.
+The plan package keeps its existing advisory checker and also accepts Codex patches.
+
+Codex 0.173.0 identifies a trusted user hook by its file, event, matcher index,
+handler index and command hash. The installer expands the quoted catalog path in
+each template because user hooks run without a plugin root. It appends new groups,
+updates known scripts in place and keeps an empty group if pruning it would shift a
+later user's index. Codex prompts the operator to approve hook changes. Writing
+trust hashes in the installer would skip that approval. A package-root hooks directory
+would also collide with Claude's hook discovery.
+
+Revisit the installer placement when Codex supports these hooks directly from the
+package adapter with stable script paths and operator-controlled trust.
+
 ### Confirm scope before saving and require checkable evidence for decisions
 
 **Decision.** Keep a single-session, single-seat change of up to two files in chat unless it

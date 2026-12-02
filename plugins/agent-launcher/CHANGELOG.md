@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.2.0] - 2026-12-02
+
+- Claude Code and Codex now block local macOS desktop and audio commands on operator hosts,
+  writes to harness configuration, and destructive infrastructure commands without operator approval.
+- The roles library uses software development lifecycle revision `1d2e33e`.
+
 ## [3.1.1] - 2026-12-02
 
 - Require explicit skill invocation to start the agent session workflow.

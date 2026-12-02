@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import sys
 import time
@@ -33,6 +35,36 @@ def _assert_silent(completed: subprocess.CompletedProcess[str]) -> None:
     assert completed.returncode == 0, completed.stderr
     assert completed.stdout == ""
     assert completed.stderr == ""
+
+
+def test_codex_patch_and_claude_archive_in_an_installed_root_with_spaces(tmp_path):
+    package = tmp_path / "catalog with spaces" / "plan"
+    shutil.copytree(HOOK.parents[2], package)
+    plans = tmp_path / "docs" / "plans"
+    archived = plans / "completed"
+    archived.mkdir(parents=True)
+    for path in (plans / "first.md", plans / "second.md", archived / "old.md"):
+        path.write_text("# Draft\n\nTBD\n")
+
+    def run(adapter, tool, tool_input):
+        manifest = package / f"com.infiquetra.{adapter}" / "hooks" / "hooks.json"
+        command = json.loads(manifest.read_text())["hooks"]["PostToolUse"][0]["hooks"][0]["command"]
+        return subprocess.run(["sh", "-c", command], text=True, capture_output=True,
+                              env=dict(os.environ, CLAUDE_PLUGIN_ROOT=str(package)),
+                              input=json.dumps({"tool_name": tool, "cwd": str(tmp_path),
+                                                "tool_input": tool_input}), timeout=5)
+
+    archive = "*** Update File: docs/plans/former.md\n*** Move to: docs/plans/completed/old.md\n"
+    patch = ("*** Begin Patch\n*** Add File: docs/plans/first.md\n+# Draft\n"
+             "*** Update File: docs/plans/second.md\n@@\n+TBD\n" + archive + "*** End Patch")
+    result = run("codex", "apply_patch", {"command": patch})
+    assert result.returncode == 0 and not result.stderr
+    message = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert all(part in message for part in ("advisory", "first.md", "second.md", "placeholder TBD"))
+    assert "former.md" not in message and "old.md" not in message
+    _assert_silent(run("codex", "apply_patch", {"command": "*** Begin Patch\n" + archive + "*** End Patch"}))
+    for tool in ("Write", "Edit", "MultiEdit"):
+        _assert_silent(run("claude", tool, {"file_path": "docs/plans/completed/old.md"}))
 
 
 def test_ignores_non_plan_writes_fast_and_silent(tmp_path: Path) -> None:
