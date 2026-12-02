@@ -11,7 +11,7 @@ preserve `Explored` markers, stable `R#` ids, and their statuses.
 The visual shape of the generated artifact follows the canonical formatting contract,
 `formatting-style.md`: lead each ranked survivor with a one-line summary, keep
 `description` / `rationale` / `downsides` as short blank-line-separated prose, and render the compact
-fields (`basis` / `confidence` / `complexity` / `axis` / `status`) as a small two-column table.
+fields (`basis` / `cheapest_falsification_spike` / `complexity` / `axis` / `status`) as a small two-column table.
 
 The artifact carries `idea-ready` handoff maturity (feeds `mission-control` and `/plan` directly).
 
@@ -58,7 +58,7 @@ when Phase 1.5 was skipped. Omit this section entirely if not applicable.]
 |-------|-------|
 | basis | [`direct:` quoted file/line/issue/user-context \| `external:` named prior art/source \| `reasoned:` written-out first-principles argument] |
 | source | [`frame-agent` \| `user-seed` \| `interview` \| `combined`; provenance only, not a scoring rule] |
-| confidence | [0-100] |
+| cheapest_falsification_spike | [smallest check and the result that would disprove the premise] |
 | complexity | [Low \| Med \| High] |
 | axis | [Topic axis this idea targets — omit this row when decomposition was skipped] |
 | status | [Unexplored \| Explored] |

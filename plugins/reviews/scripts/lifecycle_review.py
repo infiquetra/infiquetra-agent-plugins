@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lifecycle Review — helper CLI for the saga plugin's rubric review (doc-review + spec).
+"""List document review rubrics and record review outcomes.
 
 Deterministic operations on rubrics + review logs. The agent (Claude
 Code, in skill context) does the reasoning; this script handles the
@@ -17,7 +17,7 @@ Subcommands:
   rubrics read --phase <phase> --slug <slug>
       Print one rubric's content (skill loads this and applies it).
 
-  log append-section <file> --reviewer <slug> --score <N> [--pr-url <url>] --headline <one-liner>
+  log append-section <file> --reviewer <slug> (--verdict <ruling> | --score <N>) [--pr-url <url>] --headline <one-liner>
       Append an entry inside <!-- review-log:start --> markers in
       <file>. Creates the markers if missing.
 
@@ -27,7 +27,7 @@ Subcommands:
   adr-review init <adr-path>
       Create the adrs/reviews/<adr-id>/ folder for peer reviews.
 
-  adr-review write <adr-path> --reviewer <slug> --score <N> --content-file <file>
+  adr-review write <adr-path> --reviewer <slug> (--verdict <ruling> | --score <N>) --content-file <file>
       Write adrs/reviews/<adr-id>/<date>-<reviewer>.md with frontmatter
       + content from --content-file.
 
@@ -38,7 +38,7 @@ By convention, the script lives at:
   <plugin-cache>/scripts/lifecycle_review.py
 
 And the rubrics live at:
-  <plugin-cache>/rubrics/<phase>/{core,extras}/<slug>.md
+  <plugin-cache>/references/rubrics/<phase>/{core,extras}/<slug>.md
 """
 
 from __future__ import annotations
@@ -59,6 +59,9 @@ PLUGIN_DIR = SCRIPT_DIR.parent
 RUBRICS_DIR = PLUGIN_DIR / "references" / "rubrics"
 
 # Review-log marker convention.
+VERDICTS = ("PASS", "REVISE_WITH_QUOTE", "BLOCK")
+LEGACY_ADR_VERDICTS = ("PROCEED", "REVISE")
+
 REVIEW_LOG_START = "<!-- review-log:start -->"
 REVIEW_LOG_END = "<!-- review-log:end -->"
 
@@ -225,7 +228,7 @@ def _format_log_entry(
     *,
     date: str,
     slug: str,
-    score: float,
+    outcome: str,
     pr_url: str | None,
     headline: str,
 ) -> str:
@@ -234,9 +237,8 @@ def _format_log_entry(
     Pattern matches the convention documented in:
       infiquetra-sdlc/docs/lifecycle/ideation-to-pr.md
     """
-    score_str = f"({score:.1f})"
     link = f" — [comment]({pr_url})" if pr_url else ""
-    return f'- {date} — {slug} {score_str}{link} — "{headline}"'
+    return f'- {date} — {slug} ({outcome}){link} — "{headline}"'
 
 
 def _ensure_markers(text: str) -> str:
@@ -256,13 +258,16 @@ def cmd_log_append_section(args: argparse.Namespace) -> int:
     if not target.exists():
         print(f"ERROR: file not found: {target}", file=sys.stderr)
         return 1
+    if args.verdict and not args.headline.strip():
+        print("ERROR: a verdict requires a supporting headline", file=sys.stderr)
+        return 1
     text = target.read_text()
     text = _ensure_markers(text)
     date = args.date or datetime.now(UTC).strftime("%Y-%m-%d")
     entry = _format_log_entry(
         date=date,
         slug=args.reviewer,
-        score=args.score,
+        outcome=args.verdict or f"{args.score:.1f}",
         pr_url=args.pr_url,
         headline=args.headline,
     )
@@ -332,6 +337,12 @@ def cmd_adr_review_write(args: argparse.Namespace) -> int:
     if not content_path.exists():
         print(f"ERROR: content file not found: {content_path}", file=sys.stderr)
         return 1
+    body = content_path.read_text()
+    supplied = _FRONTMATTER_RE.match(body)
+    with_ruling = args.verdict in VERDICTS
+    if with_ruling and not body[supplied.end() if supplied else 0:].strip():
+        print("ERROR: a verdict requires supporting review content", file=sys.stderr)
+        return 1
     reviews_dir = _adr_reviews_dir(adr_path)
     reviews_dir.mkdir(parents=True, exist_ok=True)
     date = args.date or datetime.now(UTC).strftime("%Y-%m-%d")
@@ -343,18 +354,28 @@ def cmd_adr_review_write(args: argparse.Namespace) -> int:
             if not candidate.exists():
                 out_path = candidate
                 break
-    body = content_path.read_text()
+    score_line = f"score: {args.score:.1f}\n" if args.score is not None else ""
     frontmatter = (
         "---\n"
         f"reviewer: {args.reviewer}\n"
-        f"score: {args.score:.1f}\n"
+        f"{score_line}"
         f"date: {date}\n"
         f"adr: {_adr_id(adr_path)}\n"
         f"phase: {args.phase or 'idea'}\n"
         f"verdict: {args.verdict or 'PROCEED'}\n"
         "---\n\n"
     )
-    out_path.write_text(frontmatter + body if not body.startswith("---") else body)
+    if supplied and with_ruling:
+        # A supplied document can carry extra metadata. The explicit ruling takes precedence.
+        fields = [line for line in supplied[1].splitlines() if not line.startswith("verdict:")]
+        if args.score is not None:
+            fields = [line for line in fields if not line.startswith("score:")]
+            fields.append(score_line.rstrip())
+        fields.append(f"verdict: {args.verdict}")
+        body = "---\n" + "\n".join(fields) + "\n---\n\n" + body[supplied.end():]
+    elif not supplied:
+        body = frontmatter + body
+    out_path.write_text(body)
     print(f"Wrote: {out_path}")
     return 0
 
@@ -405,7 +426,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_la = sub_log.add_parser("append-section", help="Append an entry inside review-log markers")
     p_la.add_argument("file")
     p_la.add_argument("--reviewer", required=True)
-    p_la.add_argument("--score", required=True, type=float)
+    rating = p_la.add_mutually_exclusive_group(required=True)
+    rating.add_argument("--score", type=float)
+    rating.add_argument("--verdict", choices=VERDICTS)
     p_la.add_argument("--pr-url")
     p_la.add_argument("--headline", required=True, help="One-line summary of the finding")
     p_la.add_argument("--date", help="Override date (default: today UTC)")
@@ -426,13 +449,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_aw = sub_adr.add_parser("write", help="Write a peer-review markdown file for an ADR")
     p_aw.add_argument("adr_path")
     p_aw.add_argument("--reviewer", required=True)
-    p_aw.add_argument("--score", required=True, type=float)
+    p_aw.add_argument("--score", type=float)
     p_aw.add_argument(
         "--content-file", required=True, help="Path to file with the review body markdown"
     )
     p_aw.add_argument("--date", help="Override date (default: today UTC)")
     p_aw.add_argument("--phase", help="Phase (default: idea)")
-    p_aw.add_argument("--verdict", help="PROCEED|REVISE|BLOCK (default: PROCEED)")
+    p_aw.add_argument("--verdict", choices=(*VERDICTS, *LEGACY_ADR_VERDICTS))
     p_aw.set_defaults(func=cmd_adr_review_write)
 
     p_al = sub_adr.add_parser("list", help="List peer-review files for an ADR")
@@ -445,6 +468,8 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
+    if args.func is cmd_adr_review_write and args.score is None and args.verdict not in VERDICTS:
+        parser.error("adr-review write requires --score or --verdict PASS|REVISE_WITH_QUOTE|BLOCK")
     return cast(int, args.func(args))
 
 

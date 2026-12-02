@@ -1,6 +1,6 @@
 ---
 name: doc-review
-description: Review an implementation blueprint, spec, or issue for implementation readiness. Check evidence, scope, and whether an implementer can verify completion.
+description: Review an implementation blueprint, spec, or issue for readiness using cited evidence, concrete revisions, and blocking decisions.
 ---
 
 # Doc Review
@@ -9,7 +9,7 @@ Ask whether this document can drive implementation without invented decisions.
 
 ## Rubrics
 
-Classify the document, then run the matching phase rubrics. Phases are `idea`, `spec`, and `issue`.
+Choose the phase by the decision the document supports. Use `idea` for a proposal or direction, `spec` for requirements or an implementation blueprint, and `issue` for a unit of work an assignee can pick up. For another document type, use the closest decision and state the choice.
 
 The script is `scripts/lifecycle_review.py` at the package root, two directories above this skill. Run that file by its path. Do not resolve the script from the repository checkout you are editing: a standalone install is not that repository's working directory.
 
@@ -30,10 +30,26 @@ Apply every core rubric. Apply an extra rubric when its applicability matches th
 
 ## Readiness
 
-After the rubrics, do one readiness pass: name missing decisions, contradictions, and untested acceptance criteria. Stop there.
+Read the document and its cited sources. Apply the five idea lenses, five spec lenses or four
+issue lenses for the selected phase, skipping conditional lenses whose trigger is absent.
+For each applicable lens record one ruling and the evidence required by its rubric.
 
-When the target is `docs/plans/*.md` and the plan plugin is installed, run that plugin's `scripts/check_plan.py` from its own install directory and include its result. When the plan plugin is absent, say so and continue the rubric review.
+- **PASS** — Cite the passage or verified source that satisfies the criterion.
+- **REVISE_WITH_QUOTE** — Quote the exact passage, identify the ambiguity or gap, and request
+  a concrete edit. For an omission, quote the closest requirement that depends on the missing detail.
+- **BLOCK** — Cite a contradiction or an unmet prerequisite that prevents implementation.
+  Name the owner decision or evidence that would unblock it.
 
-Write `docs/reviews/` only when the operator asked for a durable review note or the document is about to guide implementation. Otherwise report in the session.
+A preference without supporting evidence cannot justify a revision or a block. Report inaccessible
+evidence as unverified. If that evidence is essential, name the specific dependency in the ruling.
+Deduplicate findings across lenses. Lead with a one-line readiness verdict using the most severe
+supported ruling (BLOCK, then REVISE_WITH_QUOTE, then PASS). Retain any finding priorities
+required by the repository. Give the citation and action beside each finding.
 
-Suggest `code-review` for a diff or pull request, `security-review` for a repository security audit, and `review-setup` to survey tool pins.
+For a target under `docs/plans/`, run the installed plan skill's `scripts/check_plan.py` with
+the target repository as its root. Include the result or state when that checker is unavailable.
+
+Write under `docs/reviews/` only when the operator asks for a durable review or the document
+is about to guide implementation. When a review record is requested, the helper accepts
+`--verdict` on `log append-section` and `adr-review write`. Place the supporting evidence in
+the headline or content file. Existing numeric records can still be written with `--score`.

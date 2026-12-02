@@ -33,9 +33,9 @@ Run the unit test named in the unit.
 """
 
 
-def _run(root: Path, plan: Path) -> subprocess.CompletedProcess[str]:
+def _run(root: Path, plan: Path, *options: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(CHECK_PLAN), "--root", str(root), str(plan)],
+        [sys.executable, str(CHECK_PLAN), "--root", str(root), *options, str(plan)],
         capture_output=True,
         text=True,
         check=False,
@@ -199,3 +199,66 @@ def test_empty_headings_and_incidental_words_do_not_cover_sections(tmp_path: Pat
         "Verification or Tests",
     ):
         assert f"missing section: {section}" in incidental_output
+
+
+def test_nested_new_file_anchors_under_existing_top_level_dir_and_flags_root_typo(tmp_path: Path) -> None:
+    (tmp_path / "plugins").mkdir()
+    files = "- Files: `plugins/added/nested/file.py` (new), `plugnis/file.py` (new)\n"
+    plan = _write(tmp_path, "plan.md", COMPLETE_HEAD + files + COMPLETE_TAIL)
+    result = _run(tmp_path, plan)
+    assert result.returncode == 1
+    assert len(result.stdout.splitlines()) == 1
+    assert result.stdout.rstrip().endswith("parent: plugnis/file.py")
+    plan.write_text(COMPLETE_HEAD + files + "- Directory: `plugnis/` (new)\n" + COMPLETE_TAIL)
+    assert _run(tmp_path, plan).returncode == 0
+
+
+def test_check_lanes_detects_same_wave_file_custody_collision(tmp_path: Path) -> None:
+    for name in ("a.py", "b.py", "reader.py"):
+        _write(tmp_path, f"pkg/{name}", "")
+    units = """### 1. First
+- **Files:** `pkg/a.py`
+- Verify: `python pkg/reader.py`
+
+### 2. Second
+- Depends on: Unit 1
+- Files:
+  - `pkg/b.py`
+
+### 3. Third
+- Depends on: none
+- Write targets: `./pkg/a.py`
+- Verify: `python pkg/reader.py`
+"""
+    plan = _write(tmp_path, "plan.md", COMPLETE_HEAD + units + COMPLETE_TAIL)
+    result = _run(tmp_path, plan, "--check-lanes")
+    assert result.returncode == 1
+    assert "pkg/a.py" in result.stdout and "pkg/reader.py" not in result.stdout
+    assert _run(tmp_path, plan).returncode == 0
+    for dependency in ("Unit 1", "2", "Units 1 and 2", "Units 1 through 2"):
+        plan.write_text(COMPLETE_HEAD + units.replace("Depends on: none", f"Depends on: {dependency}") + COMPLETE_TAIL)
+        assert _run(tmp_path, plan, "--check-lanes").returncode == 0
+    plan.write_text(COMPLETE_HEAD + units.replace("./pkg/a.py", "pkg/reader.py") + COMPLETE_TAIL)
+    assert _run(tmp_path, plan, "--check-lanes").returncode == 0
+
+
+def test_archive_plan_moves_to_docs_plans_completed(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    plans = tmp_path / "docs/plans"
+    for name, tracked in (("tracked.md", True), ("local.md", False)):
+        plan = _write(tmp_path, f"docs/plans/{name}", "merged\n")
+        if tracked:
+            subprocess.run(["git", "-C", str(tmp_path), "add", str(plan)], check=True)
+        result = _run(tmp_path, plan, "--archive")
+        assert result.returncode == 0, result.stdout + result.stderr
+        dest = plans / "completed" / name
+        assert dest.read_text() == "merged\n" and not plan.exists()
+        indexed = subprocess.run(["git", "-C", str(tmp_path), "ls-files", "--", str(dest)],
+                                 capture_output=True, text=True, check=True)
+        assert bool(indexed.stdout) == tracked
+        plan.write_text("different plan\n")
+        assert _run(tmp_path, plan, "--archive").returncode == 1
+        assert plan.exists() and dest.read_text() == "merged\n"
+    outside = _write(tmp_path, "notes.md", "notes")
+    assert _run(tmp_path, outside, "--archive").returncode == 1
+    assert outside.is_file()

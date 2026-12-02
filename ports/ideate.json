@@ -23,7 +23,8 @@
       "skills/ideate/scripts/shaping_judgments.py"
     ],
     "skill_units": [
-      "skills/ideate"
+      "skills/ideate",
+      "skills/deep-research"
     ],
     "declared_none": [
       "mutating_operations"

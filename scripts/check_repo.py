@@ -154,7 +154,7 @@ SKILL_FRONTMATTER_FIELDS = (
     "disable-model-invocation",
 )
 SKILL_DOCUMENT_NAME = "SKILL.md"
-MAX_SKILL_LINES = 600
+MAX_SKILL_LINES = 400
 MAX_GLOBAL_LISTING_CHARS = 6000  # Exclusive.
 SIBLING_WORKFLOWS = ("ideate", "brainstorm", "plan", "strategy", "doc-review")
 SIBLING_WORKFLOW_NAME = re.compile(

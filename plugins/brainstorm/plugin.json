@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "brainstorm",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Pressure-tests one chosen idea into a right-sized requirements document under docs/brainstorms/.",
   "author": {
     "name": "Infiquetra",

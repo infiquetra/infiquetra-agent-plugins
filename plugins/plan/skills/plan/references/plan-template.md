@@ -16,12 +16,13 @@
 
 ### 1. <name>
 
+- **Depends on:** none
 - **Files:** `path/to/existing.py`, `path/to/added.py` (new)
 - **Tests:** <input, action, and expected outcome, written so the test fails until the unit lands>
 - **Verify:** `<command>`
 - **Boundaries:** empty or malformed input, partial failure, and idempotency or rollback — say which apply and what should happen
 
-A file marked `(new)` must sit under a directory that already exists, or under a parent also marked `(new)`:
+An existing top-level directory anchors all nested additions. Mark a new top-level directory explicitly:
 
 - **Files:** `new-package/` (new), `new-package/README.md` (new)
 

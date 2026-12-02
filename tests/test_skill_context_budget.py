@@ -87,7 +87,7 @@ class SkillContextBudgetTests(unittest.TestCase):
     def test_line_limit_applies_to_the_entire_document(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for pkg, limit in (("mission-control", 250), ("other", check_repo.MAX_SKILL_LINES)):
+            for pkg, limit in (("mission-control", 250), ("other", 400)):
                 doc = root / "plugins" / pkg / "skills/desk/SKILL.md"
                 doc.parent.mkdir(parents=True)
                 at_limit = "---\nname: desk\ndescription: example\n---\n" + "text\n" * (limit - 4)
@@ -114,6 +114,13 @@ class SkillContextBudgetTests(unittest.TestCase):
                                  b"policy:\n  allow_implicit_invocation: false\n")
                 declared.add(name)
         self.assertTrue(required <= declared, required - declared)
+        ideation = port_config.load("ideate", ROOT)
+        self.assertEqual(list(ideation.explicit_only_skills), ["ideate"])
+        self.assertNotEqual(ideation.installation_scope, "repo")
+        research = ideation.package_directory / "skills/deep-research"
+        fields = check_repo.read_frontmatter((research / "SKILL.md").read_text())
+        self.assertNotIn("disable-model-invocation", fields)
+        self.assertFalse((research / "agents/openai.yaml").exists())
         self.assertEqual(check_repo.check_codex_packaging_manifest(ROOT), [])
 
     def test_no_unbundled_fleet_commons_modules_or_saga_residue(self) -> None:

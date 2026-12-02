@@ -32,7 +32,7 @@ Pick the render shape by the *kind* of data, not by habit.
 
 | Data kind | Use | Example |
 |-----------|-----|---------|
-| Compact, comparable, scored fields | A table | idea `basis`/`confidence`/`complexity`/`axis`/`status`; code-review finding `severity`/`file`/`line` |
+| Compact, comparable, scored fields | A table | idea `basis`/`cheapest_falsification_spike`/`complexity`/`axis`/`status`; code-review finding `severity`/`file`/`line` |
 | Narrative fields | Short prose paragraphs | `description`, `rationale`, `downsides`, problem framing |
 | Prose-heavy per-unit fields that don't tabularize | Blank-line-separated `**label:**` lines under a `### heading` | plan unit `Goal` / `Files` / `Approach` / `Test scenarios` |
 
@@ -51,16 +51,16 @@ A short narrative paragraph carries the reasoning — rationale and downsides as
 | field | value |
 |-------|-------|
 | basis | direct: path/to/file.md:42 |
-| confidence | 88 |
+| cheapest_falsification_spike | Render one real item and check whether its fields remain distinguishable. |
 | complexity | Low |
 | status | Unexplored |
 
 And ranked or compared items render as one scannable table, not N prose blocks:
 
-| # | item | confidence | complexity |
+| # | item | cheapest_falsification_spike | complexity |
 |---|------|:----------:|:----------:|
-| 1 | First option | 90 | Low |
-| 2 | Second option | 80 | Med |
+| 1 | First option | Try one empty input | Low |
+| 2 | Second option | Replay one failed import | Med |
 
 ## For skill authors
 
