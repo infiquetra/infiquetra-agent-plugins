@@ -404,8 +404,9 @@ def stage_muse_plugin(package_dir: Path, dest_dir: Path) -> Path:
         if field in source_manifest:
             for item in _as_list(source_manifest[field]):
                 _contained(package_dir, item, field)
-    if isinstance(source_manifest.get("mcpServers"), str):
-        _contained(package_dir, source_manifest["mcpServers"], "mcpServers")
+    for field in ("mcpServers", "hooks"):
+        if isinstance(source_manifest.get(field), str):
+            _contained(package_dir, source_manifest[field], field)
 
     if dest_dir.exists():
         shutil.rmtree(dest_dir)

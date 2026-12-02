@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.1] - 2026-12-02
+
+- Codex patch events now run the advisory plan checker. Archiving a plan under
+  `docs/plans/completed/` completes silently in both harnesses.
+
 ## [0.2.0] - 2026-12-02
 
 - Keep single-seat, single-session changes of up to two files in chat unless they change a schema or a foreign function interface.

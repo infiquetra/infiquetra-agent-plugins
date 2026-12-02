@@ -51,6 +51,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -66,6 +67,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import muse_cli  # noqa: E402
 import port_config  # noqa: E402
+import sync_codex_packaging  # noqa: E402
 import sync_marketplace  # noqa: E402
 
 CLIENTS = (
@@ -192,6 +194,7 @@ class Action:
     fatal: bool = False
     retry: Callable[[tuple[str, ...], str, str], tuple[str, ...] | None] | None = None
     containment: str = ""
+    prerequisite: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1407,6 +1410,148 @@ def _other_codex_source(
     return ""
 
 
+def codex_package_hooks(package: Package) -> dict:
+    try:
+        return sync_codex_packaging.package_hooks(package.root)
+    except sync_codex_packaging.PackagingError as error:
+        raise InstallError(str(error)) from error
+
+
+def codex_hook_script(hook: dict) -> Path | None:
+    """Identify the script in a catalog command without interpreting shell text."""
+    if hook.get("type") != "command" or not isinstance(hook.get("command"), str):
+        return None
+    command = hook["command"]
+    quoted = re.fullmatch(r'(?:exec )?python3(?: -S)? "((?:\\.|[^"\\])*)"', command)
+    if quoted:
+        value = re.sub(r'\\([\\"$`])', r'\1', quoted[1])
+    else:
+        try:
+            argv = shlex.split(command)
+        except ValueError:
+            return None
+        if argv[:1] == ["exec"]:
+            argv = argv[1:]
+        if argv[:-1] not in (["python3"], ["python3", "-S"]):
+            return None
+        value = argv[-1]
+    path = Path(value)
+    return path if path.is_absolute() else None
+
+
+def codex_hooks_document(path: Path) -> dict:
+    if not path.exists():
+        return {"hooks": {}}
+    document = load_object(path)
+    if document is None or not isinstance(document.get("hooks", {}), dict):
+        raise InstallError(f"{path}: expected an object with hook event arrays")
+    for groups in document.setdefault("hooks", {}).values():
+        if not isinstance(groups, list) or any(
+            not isinstance(group, dict) or not isinstance(group.get("hooks", []), list)
+            or not all(isinstance(hook, dict) for hook in group.get("hooks", []))
+            for group in groups
+        ):
+            raise InstallError(f"{path}: malformed hook event array")
+    return document
+
+
+def merge_codex_hooks(events: dict, desired: dict) -> bool:
+    changed = False
+    for event, templates in desired.items():
+        groups = events.setdefault(event, [])
+        for template in templates:
+            wanted = {codex_hook_script(h): h for h in template["hooks"]}
+            matches = [g for g in groups if any(codex_hook_script(h) in wanted
+                                                for h in g.get("hooks", []))]
+            if not matches:
+                groups.append(template)
+                changed = True
+                continue
+            if len(matches) > 1:
+                raise InstallError(f"multiple {event} groups contain the same catalog scripts")
+            group = matches[0]
+            handlers = group["hooks"]
+            if group.get("matcher") != template["matcher"]:
+                if any(codex_hook_script(h) not in wanted for h in handlers):
+                    raise InstallError(f"cannot change a shared {event} matcher for a catalog hook")
+                group["matcher"] = template["matcher"]
+                changed = True
+            for index, hook in enumerate(handlers):
+                replacement = wanted.pop(codex_hook_script(hook), None)
+                if replacement is not None and hook != replacement:
+                    handlers[index] = replacement
+                    changed = True
+            if wanted:
+                handlers.extend(wanted.values())
+                changed = True
+    return changed
+
+
+def prune_codex_hooks(events: dict, roots: list[str]) -> bool:
+    changed = False
+    for event, groups in events.items():
+        # Work backwards so a retired suffix can disappear completely. An
+        # interior group must keep its slot in Codex's positional trust keys.
+        for index in reversed(range(len(groups))):
+            handlers = groups[index].get("hooks", [])
+            removed = [i for i, h in enumerate(handlers)
+                       if (script := codex_hook_script(h)) is not None
+                       and any(script.is_relative_to(root) and script.resolve().is_relative_to(root)
+                               for root in roots)]
+            if not removed:
+                continue
+            if removed != list(range(removed[0], len(handlers))):
+                raise InstallError(f"cannot prune {event} group {index} without moving a user hook")
+            del handlers[removed[0]:]
+            if not handlers and index == len(groups) - 1:
+                groups.pop()
+            changed = True
+    return changed
+
+
+def codex_hooks_action(home: Path, *, desired: dict | None = None,
+                       prune: list[str] | None = None) -> list[Action]:
+    path = home / ".codex" / "hooks.json"
+    desired, prune = desired or {}, prune or []
+    if not (desired or prune):
+        return []
+    events = codex_hooks_document(path)["hooks"]
+    if not (merge_codex_hooks(events, desired) or prune_codex_hooks(events, prune)):
+        return []
+    return [Action("codex-hooks", "codex", path=str(path),
+                   payload={"desired": desired, "prune": prune},
+                   message=(f"update {path}; review hook trust at the next Codex session start "
+                            "and approve new or changed hooks"))]
+
+
+def write_codex_hooks(action: Action) -> None:
+    import fcntl
+
+    path = Path(action.path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        document = codex_hooks_document(path)
+        if not (merge_codex_hooks(document["hooks"], action.payload["desired"])
+                or prune_codex_hooks(document["hooks"], action.payload["prune"])):
+            return
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         delete=False) as staged:
+            temporary = Path(staged.name)
+            try:
+                json.dump(document, staged, indent=2)
+                staged.write("\n")
+                staged.flush()
+                if path.exists():
+                    shutil.copymode(path, temporary)
+                temporary.replace(path)
+            finally:
+                temporary.unlink(missing_ok=True)
+    finally:
+        os.close(directory)
+
+
 def plan_codex_install(
     packages: list[Package],
     catalog: Path,
@@ -1477,17 +1622,16 @@ def plan_codex_install(
             )
             continue
         plugin_id = f"{package.name}@{name}"
+        hook_actions = codex_hooks_action(home, desired=codex_package_hooks(package))
         if registered_here and enabled.get(plugin_id) is True:
             actions.append(Action("skip", "codex", message=f"{plugin_id} already enabled"))
-            continue
-        actions.append(
-            command_action(
-                "codex",
-                ("plugin", "add", plugin_id),
-                overrides,
-                required=required,
-            )
-        )
+        else:
+            install = command_action("codex", ("plugin", "add", plugin_id), overrides,
+                                     required=required)
+            for hook_action in hook_actions:
+                hook_action.prerequisite = install.argv
+            actions.append(install)
+        actions.extend(hook_actions)
     return actions
 
 
@@ -2810,7 +2954,10 @@ def check_codex(packages: list[Package], catalog: Path, home: Path) -> list[Read
         plugin_id = f"{package.name}@{name}"
         own = enabled.get(plugin_id)
         if registered_here and own is True:
-            rows.append(Readback("codex", package.name, "installed-from-catalog"))
+            if codex_hooks_action(home, desired=codex_package_hooks(package)):
+                rows.append(Readback("codex", package.name, "absent", "catalog hooks missing or stale"))
+            else:
+                rows.append(Readback("codex", package.name, "installed-from-catalog"))
             continue
         if own is False:
             rows.append(
@@ -3080,6 +3227,9 @@ def _enforce_action_containment(action: Action) -> None:
 
 def perform(action: Action) -> None:
     _enforce_action_containment(action)
+    if action.kind == "codex-hooks":
+        write_codex_hooks(action)
+        return
     if action.kind == "unlink-skill":
         dest = Path(action.path)
         if _symlink_target(dest) != Path(action.target):
@@ -3409,7 +3559,20 @@ def plan_prune_codex(
                 "codex", ("plugin", "remove", plugin_id), overrides, required=required
             )
         )
-    return actions
+    roots = []
+    for package in selection.repo_packages:
+        for groups in codex_package_hooks(package).values():
+            for group in groups:
+                roots.extend(str(codex_hook_script(hook)) for hook in group["hooks"])
+    if selection.retired:
+        # A retired package has no adapter left to consult. Only its catalog
+        # hook directories establish ownership of an old generated command.
+        for name in RETIRED_PACKAGES:
+            package = catalog.resolve() / "plugins" / name
+            roots.extend(str(package / folder) for folder in (
+                "scripts/hooks", "com.infiquetra.claude/hooks", "com.infiquetra.codex/hooks",
+            ))
+    return actions + codex_hooks_action(home, prune=roots)
 
 
 def plan_prune_grok(
@@ -4031,12 +4194,17 @@ def run(argv: list[str] | None = None) -> int:
         except (InstallError, muse_cli.MuseCLIError) as exc:
             failures.append(f"{client}: plan: {exc}")
             continue
+        failed_commands = set()
         for action in client_actions:
+            if action.prerequisite in failed_commands:
+                continue
             print(format_action(action))
             if args.execute:
                 try:
                     perform(action)
                 except (InstallError, muse_cli.MuseCLIError) as exc:
+                    if action.kind == "command":
+                        failed_commands.add(action.argv)
                     failures.append(f"{client}: {format_action(action)}: {exc}")
                     if action.fatal:
                         # A failed projection, registration or migration invalidates

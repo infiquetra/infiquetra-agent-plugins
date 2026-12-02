@@ -485,6 +485,79 @@ class ClaudeInstallTest(InstallFixture):
 
 
 class CodexTest(InstallFixture):
+    def test_codex_hook_install_check_update_and_prune_preserve_user_trust(self) -> None:
+        self.catalog = self.catalog.rename(self.base / "catalog with spaces")
+        plugin = self.catalog / "plugins" / "voice"
+        script = plugin / "scripts/hooks/example.py"
+        script.parent.mkdir(parents=True)
+        script.write_text("print('example')\n")
+        template = plugin / "com.infiquetra.codex/hooks/hooks.json"
+        hook = {"type": "command", "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/example.py"',
+                "timeout": 5}
+        group = {"matcher": "Bash", "hooks": [hook]}
+        write_json(template, {"hooks": {"PreToolUse": [group]}})
+        self._write_config("[marketplaces.infiquetra-agent-plugins]",
+                           f'source = "{self.catalog}"', '[plugins."voice@infiquetra-agent-plugins"]',
+                           "enabled = true", '[hooks.state."example:PreToolUse:0:0"]',
+                           'trusted_hash = "inert-example"')
+        config = self.home / ".codex/config.toml"
+        before_config = config.read_bytes()
+        hooks_file = self.home / ".codex/hooks.json"
+        user = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo user"}]}
+        document = {"hooks": {"PreToolUse": [user], "PostToolUse": [user]}, "extra": "keep"}
+        write_json(hooks_file, document)
+        args = ("--client", "codex", "--package", "voice")
+        self.assertEqual(self.invoke(*args, "--check")[0], 1)
+        code, output, error = self.invoke(*args, "--dry-run")
+        self.assertEqual(code, 0, error)
+        self.assertIn("approve", output)
+        self.assertEqual(json.loads(hooks_file.read_text()), document)
+        code, output, error = self.invoke(*args, "--execute")
+        self.assertEqual(code, 0, error)
+        self.assertIn("approve", output)
+        installed = json.loads(hooks_file.read_text())
+        groups = installed["hooks"]["PreToolUse"]
+        self.assertEqual(groups[0], user)
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(groups[1]["hooks"][0]["command"], f'python3 "{script.resolve()}"')
+        groups.append(user)
+        write_json(hooks_file, installed)
+        previous = hooks_file.read_bytes()
+        self.assertEqual(self.invoke(*args, "--check")[0], 0)
+        code, output, error = self.invoke(*args, "--execute")
+        self.assertEqual(code, 0, error)
+        self.assertNotIn("approve", output)
+        self.assertEqual(hooks_file.read_bytes(), previous)
+
+        hook["timeout"] = 3
+        hook["command"] = hook["command"].replace("python3", "exec python3 -S")
+        group["matcher"] = "Bash|exec_command"
+        write_json(template, {"hooks": {"PreToolUse": [group]}})
+        self.assertEqual(self.invoke(*args, "--check")[0], 1)
+        code, output, error = self.invoke(*args, "--execute")
+        self.assertEqual(code, 0, error)
+        self.assertIn("approve", output)
+        installed = json.loads(hooks_file.read_text())
+        groups = installed["hooks"]["PreToolUse"]
+        self.assertEqual([groups[0], groups[2]], [user, user])
+        self.assertEqual(groups[1]["matcher"], group["matcher"])
+        self.assertEqual(groups[1]["hooks"][0]["timeout"], 3)
+        self.assertEqual(groups[1]["hooks"][0]["command"], f'exec python3 -S "{script.resolve()}"')
+        self.assertEqual(self.invoke(*args, "--check")[0], 0)
+
+        retired = self.catalog / "plugins/saga/scripts/hooks/example.py"
+        groups[1]["hooks"][0]["command"] = f'python3 "{retired}"'
+        write_json(hooks_file, installed)
+        code, output, error = self.invoke("--client", "codex", "--prune-retired", "--execute")
+        self.assertEqual(code, 0, error)
+        self.assertIn("approve", output)
+        result = json.loads(hooks_file.read_text())
+        self.assertEqual(result["hooks"]["PreToolUse"][1]["hooks"], [])
+        self.assertEqual(result["hooks"]["PreToolUse"][2], user)
+        self.assertEqual(result["hooks"]["PostToolUse"], [user])
+        self.assertEqual(result["extra"], "keep")
+        self.assertEqual(config.read_bytes(), before_config)
+
     def _write_config(self, *tables: str) -> None:
         config = self.home / ".codex" / "config.toml"
         config.parent.mkdir(parents=True)

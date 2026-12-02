@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -68,6 +69,8 @@ CODEX_MANIFEST_RELATIVE = Path(".codex-plugin") / "plugin.json"
 ADAPTER_NAME = "com.infiquetra.codex"
 SKILL_POLICY_PATH = Path("agents/openai.yaml")
 EXPLICIT_ONLY_POLICY = "policy:\n  allow_implicit_invocation: false\n"
+HOOK_TEMPLATE = Path(ADAPTER_NAME) / "hooks" / "hooks.json"
+SCRIPT_COMMAND = re.compile(r'((?:exec )?python3(?: -S)?) "\$\{CLAUDE_PLUGIN_ROOT\}/([\w./ -]+\.py)"')
 
 #: Marketplace keys that describe the catalog, not a package.
 PRESERVED_TOP_LEVEL = ("name", "interface")
@@ -116,6 +119,51 @@ def portable_packages(root: Path) -> list[Path]:
         and not path.name.startswith(".")
         and (path / PORTABLE_MANIFEST_NAME).is_file()
     )
+
+
+def package_hooks(package: Path) -> dict[str, list[dict]]:
+    """Validate a Codex adapter and expand the script paths for user-level hooks."""
+    path = package / HOOK_TEMPLATE
+    if not path.exists():
+        return {}
+    source = _load(path)
+    events = source.get("hooks")
+    if set(source) != {"hooks"} or not isinstance(events, dict) or not events:
+        raise PackagingError(f"{path}: expected a nonempty hooks object")
+    for event, groups in events.items():
+        if event not in {"PreToolUse", "PostToolUse"} or not isinstance(groups, list) or not groups:
+            raise PackagingError(f"{path}: invalid tool event or matcher array: {event}")
+        seen = set()
+        for group in groups:
+            if not isinstance(group, dict) or set(group) != {"matcher", "hooks"}:
+                raise PackagingError(f"{path}: expected a matcher and hooks")
+            matcher = _require_text(group, "matcher", path)
+            try:
+                re.compile(matcher)
+            except re.error as error:
+                raise PackagingError(f"{path}: invalid matcher: {error}") from error
+            if not isinstance(group["hooks"], list) or not group["hooks"]:
+                raise PackagingError(f"{path}: expected a nonempty command array")
+            for hook in group["hooks"]:
+                if not isinstance(hook, dict) or hook.get("type") != "command":
+                    raise PackagingError(f"{path}: expected a command hook")
+                timeout = hook.get("timeout", 1)
+                if type(timeout) is not int or timeout <= 0:
+                    raise PackagingError(f"{path}: timeout must be a positive number of seconds")
+                match = SCRIPT_COMMAND.fullmatch(_require_text(hook, "command", path))
+                if not match:
+                    raise PackagingError(f"{path}: expected python3 and a quoted package script")
+                script = (package / match[2]).resolve()
+                if not script.is_relative_to(package.resolve()) or not script.is_file():
+                    raise PackagingError(f"{path}: missing or external hook script: {match[2]}")
+                if script in seen:
+                    raise PackagingError(f"{path}: duplicate script for {event}: {script}")
+                seen.add(script)
+                # Double quotes preserve spaces. Quote the four characters which
+                # still have special meaning to a shell inside double quotes.
+                escaped = re.sub(r'([\\"$`])', r'\\\1', str(package.resolve() / match[2]))
+                hook["command"] = f'{match[1]} "{escaped}"'
+    return events
 
 
 def _require_text(manifest: dict[str, Any], field: str, path: Path) -> str:
@@ -274,6 +322,11 @@ def check_codex_packaging(root: Path) -> list[str]:
         return [f"codex packaging: {error}"]
 
     problems: list[str] = []
+    for package in portable_packages(root):
+        try:
+            package_hooks(package)
+        except PackagingError as error:
+            problems.append(str(error))
     for relative, text in expected.items():
         path = root / relative
         if not path.is_file():

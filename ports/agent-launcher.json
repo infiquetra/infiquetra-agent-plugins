@@ -14,14 +14,18 @@
   "assessment": {
     "credential_prefixes": [],
     "package_scripts": [
-      "launcher.py"
+      "launcher.py",
+      "guard_host_gui.py",
+      "guard_control_plane.py"
     ],
     "mutating_operations": [
       "review",
       "reviewer-probe"
     ],
     "entrypoints": [
-      "skills/agent-launcher/scripts/launcher.py"
+      "skills/agent-launcher/scripts/launcher.py",
+      "scripts/hooks/guard_host_gui.py",
+      "scripts/hooks/guard_control_plane.py"
     ],
     "skill_units": [
       "skills/agent-launcher"

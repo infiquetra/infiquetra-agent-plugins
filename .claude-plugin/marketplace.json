@@ -12,7 +12,7 @@
     {
       "name": "agent-launcher",
       "source": "./plugins/agent-launcher",
-      "version": "3.1.1",
+      "version": "3.2.0",
       "description": "Headless sandboxed review, the SDLC roles library, and the herdr-app plus hc session workflow.",
       "author": {
         "name": "Infiquetra",
@@ -148,7 +148,7 @@
     {
       "name": "plan",
       "source": "./plugins/plan",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "description": "Auto-triggered planning guidelines, a plan-file checker, and an advisory hook when a file under docs/plans is written.",
       "author": {
         "name": "Infiquetra",

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Advisory Claude Code hook for writes under ``docs/plans/*.md``.
+"""Advisory Claude Code and Codex hook for writes under ``docs/plans/*.md``.
 
 The hook reads one JSON payload from stdin. It exits 0 with empty stdout for
-missing or malformed JSON, for tools other than Write, Edit, and MultiEdit, and
+missing or malformed JSON, for tools other than Write, Edit, MultiEdit or apply_patch, and
 for every path that is not a markdown file directly inside ``docs/plans/``.
 When that file is incomplete, it prints non-blocking ``additionalContext`` and
 still exits 0. It never denies the write.
@@ -21,7 +21,7 @@ from typing import Any
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 CHECK_PLAN = PACKAGE_ROOT / "skills" / "plan" / "scripts" / "check_plan.py"
-PLAN_TOOLS = frozenset({"Write", "Edit", "MultiEdit"})
+PLAN_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "apply_patch"})
 ADVISORY_PREFIX = "Plan check is advisory; the write was kept."
 
 
@@ -49,21 +49,37 @@ def _run() -> int:
     tool_name = payload.get("tool_name", payload.get("toolName"))
     if tool_name not in PLAN_TOOLS:
         return 0
-    file_path = _file_path(payload)
-    if file_path is None:
-        return 0
-    # Classify the resolved file. A lexical ``docs/plans`` path can be a symlink
-    # to something else, and a path outside that spelling can be an alias for it.
-    # ``resolve(strict=False)`` follows existing parents and keeps a missing leaf.
-    canonical = _canonicalize(file_path, _payload_cwd(payload))
-    if not _is_plan_markdown(canonical):
-        return 0
+    paths = _patch_paths(payload) if tool_name == "apply_patch" else [_file_path(payload)]
+    cwd = _payload_cwd(payload)
+    findings = []
+    for path in dict.fromkeys(_canonicalize(p, cwd) for p in paths if p is not None):
+        if _is_plan_markdown(path):
+            detail = _check_plan(payload, path)
+            if detail:
+                findings.append(f"{path}:\n{detail}")
+    if findings:
+        _emit("\n".join([ADVISORY_PREFIX, *findings]))
+    return 0
+
+
+def _patch_paths(payload: dict[str, Any]) -> list[Path]:
+    data = payload.get("tool_input", payload.get("toolInput"))
+    patch = data.get("command", data.get("patch", data.get("input"))) if isinstance(data, dict) else data
+    paths = []
+    if isinstance(patch, str):
+        for line in patch.splitlines():
+            if line.startswith(("*** Add File: ", "*** Update File: ")):
+                paths.append(Path(line.split(": ", 1)[1]))
+            elif line.startswith("*** Move to: ") and paths:
+                paths[-1] = Path(line.removeprefix("*** Move to: "))
+    return paths
+
+
+def _check_plan(payload: dict[str, Any], canonical: Path) -> str:
     if not canonical.is_file():
-        _emit(f"{ADVISORY_PREFIX}\nplan file not found: {canonical}")
-        return 0
+        return f"plan file not found: {canonical}"
     if not CHECK_PLAN.is_file():
-        _emit(f"{ADVISORY_PREFIX}\nplan checker is missing: {CHECK_PLAN}")
-        return 0
+        return f"plan checker is missing: {CHECK_PLAN}"
     root = _resolve_root(payload, canonical)
     try:
         completed = subprocess.run(
@@ -75,12 +91,10 @@ def _run() -> int:
             cwd=str(root),
         )
     except (OSError, subprocess.TimeoutExpired):
-        return 0
+        return ""
     if completed.returncode == 0:
-        return 0
-    detail = (completed.stdout or completed.stderr).strip() or "plan check reported problems"
-    _emit(f"{ADVISORY_PREFIX}\n{detail}")
-    return 0
+        return ""
+    return (completed.stdout or completed.stderr).strip() or "plan check reported problems"
 
 
 def _file_path(payload: dict[str, Any]) -> Path | None:

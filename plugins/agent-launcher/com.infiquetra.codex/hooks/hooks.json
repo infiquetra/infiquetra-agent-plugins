@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|exec_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec python3 -S \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/guard_host_gui.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|apply_patch|Bash|exec_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec python3 -S \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/guard_control_plane.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
