@@ -1,7 +1,7 @@
 {
   "name": "ideate",
-  "version": "0.1.1",
-  "description": "Grounded divergent-to-convergent ideation with fail-open typed judgments.",
+  "version": "0.2.0",
+  "description": "Grounded ideation and bounded research with verified primary sources.",
   "author": {
     "name": "Infiquetra",
     "email": "hello@infiquetra.com"

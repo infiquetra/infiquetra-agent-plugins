@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.0] - 2026-12-02
+
+- Keep single-seat, single-session changes of up to two files in chat unless they change a schema or a foreign function interface.
+- Check declared write targets across ordered units with `--check-lanes`. Archive merged plans under `docs/plans/completed/` with `--archive`.
+
 ## [0.1.1] - 2026-12-02
 
 - Clarify when to break a change into implementation and verification steps.

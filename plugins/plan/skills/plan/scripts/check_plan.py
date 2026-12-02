@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a saved plan for sections, file references, and placeholders.
 
-The checker is read-only. It exits 0 when the plan is complete enough to hand
+Validation is read-only. Use --archive after merge to move a plan. It exits 0 when the plan is complete enough to hand
 to a later session, and exits 1 with one finding per line otherwise.
 
 A repo-relative path must exist on disk unless the same line marks it ``(new)``
@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
+from itertools import combinations
 from pathlib import Path
 
 SECTION_SLOTS: tuple[tuple[str, tuple[tuple[str, ...], ...]], ...] = (
@@ -73,6 +75,9 @@ def main(argv: list[str] | None = None) -> int:
         default=Path.cwd(),
         help="Repository root used to resolve repo-relative paths (default: current directory)",
     )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-lanes", action="store_true", help="Check numbered units for conflicting writes")
+    mode.add_argument("--archive", action="store_true", help="Move a merged plan into docs/plans/completed/")
     args = parser.parse_args(argv)
     if not args.plan:
         parser.error("a plan file is required")
@@ -80,15 +85,143 @@ def main(argv: list[str] | None = None) -> int:
     if not plan_path.is_file():
         print(f"plan file not found: {plan_path}")
         return 1
+    if args.archive:
+        try:
+            destination = _archive(plan_path, args.root.resolve())
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            print(f"could not archive plan: {exc}", file=sys.stderr)
+            return 1
+        print(destination)
+        return 0
     try:
         text = plan_path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
         print(f"plan file is not UTF-8: {plan_path}")
         return 1
-    findings = check_text(text, args.root.resolve())
+    findings = _check_lanes(text) if args.check_lanes else check_text(text, args.root.resolve())
     for finding in findings:
         print(finding)
     return 1 if findings else 0
+
+
+def _archive(plan: Path, root: Path) -> Path:
+    plans = root / "docs" / "plans"
+    source = plan.resolve()
+    completed = plans / "completed"
+    if source.parent != plans or source.suffix != ".md" or plan.is_symlink():
+        raise ValueError("expected a markdown file directly in docs/plans/")
+    if completed.is_symlink():
+        raise ValueError("docs/plans/completed/ must be a repository directory")
+    destination = completed / source.name
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(destination)
+    relative = source.relative_to(root)
+    # Inspect the index only inside a checkout. A broken index must stop the move.
+    in_checkout = any((parent / ".git").exists() for parent in (root, *root.parents))
+    git = ["git", "-C", str(root), "--literal-pathspecs"]
+    tracked = in_checkout and subprocess.run(
+        [*git, "ls-files", "-z", "--", str(relative)], capture_output=True, check=True
+    ).stdout
+    completed.mkdir(exist_ok=True)
+    if tracked:
+        subprocess.run([*git, "mv", "--", str(relative), str(destination.relative_to(root))],
+                       check=True)
+    else:
+        source.rename(destination)
+    return destination
+
+
+UNIT_HEADING = re.compile(r"^###\s+(\d+)\.\s+")
+UNIT_FIELD = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?([\w -]+?)(?:\*\*)?:(?:\*\*)?\s*(.*)$")
+WRITE_FIELDS = {"files", "files to change", "files to edit", "write targets", "write-targets",
+                "writes", "write set"}
+DEPENDENCY = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?(?:depends on|dependenc(?:y|ies))\b"
+                        r"(?:\*\*)?\s*:?\s*(?:\*\*)?\s*(.*)$", re.IGNORECASE)
+
+
+def _dependency_ids(value: str, unit_numbers: set[int]) -> set[int]:
+    # Parse the leading unit list; issue numbers and subsequent prose are annotations.
+    ids = set()
+    for item in re.split(r"\s*(?:,|\band\b|&)\s*", value.lower()):
+        if not item:
+            continue
+        match = re.match(r"(?:units?\s+)?(\d+)(?:\s*(?:through|to|[-–])\s*(\d+))?\b", item)
+        if not match:
+            break
+        first = int(match[1])
+        last = int(match[2] or first)
+        ids.update((first, last))
+        ids.update(number for number in unit_numbers if first < number < last)
+    return ids
+
+
+def _check_lanes(text: str) -> list[str]:
+    """Compare declared write targets across units without a dependency path."""
+    writes: dict[int, set[Path]] = {}
+    dependencies: dict[int, set[int]] = {}
+    findings = []
+    unit = None
+    write_indent = None
+    fenced = False
+    lines = text.splitlines()
+    unit_numbers = {int(m[1]) for line in lines if (m := UNIT_HEADING.match(line))}
+    for line in lines:
+        if FENCE.match(line):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        if HEADING.match(line):
+            heading = UNIT_HEADING.match(line)
+            unit = int(heading[1]) if heading else None
+            write_indent = None
+            if unit is not None:
+                if unit in writes:
+                    findings.append(f"duplicate unit number: {unit}")
+                writes.setdefault(unit, set())
+                dependencies.setdefault(unit, set())
+            continue
+        if unit is None:
+            continue
+        indent = len(line) - len(line.lstrip())
+        dependency = DEPENDENCY.match(line)
+        if dependency:
+            dependencies[unit].update(_dependency_ids(dependency[1].strip("`"), unit_numbers))
+            write_indent = None
+            continue
+        field = UNIT_FIELD.match(line)
+        if field and (write_indent is None or indent <= write_indent):
+            label, value = field.groups()
+            write_indent = indent if label.lower() in WRITE_FIELDS else None
+            line = value
+        elif line.strip() and indent == 0 and not line.startswith(("-", "*")):
+            write_indent = None
+        if write_indent is not None:
+            for _, _, token in _spans(line, in_fence=True):
+                target = _normalize(token)
+                if target and not target[1]:
+                    writes[unit].add(Path(target[0]))
+
+    ancestors = {}
+    for unit, direct in dependencies.items():
+        seen: set[int] = set()
+        pending = list(direct)
+        while pending:
+            parent = pending.pop()
+            if parent not in seen:
+                seen.add(parent)
+                pending.extend(dependencies.get(parent, ()))
+        ancestors[unit] = seen
+        if unit in seen:
+            findings.append(f"unit {unit} has a dependency cycle")
+        for missing in sorted(direct - writes.keys()):
+            findings.append(f"unit {unit} depends on unknown unit {missing}")
+    for first, second in combinations(writes, 2):
+        if first in ancestors[second] or second in ancestors[first]:
+            continue
+        for path in sorted(writes[first] & writes[second]):
+            findings.append(f"units {first} and {second} both write {path} without a dependency")
+    return findings
 
 
 def check_text(text: str, root: Path) -> list[str]:

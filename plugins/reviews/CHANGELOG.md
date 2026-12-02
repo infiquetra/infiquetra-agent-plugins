@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0] - 2026-12-02
+
+- Consolidate document readiness into five idea lenses, five spec lenses and four core issue lenses. Record evidence using `PASS`, `REVISE_WITH_QUOTE` and `BLOCK` on both review writers. Numeric `--score` calls remain available.
+- Idea slug changes: `prior_art_check` is covered by `alternatives_explored`, `incentive_audit` by `stakeholder_coverage`, and `falsifiability` and `internal_consistency` by `assumption_audit`. Apply the concrete blocker criteria in each lens in place of `devils_advocate_blueprint`.
+- Spec slug changes: `scope_unity` is covered by `blueprint_fidelity` and `measurement_plan` by `acceptance_testability`. Each lens carries its own blocker criteria in place of `devils_advocate_spec`.
+- Issue slug changes: `issue_sizing` is part of `spec_fidelity`. `context_completeness` and `prerequisite_mapping` are core. Apply the four core blocker criteria in place of `devils_advocate_issue`.
+
 ## [0.4.3] - 2026-12-02
 
 - Narrow the implicit descriptions for code and document reviews. Review setup,

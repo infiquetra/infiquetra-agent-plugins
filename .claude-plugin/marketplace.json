@@ -31,7 +31,7 @@
     {
       "name": "brainstorm",
       "source": "./plugins/brainstorm",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "description": "Socratic requirements shaping with fail-open typed judgments.",
       "author": {
         "name": "Infiquetra",
@@ -91,8 +91,8 @@
     {
       "name": "ideate",
       "source": "./plugins/ideate",
-      "version": "0.1.1",
-      "description": "Grounded divergent-to-convergent ideation with fail-open typed judgments.",
+      "version": "0.2.0",
+      "description": "Grounded ideation and bounded research with verified primary sources.",
       "author": {
         "name": "Infiquetra",
         "email": "hello@infiquetra.com"
@@ -148,7 +148,7 @@
     {
       "name": "plan",
       "source": "./plugins/plan",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "description": "Auto-triggered planning guidelines, a plan-file checker, and an advisory hook when a file under docs/plans is written.",
       "author": {
         "name": "Infiquetra",
@@ -166,7 +166,7 @@
     {
       "name": "reviews",
       "source": "./plugins/reviews",
-      "version": "0.4.3",
+      "version": "0.5.0",
       "description": "Standalone code review, security review, document review, visual review, and review-tool setup. Skills are the command surface.",
       "author": {
         "name": "Infiquetra",

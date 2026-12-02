@@ -8,7 +8,8 @@ Standalone ideation skill. It writes `docs/ideation/` and keeps fail-open TypeSa
 |---|---|
 | [`plugin.json`](plugin.json) | Agent Plugins manifest. Vendor-neutral. |
 | [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) | Claude packaging manifest. Paths only. |
-| [`skills/ideate/SKILL.md`](skills/ideate/SKILL.md) | The portable skill. |
+| [`skills/ideate/SKILL.md`](skills/ideate/SKILL.md) | Grounded ideation. |
+| [deep-research](skills/deep-research/SKILL.md) | Bounded parallel research with primary-source verification. |
 | [`com.infiquetra.claude/`](com.infiquetra.claude/plugin.json) | Claude adapter manifest. The skill is the command surface, so this directory carries no command wrapper. |
 | [`skills/ideate/scripts/shaping_judgments.py`](skills/ideate/scripts/shaping_judgments.py) | Advisory judgments. Fails open when no key is present. |
 | [`fleet-bundle.json`](fleet-bundle.json) | Declares the Fleet Core modules copied beside that script. |

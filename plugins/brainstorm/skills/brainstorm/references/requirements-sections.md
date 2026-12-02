@@ -70,7 +70,7 @@ date: 2026-08-30
 topic: prune-stale-trees
 capability: brainstorm
 activity: brainstorm-prune-stale-trees-20260830T143000Z
-maturity: pending-confirmation
+maturity: requirements-ready
 ---
 ```
 
@@ -83,8 +83,8 @@ Field names are stable — never rename or repurpose them; adding new fields is 
 - **`capability`** — the producing capability, fixed as `brainstorm` (one of the two producer facts).
 - **`activity`** — the producing activity identity, formed as
   `brainstorm-<topic-slug>-<UTC timestamp YYYYMMDDTHHMMSSZ>` at the moment the artifact is first
-  written, whether as a pending-confirmation artifact or a Path A document.
-- **`maturity`** — `pending-confirmation` (boundary recorded, not confirmed, no durable route) or
+  written after confirmation or an explicit request to save.
+- **`maturity`** — `pending-confirmation` (explicitly saved draft awaiting scope confirmation, no durable route) or
   `requirements-ready` (confirmed, routes available).
 - **`source`** — when the topic came from `/ideate`, the relative path of the ideation doc and the
   survivor reference (e.g. the survivor title or its `R#`), so provenance is traceable.

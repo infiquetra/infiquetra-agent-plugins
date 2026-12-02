@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.0] - 2026-12-02
+
+- Give each ideation frame its own evidence slice and draft titles independently before elaboration. Frames 3 and 5 can use sanitized public prior art.
+- Record `cheapest_falsification_spike` on each survivor. Add the standalone `deep-research` skill for bounded, source-verified research.
+
 ## [0.1.1] - 2026-12-02
 
 - Make idea generation available by explicit invocation.

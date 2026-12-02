@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Plan an implementation when asked how to build a change, break it down, or sequence the work. Read the code and record decisions, dependencies, and verification steps.
+description: Break a change into decisions, files, ordered units, and verification steps.
 metadata:
   compatibility: python>=3.12
 ---
@@ -34,9 +34,9 @@ An unresolved blocker is a decision still to make, with the facts already known.
 
 ## How big the plan is
 
-Keep a small plan in the chat. One edit, one decision, no later session: reply with the decision, the files, and the verification command.
+Keep the plan inline in chat when the change touches at most two files (<= 2), uses one seat in one session, and changes neither a schema nor a foreign function interface (FFI). Give the decision, the paths, and the verification command. Skip the saved file.
 
-Write `docs/plans/YYYY-MM-DD-<slug>-plan.md` when the work has more than one unit or has to be resumed in a later session. Copy the section order from [the plan template](references/plan-template.md):
+Write `docs/plans/YYYY-MM-DD-<slug>-plan.md` for larger changes, schema or interface changes, or work that crosses seats or sessions. Copy the section order from [the plan template](references/plan-template.md):
 
 - Summary
 - Non-Goals or Scope
@@ -44,7 +44,7 @@ Write `docs/plans/YYYY-MM-DD-<slug>-plan.md` when the work has more than one uni
 - Units or Steps
 - Verification or Tests
 
-Use repo-relative paths. Mark a file that does not exist yet with `(new)` on the same line. The parent directory must already exist, or that parent must also be marked `(new)`. Leave no `TBD`, no `TODO`, and no vague file count in the saved file.
+Use repo-relative paths. Mark a file that does not exist yet with `(new)` on the same line. An existing top-level directory anchors nested additions. For a new top-level directory, mark the directory itself with `(new)`. Leave no `TBD`, no `TODO`, and no vague file count in the saved file.
 
 ## Check a saved plan
 
@@ -63,7 +63,9 @@ python3 plugins/plan/skills/plan/scripts/check_plan.py docs/plans/YYYY-MM-DD-<sl
 
 `--root` defaults to the current directory. Exit 0 means the required sections are present, every unmarked path exists, every `(new)` or `create` path stays inside the repository with an existing ancestor or a planned parent, and no placeholder remains. Any other exit prints one gap per line. The checker reads the file and does not edit it. Fix every line it prints, then run it again.
 
-A clean exit is the point a saved plan is ready to hand off.
+For work split across seats, run `check_plan.py --check-lanes <plan>` as a second check. Use numbered headings such as `### 2. Writer`. List each unit's write targets under `Files:` and its prerequisites under `Depends on:` (for example, `Unit 1` or `Units 1 and 3`). List read-only inputs and verification commands separately. A dependency chain orders shared writes. Units without such a chain must write disjoint files.
+
+After the implementation merges, run `check_plan.py --archive docs/plans/<name>.md` from the repository root using the installed checker path. It moves the plan into `docs/plans/completed/`, creating that directory on demand. Git tracks the move for indexed files. A destination with the same name stops the move.
 
 On Claude Code, writing a markdown file directly under `docs/plans/` runs the same check and returns the gaps as advisory context. The write is kept. Other harnesses do not run that hook, so run the command above before treating the file as done.
 
@@ -72,6 +74,7 @@ On Claude Code, writing a markdown file directly under `docs/plans/` runs the sa
 ```text
 ### 1. Reader
 
+- Depends on: none
 - Files: `pkg/reader.py`, `pkg/widget.py` (new)
 - Tests: empty input returns an empty list; a missing parent path is reported and the destination is left unchanged.
 - Verify: `python3 -m unittest pkg/test_reader.py`

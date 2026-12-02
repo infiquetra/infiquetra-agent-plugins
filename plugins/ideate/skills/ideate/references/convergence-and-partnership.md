@@ -1,13 +1,35 @@
 # Ideate — Convergence and Partnership (Phases 3-6)
 
-Load this after Phase 2 (in `SKILL.md`) returns and the
-session has merged, deduped, and cross-cut the frame-agent outputs plus the user seeds into one
-candidate pool. Do not load before Phase 2 completes. The user seeds are already in the pool and were
-already engaged by the frame agents — here they are critiqued by the identical rubric, never
-rubber-stamped, never silently dropped.
+Load this after the independent frame readers return. This session owns synthesis, critique,
+presentation and persistence.
 
-This session runs Phases 3-6 directly. Do not dispatch sub-agents for critique, presentation, or
-persistence.
+## Merge the independent frames
+
+1. **Merge and dedupe** every frame agent's candidates into one master candidate list, keeping
+   sub-agent (frame) attribution.
+2. **Add the user seeds to the pool** as `user-seed` candidates (if not already absorbed by a
+   frame agent that built on them). A seed a frame only *challenged* or rejected — rather than
+   building into a promoted idea — still enters the pool as its own peer candidate; never drop a
+   seed because a frame rejected a variant of it. Seeds face the identical Phase 3 critique — they
+   are peers in the pool, never auto-promoted.
+3. **Synthesize cross-cutting combinations** — scan for ideas from different frames that combine
+   into something stronger; expect roughly 3–5 additions. Tag combined ideas with their source
+   frames.
+4. **Axis-coverage check** (when Phase 1.5 produced axes; skip otherwise) — count ideas per axis
+   after dedupe. For any axis with zero ideas, dispatch **one** recovery frame agent (an unused
+   frame, or the frame whose lens best fits the missing axis) targeting that axis with the same
+   per-idea contract and ~3–5 ideas. **Cap recovery at 2 axes** — beyond that, accept thin
+   coverage and note empty axes as `axis: <name> — recovery skipped (cap reached)` for the
+   rejection summary. Merge recovery output and dedupe again.
+5. If a focus was given, weight the merged list toward it without excluding stronger adjacent
+   ideas. Spread across dimensions when justified: workflow/DX, reliability, extensibility, missing
+   capabilities, docs/knowledge compounding, quality/maintenance, leverage on future work.
+
+**Checkpoint — raw candidates.** Immediately after cross-cutting synthesis, write
+`<scratch-dir>/raw-candidates.md` with the full candidate list and frame attribution (and the
+captured user seeds). This protects the most expensive output (N parallel frame dispatches +
+dedupe) before Phase 3 critique compacts context. Best-effort — if the write fails, warn and
+proceed; the checkpoint is not load-bearing. Do not delete the run directory at the end of the run.
 
 ## Phase 3 — Adversarial filtering
 
@@ -105,7 +127,7 @@ this shape:
     (named prior art / source), or `reasoned:` (written-out first-principles argument). This is the
     same basis contract the frame agents carried in Phase 2.
   - **source** — provenance only: `frame-agent`, `user-seed`, `interview`, or `combined`. Omit only when provenance is unknown.
-  - **confidence** — 0-100.
+  - **cheapest_falsification_spike** — the smallest feasible check and the observable result that would disprove the idea. For older artifacts leave missing spikes unstated until assessed.
   - **complexity** — Low / Med / High.
   - **axis** — the topic axis this idea targets. Include this row only when Phase 1.5 produced an axis
     list; omit it when decomposition was skipped.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -129,3 +130,19 @@ class BrainstormContractTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 0)
 
+
+    def test_scope_confirmation_and_reference_contract(self) -> None:
+        folder = PACKAGE / "skills/brainstorm"
+        skill = (folder / "SKILL.md").read_text()
+        self.assertLessEqual(len(skill.splitlines()), 250)
+        description = next(line for line in skill.splitlines() if line.startswith("description:"))
+        self.assertNotRegex(description, r"\b(ideate|plan|strategy|doc-review)\b")
+        for target in re.findall(r"\]\((references/[^)]+)\)", skill):
+            self.assertTrue((folder / target).is_file(), target)
+        gate = skill.split("id=brainstorm-scope-confirmation", 1)[1].split("## Phase 3", 1)[0]
+        self.assertIn("Keep unconfirmed scope in chat", gate)
+        self.assertIn("only after scope confirmation or an explicit", gate)
+        self.assertIn("maturity: pending-confirmation", gate)
+        intake = (folder / "references/intake-and-resume.md").read_text()
+        self.assertIn("cheapest_falsification_spike", intake)
+        self.assertIn("maturity: pending-confirmation", intake)

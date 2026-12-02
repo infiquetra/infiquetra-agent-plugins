@@ -2,6 +2,39 @@
 
 ## 2026-12-02
 
+### Confirm scope before saving and require checkable evidence for decisions
+
+**Decision.** Keep a single-session, single-seat change of up to two files in chat unless it
+changes a schema or foreign function interface. For saved plans, compare each unit's write
+targets with its dependencies. Archive merged plans under `docs/plans/completed/`.
+Give each ideation frame distinct evidence and collect independent titles before elaboration.
+The catalog now enforces a 400-line skill document limit. The smaller 250-line
+limit for Mission Control still applies. Keep standalone research globally available
+for implicit invocation, and reserve ideation for explicit requests.
+Record the cheapest test that could disprove a survivor. Keep public prior-art queries separate
+from private grounding. Keep proposed requirements in chat until confirmation or explicit save.
+
+Document reviews apply five idea lenses, five spec lenses or four issue lenses. A revision
+needs a quote and concrete edit. A block needs evidence of a decision or prerequisite that
+prevents implementation. Existing numeric review writers remain available.
+
+**Rationale.** Dependencies identify when two units can safely edit the same file.
+Distinct evidence gives frames different observations to explain. A falsification test or
+a quoted passage gives the next person something to check. Scope confirmation gives a
+requirements file a clear meaning when another session resumes it.
+
+**Rejected alternatives.** Saving every small plan adds a document to maintain. Giving every
+frame the same research repeats the same starting assumptions. A confidence estimate or review
+average gives a reader no way to check what would change the decision.
+
+**Revisit when.** Real plans need write declarations the lane checker cannot express,
+unconfirmed proposals need to survive sessions without explicit saves, or document reviews
+miss a material defect that the fourteen lenses cannot represent.
+
+**Refs.** `infiquetra/infiquetra-agent-plugins#392`,
+`plugins/plan/skills/plan/scripts/check_plan.py`, `plugins/ideate/skills/ideate/references/grounding-and-frames.md`,
+`plugins/brainstorm/skills/brainstorm/SKILL.md`, `plugins/reviews/references/rubrics/`.
+
 ### Declare explicit invocation once and check the skill files each client reads
 
 **Decision.** A package lists operator-invoked skills under

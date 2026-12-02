@@ -1172,6 +1172,14 @@ class PostSagaE2ERolloutTest(unittest.TestCase):
                 )
                 self.assertEqual(rubrics.returncode, 0, rubrics.stderr)
                 self.assertIn("problem_framing", rubrics.stdout)
+                extras = self._python(
+                    env, reviews / "lifecycle_review.py", "rubrics", "list-extras",
+                    "--phase", "issue", "--json", cwd=self.base,
+                )
+                self.assertEqual(extras.returncode, 0, extras.stderr)
+                self.assertEqual(json.loads(extras.stdout), [])
+                research = ideate.parents[2] / "deep-research" / "SKILL.md"
+                self.assertTrue(research.is_file(), research)
 
                 outside = self._python(
                     env,

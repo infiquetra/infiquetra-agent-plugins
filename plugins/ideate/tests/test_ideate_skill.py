@@ -146,7 +146,7 @@ class IdeateContractTests(unittest.TestCase):
         self.assertNotIn("ModuleNotFoundError", completed.stderr)
 
     def test_grounding_checks_workspace_clones_before_remote_reads(self) -> None:
-        text = (PACKAGE / "skills" / "ideate" / "SKILL.md").read_text(encoding="utf-8")
+        text = (PACKAGE / "skills/ideate/references/grounding-and-frames.md").read_text(encoding="utf-8")
         self.assertNotIn("~/infiquetra/", text)
         for token in ("{repo_name}", "{library_name}"):
             local = f"~/workspace/infiquetra/{token}"
@@ -167,3 +167,35 @@ class IdeateContractTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 0)
 
+
+    def test_frame_prompts_and_survivor_contract(self) -> None:
+        folder = PACKAGE / "skills/ideate"
+        guide = (folder / "SKILL.md").read_text()
+        self.assertLessEqual(len(guide.splitlines()), 250)
+        for target in re.findall(r"\]\((references/[^)]+)\)", guide):
+            self.assertTrue((folder / target).is_file(), target)
+        prompts = (folder / "references/grounding-and-frames.md").read_text()
+        self.assertIn("{frame_evidence_slice}", prompts)
+        self.assertNotIn("{grounding_summary}", prompts)
+        self.assertIn("{public_query}", prompts)
+        self.assertIn("Source 6 — Public prior art for Frames 3 and 5", prompts)
+        self.assertIn("title-first", prompts)
+        for name in ("convergence-and-partnership", "ideation-artifact"):
+            contract = (folder / f"references/{name}.md").read_text()
+            self.assertIn("cheapest_falsification_spike", contract)
+            self.assertNotIn("confidence", contract.lower())
+
+    def test_deep_research_is_a_compact_implicit_skill(self) -> None:
+        import json
+
+        skill = (PACKAGE / "skills/deep-research/SKILL.md").read_text()
+        metadata = skill.split("---", 2)[1]
+        self.assertLessEqual(len(skill.splitlines()), 40)
+        self.assertIn("name: deep-research", metadata)
+        self.assertNotIn("disable-model-invocation", metadata)
+        self.assertNotRegex(metadata, r"\b(ideate|brainstorm|plan|strategy|doc-review)\b")
+        for term in ("primary sources", "search budget", "straggler cutoff", "inline URL"):
+            self.assertIn(term, skill)
+        port = json.loads((REPO / "ports/ideate.json").read_text())
+        self.assertIn("skills/deep-research", port["assessment"]["skill_units"])
+        self.assertNotIn("deep-research", port["installation"].get("explicit_only_skills", []))
