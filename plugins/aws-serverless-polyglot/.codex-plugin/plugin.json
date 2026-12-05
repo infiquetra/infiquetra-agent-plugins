@@ -1,0 +1,23 @@
+{
+  "name": "aws-serverless-polyglot",
+  "version": "0.1.0",
+  "description": "Infiquetra conventions for polyglot Lambda services and tenant-isolated DynamoDB access, with an offline CloudFormation template checker.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+  "license": "MIT",
+  "keywords": [
+    "aws",
+    "cdk",
+    "lambda",
+    "dynamodb",
+    "cloudformation"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Aws Serverless Polyglot",
+    "shortDescription": "Infiquetra conventions for polyglot Lambda services and tenant-isolated DynamoDB access, with an offline CloudFormation template checker."
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "schema_version": "5",
+  "package": "aws-serverless-polyglot",
+  "package_root": "plugins/aws-serverless-polyglot",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": ["full"],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/campps-platform",
+      "infiquetra/campps-contracts",
+      "infiquetra/campps-identity-access",
+      "infiquetra/campps-tenant-setup",
+      "infiquetra/campps-coppa-consent",
+      "infiquetra/campps-registration",
+      "infiquetra/campps-payments",
+      "infiquetra/campps-health-forms",
+      "infiquetra/campps-activities-achievements",
+      "infiquetra/campps-staff-management",
+      "infiquetra/campps-web-app",
+      "infiquetra/campps-marketing",
+      "infiquetra/campps-e2e-canary",
+      "infiquetra/campps-support",
+      "infiquetra/caliber-contracts",
+      "infiquetra/caliber-core",
+      "infiquetra/caliber-design-system",
+      "infiquetra/caliber-content",
+      "infiquetra/caliber-web",
+      "infiquetra/caliber-marketing-site",
+      "infiquetra/caliber-ops-console",
+      "infiquetra/caliber-platform",
+      "infiquetra/caliber-minor-vault",
+      "infiquetra/caliber-connectors",
+      "infiquetra/caliber-ai-gateway",
+      "infiquetra/caliber-data-graph",
+      "infiquetra/caliber-science",
+      "infiquetra/caliber-infra",
+      "infiquetra/caliber-e2e",
+      "infiquetra/infiquetra-website",
+      "infiquetra/infiquetra-aws-infra",
+      "infiquetra/infiquetra-sdlc"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": ["check_cdk_template.py"],
+    "mutating_operations": [],
+    "entrypoints": ["skills/cdk-polyglot-lambda/scripts/check_cdk_template.py"],
+    "skill_units": ["skills/cdk-polyglot-lambda", "skills/dynamodb-multitenant-guard"],
+    "declared_none": ["credential_prefixes", "mutating_operations"]
+  },
+  "provenance": {
+    "notes": [
+      "Authored in this repository for the cloud service repositories listed in issue #402.",
+      "The skill-local checker reads synthesized templates offline. It needs no credentials and writes only to its output streams."
+    ]
+  }
+}

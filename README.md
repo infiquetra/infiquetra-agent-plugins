@@ -101,6 +101,7 @@ The record of the work, in the order a new reader should take it:
 | Package | Version | Description | Installable surfaces |
 |---|---|---|---|
 | [`plugins/agent-launcher/`](plugins/agent-launcher/README.md) | `3.2.0` | Headless sandboxed review, the SDLC roles library, and the herdr-app plus hc session workflow | Claude, Codex, Muse, 1 skill |
+| [`plugins/aws-serverless-polyglot/`](plugins/aws-serverless-polyglot/README.md) | `0.1.0` | Polyglot Lambda layout, synthesized template checks, and tenant-isolated DynamoDB access | Claude, Codex, Muse, 2 skills |
 | [`plugins/brainstorm/`](plugins/brainstorm/README.md) | `0.2.0` | Pressure-tests one chosen idea into a right-sized requirements document | Claude, Codex, Muse, 1 skill |
 | [`plugins/deploy/`](plugins/deploy/README.md) | `0.2.6` | Tag-promotion deployment operations for Infiquetra repositories | Claude, Codex, Muse, 1 skill |
 | [`plugins/fleet-core/`](plugins/fleet-core/README.md) | `0.37.0` | Shared staffing, tier resolution, retries, run intent, TypeSafe judgments, and Langfuse | Build-time library |

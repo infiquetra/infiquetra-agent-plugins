@@ -17,6 +17,17 @@
       }
     },
     {
+      "name": "aws-serverless-polyglot",
+      "source": {
+        "source": "local",
+        "path": "./plugins/aws-serverless-polyglot"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
       "name": "brainstorm",
       "source": {
         "source": "local",
