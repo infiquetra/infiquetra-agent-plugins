@@ -25,9 +25,9 @@ The checker also accepts individual JSON template paths. A directory selects
 `findings` array with template path, logical resource, rule ID, severity, and message.
 Exit codes are 0 for clean templates, 1 for rule findings, and 2 for input errors.
 
-- `IAM_WILDCARD` checks wildcard actions and whole-resource wildcards in identity policies. Scope permissions to the required actions and resources. A nonempty statement-level `Condition` satisfies this structural check. Review the actual condition against the intended access.
+- `IAM_WILDCARD` checks wildcard actions and whole-resource wildcards in identity policies. Scope permissions to the required actions and resources. The checker accepts conditions that require a fixed identity, account, organization, named tag value, source resource, or KMS service. It also accepts a bounded source network or a fixed `s3:prefix` with an optional trailing wildcard under `StringLike`. Conditions on transport, region, or time alone still produce findings.
 - `LAMBDA_NOT_ARM64` requires exactly `["arm64"]` for custom `provided.*` runtimes. The gate skips managed runtimes, including CDK helper functions.
-- `STORE_MISSING_KMS` requires Key Management Service (KMS) encryption for DynamoDB tables, queues, topics, and buckets. Set the table's `SSEEnabled` to true with KMS encryption, the queue or topic's `KmsMasterKeyId`, and the bucket's default algorithm to `aws:kms`.
+- `STORE_MISSING_KMS` requires Key Management Service (KMS) encryption. For DynamoDB `Table` and `GlobalTable` (including CDK `TableV2`), set `SSESpecification.SSEEnabled` to true and `SSEType` to `KMS`. Set `SSESpecification.KMSMasterKeyId` on every declared global table replica. Set `KmsMasterKeyId` on queues and topics and use `aws:kms` as the default bucket encryption algorithm.
 - `S3_PUBLIC_EXPOSURE` checks public canned grants, all four bucket access block flags, and wildcard Allow principals in bucket policies. The checker recognizes fixed identity or source restrictions and bounded source networks. Conditions on transport alone still admit public callers. Review unresolved CloudFormation expressions in context.
 
 ## Justify an unavoidable IAM wildcard

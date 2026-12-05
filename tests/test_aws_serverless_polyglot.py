@@ -125,6 +125,49 @@ class ServerlessPackTests(unittest.TestCase):
         (self.directory / "manifest.json").write_text("{}", encoding="utf-8")
         self.assertEqual(self.findings(0, self.directory), [])
 
+    def test_global_table_requires_kms_on_table_and_every_replica(self):
+        sse = {"SSEEnabled": True, "SSEType": "KMS"}
+        replica = {"Region": "us-east-1", "SSESpecification": {"KMSMasterKeyId": {"Ref": "Key"}}}
+
+        def table(**props):
+            return resource("DynamoDB::GlobalTable", **props)
+
+        stack = {
+            "Missing": table(Replicas=[replica]),
+            "Disabled": table(SSESpecification={**sse, "SSEEnabled": False}),
+            "NoType": table(SSESpecification={"SSEEnabled": True}),
+            "OtherType": table(SSESpecification={**sse, "SSEType": "AES256"}),
+            "MissingReplicaKey": table(
+                SSESpecification=sse, Replicas=[replica, {"Region": "us-west-2"}]
+            ),
+            "Encrypted": table(SSESpecification=sse, Replicas=[replica]),
+        }
+        findings = self.findings(1, self.write_stack(stack))
+        self.assertCountEqual(
+            [(f["resource"], f["rule_id"]) for f in findings],
+            [(name, "STORE_MISSING_KMS") for name in stack if name != "Encrypted"],
+        )
+
+    def test_wildcard_iam_requires_a_narrowing_condition(self):
+        conditions = {
+            "Transport": {"Bool": {"aws:SecureTransport": "true"}},
+            "Region": {"StringEquals": {"aws:RequestedRegion": "us-east-1"}},
+            "Time": {"DateLessThan": {"aws:CurrentTime": "2030-01-01T00:00:00Z"}},
+            "EitherPrefix": {"StringLike": {"s3:prefix": ["tenant/example/*", "*"]}},
+            "OptionalTag": {"StringEqualsIfExists": {"aws:ResourceTag/Tenant": "example"}},
+            "ScopedPrefix": {"StringLike": {"s3:prefix": "tenant/example/*"}},
+            "ScopedTag": {"StringEquals": {"aws:ResourceTag/Tenant": "example"}},
+            "ScopedService": {"StringEquals": {"kms:ViaService": "s3.us-east-1.amazonaws.com"}},
+        }
+        grant = {"Effect": "Allow", "Action": "*", "Resource": "*"}
+        stack = {name: policy({**grant, "Condition": cond}) for name, cond in conditions.items()}
+        findings = self.findings(1, self.write_stack(stack))
+        unscoped = ["Transport", "Region", "Time", "EitherPrefix", "OptionalTag"]
+        self.assertCountEqual(
+            [(f["resource"], f["rule_id"]) for f in findings],
+            [(name, "IAM_WILDCARD") for name in unscoped] * 2,  # Action and Resource
+        )
+
     def test_check_cdk_template_honors_documented_cdk_nag_or_metadata_suppression(self):
         def nag(rule_id="AwsSolutions-IAM5", reason="Needed by example service", **fields):
             return {"cdk_nag": {"rules_to_suppress": [{"id": rule_id, "reason": reason, **fields}]}}

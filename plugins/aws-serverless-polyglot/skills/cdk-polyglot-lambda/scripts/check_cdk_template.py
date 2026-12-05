@@ -27,6 +27,16 @@ IDENTITY_KEYS = {
     "s3:dataaccesspointaccount",
     "s3:dataaccesspointarn",
 }
+IAM_SCOPE_KEYS = IDENTITY_KEYS | {
+    "aws:principalaccount",
+    "aws:resourceaccount",
+    "aws:resourceorgid",
+    "aws:sourceorgid",
+    "aws:username",
+    "kms:viaservice",
+    "s3:prefix",
+    "s3:resourceaccount",
+}
 
 
 def mapping(value):
@@ -101,20 +111,28 @@ def fixed_identity(value):
     return nonblank_text(value) and all(marker not in value for marker in ("*", "?", "${"))
 
 
-def narrows_principal(condition):
+def has_scoping_condition(condition, *, identity_policy=False):
+    scope_keys = IAM_SCOPE_KEYS if identity_policy else IDENTITY_KEYS
     for operator, entries in mapping(condition).items():
         for key, value in mapping(entries).items():
+            key = key.lower()
             candidates = values(value)
-            if operator == "IpAddress" and key.lower() == "aws:sourceip":
+            if operator == "IpAddress" and key == "aws:sourceip":
                 if candidates and all(map(narrow_network, candidates)):
                     return True
-            if operator in ("StringEquals", "ArnEquals", "StringLike", "ArnLike"):
-                if (
-                    key.lower() in IDENTITY_KEYS
-                    and candidates
-                    and all(map(fixed_identity, candidates))
-                ):
-                    return True
+            if operator not in ("StringEquals", "ArnEquals", "StringLike", "ArnLike"):
+                continue
+            namespace, _, tag = key.partition("/")
+            scoped_tag = identity_policy and tag and namespace in {
+                "aws:principaltag", "aws:requesttag", "aws:resourcetag"
+            }
+            if key not in scope_keys and not scoped_tag:
+                continue
+            if identity_policy and key == "s3:prefix" and operator == "StringLike":
+                # Accept a fixed prefix with an optional trailing wildcard.
+                candidates = [v.removesuffix("*") if isinstance(v, str) else v for v in candidates]
+            if candidates and all(map(fixed_identity, candidates)):
+                return True
     return False
 
 
@@ -136,10 +154,15 @@ def has_key_id(value):
 
 
 def kms_problem(kind, props):
-    if kind == "AWS::DynamoDB::Table":
+    if kind in ("AWS::DynamoDB::Table", "AWS::DynamoDB::GlobalTable"):
         sse = mapping(props.get("SSESpecification"))
-        if sse.get("SSEEnabled") is not True or sse.get("SSEType", "KMS") != "KMS":
-            return "Enable SSESpecification.SSEEnabled using KMS."
+        if sse.get("SSEEnabled") is not True or sse.get("SSEType") != "KMS":
+            return "Set SSESpecification.SSEEnabled to true and SSEType to KMS."
+        if kind == "AWS::DynamoDB::GlobalTable":
+            for index, replica in enumerate(values(props.get("Replicas", []))):
+                replica_sse = mapping(mapping(replica).get("SSESpecification"))
+                if not has_key_id(replica_sse.get("KMSMasterKeyId")):
+                    return f"Set Replicas[{index}].SSESpecification.KMSMasterKeyId."
     elif kind in ("AWS::SQS::Queue", "AWS::SNS::Topic"):
         if not has_key_id(props.get("KmsMasterKeyId")):
             return "Set KmsMasterKeyId."
@@ -156,7 +179,7 @@ def kms_problem(kind, props):
 def inspect_resource(kind: str, props: dict, metadata: dict) -> Iterator[tuple[str, str]]:
     for document in policy_documents(kind, props):
         for index, statement in enumerate(statements(document)):
-            if mapping(statement.get("Condition")):
+            if has_scoping_condition(statement.get("Condition"), identity_policy=True):
                 continue
             for token in wildcard_tokens(statement):
                 if not iam_waived(metadata, token):
@@ -184,7 +207,7 @@ def inspect_resource(kind: str, props: dict, metadata: dict) -> Iterator[tuple[s
             principal = statement.get("Principal")
             public = "*" in values(mapping(principal).get("AWS", principal))
             if statement.get("Effect") == "Allow" and public:
-                if not narrows_principal(statement.get("Condition")):
+                if not has_scoping_condition(statement.get("Condition")):
                     yield "S3_PUBLIC_EXPOSURE", f"Statement {index} allows a public principal."
 
 
