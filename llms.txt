@@ -2,7 +2,7 @@
 
 > Portable Agent Skills, Agent Plugins, and vendor adapters for Infiquetra engineering workflows.
 
-All 15 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22.
+All 16 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22.
 
 ## Core
 
@@ -37,6 +37,7 @@ All 15 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole 
 - [mission-control](plugins/mission-control/README.md) files issues and operates the 17 project boards. Invoke board-admin explicitly for labels, metrics, or milestones.
 - [plan](plugins/plan/README.md) breaks changes into verifiable units of work.
 - [reviews](plugins/reviews/README.md) supports code, security, document, and visual reviews.
+- [rust-native-ffi](plugins/rust-native-ffi/README.md) checks Rust panic boundaries and simulation determinism and guides native cockpit layout, telemetry, and frame-time verification.
 - [strategy](plugins/strategy/README.md) maintains a repository's strategy document.
 - [unifi](plugins/unifi/README.md) manages UniFi Network and Protect in the home-lab repository.
 - [web-and-prototype](plugins/web-and-prototype/README.md) guides browser work, checks frontend designs, and validates throwaway spike briefs in matching repositories.

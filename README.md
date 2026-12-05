@@ -112,6 +112,7 @@ The record of the work, in the order a new reader should take it:
 | [`plugins/mission-control/`](plugins/mission-control/README.md) | `2.23.0` | Issues, labels, fields, and metrics for 17 per-project boards (#4 and #10–#25) | Claude, Codex, Muse, 3 skills |
 | [`plugins/plan/`](plugins/plan/README.md) | `0.2.1` | Lightweight planning package: guidelines for breaking work into verifiable units | Claude, Codex, Muse, 1 skill |
 | [`plugins/reviews/`](plugins/reviews/README.md) | `0.5.0` | Standalone code review, security review, document rubrics, visual review, and review-tool setup | Claude, Codex, Muse, 5 skills |
+| [`plugins/rust-native-ffi/`](plugins/rust-native-ffi/README.md) | `0.1.0` | Rust panic boundaries, deterministic simulation, and native cockpit layout and performance | Claude, Codex, Muse, 2 skills |
 | [`plugins/strategy/`](plugins/strategy/README.md) | `0.1.1` | Maintains the repository root STRATEGY.md | Claude, Codex, Muse, 1 skill |
 | [`plugins/unifi/`](plugins/unifi/README.md) | `2.0.8` | Portable UniFi Network and Protect package: two Agent Skills with their bundled Python… | Claude, Codex, Muse, 2 skills |
 | [`plugins/web-and-prototype/`](plugins/web-and-prototype/README.md) | `0.1.0` | Web platform guidance, frontend design checks, and throwaway prototype briefs | Claude, Codex, Muse, 3 skills |
