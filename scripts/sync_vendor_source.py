@@ -97,6 +97,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 import subprocess
 import sys
@@ -1212,8 +1213,16 @@ _INVOCATION_LEAD = (
     r"[ \t]+"
 )
 
+#: The `latest` tag as a complete tag. A registry tag may continue with a
+#: letter, digit, `_`, `-`, or a `.` that one of those follows, so
+#: `example@latest.beta` and `example@latest-rc` name other tags and are not
+#: `@latest`; rewriting their first six characters would emit a spec such as
+#: `example@1.2.3.beta` that nobody audited. A `.` that ends a sentence
+#: (`npx example@latest.`) is punctuation and does not continue the tag.
+_LATEST_TAG = r"@latest(?![A-Za-z0-9_-])(?!\.[A-Za-z0-9_-])"
+
 LATEST_INVOCATION = re.compile(
-    rf"(?P<lead>{_INVOCATION_LEAD})(?P<package>{_NPM_NAME})@latest(?![A-Za-z0-9_-])"
+    rf"(?P<lead>{_INVOCATION_LEAD})(?P<package>{_NPM_NAME}){_LATEST_TAG}"
 )
 
 #: Any word that launches or installs an npm package, and any `<package>@latest`
@@ -1223,16 +1232,17 @@ LATEST_INVOCATION = re.compile(
 PACKAGE_RUNNER = re.compile(
     r"(?<![A-Za-z0-9_./@-])(?:npx|pnpx|npm|pnpm|yarn|bunx|bun)(?![A-Za-z0-9_-])"
 )
-LATEST_SPEC = re.compile(
-    rf"(?<![A-Za-z0-9_.~/@-])(?P<package>{_NPM_NAME})@latest(?![A-Za-z0-9_-])"
-)
+LATEST_SPEC = re.compile(rf"(?<![A-Za-z0-9_.~/@-])(?P<package>{_NPM_NAME}){_LATEST_TAG}")
 
 PIN_NPX_TRANSFORM_RULE = (
     "Rewrite @latest npm package specs to the exact versions the port descriptor audits. "
     "Version 1 matches `npx <pkg>@latest`, `npx -y <pkg>@latest`, `npx --yes <pkg>@latest`, "
     "`pnpx <pkg>@latest`, and `npm install -g <pkg>@latest` (also `npm i` and `--global`), "
     "and replaces the `latest` tag with the version source.semver_pins states for that "
-    "package, changing no other byte. An invocation with no @latest tag, such as the local "
+    "package, changing no other byte. `latest` is matched as a whole tag: a spec that goes "
+    "on to name another registry tag, such as `<pkg>@latest.beta` or `<pkg>@latest-rc`, is "
+    "not @latest and is left alone, while a full stop that ends a sentence after @latest is "
+    "punctuation. An invocation with no @latest tag, such as the local "
     "probe `npx --no-install playwright --version`, is left alone. The rule fails closed in "
     "three cases: a matched @latest package has no entry in source.semver_pins; the file "
     "carries neither an @latest invocation nor an invocation already at its pinned version, "
@@ -1244,22 +1254,136 @@ PIN_NPX_TRANSFORM_RULE = (
 )
 
 
-def _pinned_invocations(body: str, pins: dict[str, str]) -> list[str]:
-    """Every invocation already at its audited pin, in document order.
+#: The opening or closing line of a fenced code block.
+CODE_FENCE = re.compile(r"^ {0,3}(?P<marker>`{3,}|~{3,})(?P<rest>.*)$")
 
-    Matched literally per pin rather than with a general version pattern, so
-    the answer is exactly "the text this rule would have written" whatever
-    shape the pinned version has.
+#: An inline code span on one line: a run of backticks, the code, and a closing
+#: run of the same length.
+INLINE_CODE_SPAN = re.compile(r"(?<!`)(?P<ticks>`+)(?!`)(?P<code>.+?)(?<!`)(?P=ticks)(?!`)")
+
+#: The prompt a documented shell command is often written after.
+SHELL_PROMPT = re.compile(r"^\$[ \t]+")
+
+#: Sentence punctuation attached to the last word of a command written in
+#: running text. A `.` standing alone (`init .`) is an argument and stays.
+ATTACHED_TRAILING_PUNCTUATION = re.compile(r"(?<=\S)[.,;:!?]+$")
+
+#: What a command in running text may be wrapped in: emphasis markers, quotes,
+#: and brackets directly before it. The same characters mirrored after it are
+#: the wrapper's close, not part of the command.
+OPENING_WRAPPER = re.compile(r"[*_\"'(\[]+$")
+_WRAPPER_CLOSERS = str.maketrans("([", ")]")
+
+
+def _fenced_lines(texts: list[str]) -> list[bool]:
+    """For each line, whether it is content inside a fenced code block.
+
+    The fence lines themselves are not content. A fence closes on a line of the
+    same marker character at least as long as the one that opened it, with
+    nothing after it.
     """
-    found: list[tuple[int, str]] = []
-    for package, version in pins.items():
-        pattern = re.compile(
+    inside: list[bool] = []
+    fence: tuple[str, int] | None = None
+    for text in texts:
+        match = CODE_FENCE.match(text)
+        if fence is None:
+            inside.append(False)
+            if match is not None:
+                fence = (match.group("marker")[0], len(match.group("marker")))
+        elif (
+            match is not None
+            and match.group("marker")[0] == fence[0]
+            and len(match.group("marker")) >= fence[1]
+            and not match.group("rest").strip()
+        ):
+            inside.append(False)
+            fence = None
+        else:
+            inside.append(True)
+    return inside
+
+
+def _complete_command(
+    texts: list[str], fenced: list[bool], index: int, match: re.Match[str]
+) -> str:
+    """The whole command the pinned invocation `match` on line `index` belongs to.
+
+    The invocation alone is not the command: `npx -y example@1.2.3 install
+    browser` cut back to `npx -y example@1.2.3` runs something else, and two
+    different commands of one package would collapse into one. How much of the
+    line is command depends on how the document marks it:
+
+    - inside a fenced code block, the whole line, joined with the lines a
+      trailing backslash continues it from and onto, without a `$ ` prompt;
+    - inside an inline code span, the whole span;
+    - in running text, from the invocation to the end of the line or the next
+      backtick, without the sentence punctuation attached to its last word or
+      the emphasis, quote, or bracket that wraps it.
+    """
+    if fenced[index]:
+        first = index
+        while first > 0 and fenced[first - 1] and texts[first - 1].rstrip().endswith("\\"):
+            first -= 1
+        parts: list[str] = []
+        cursor = first
+        while True:
+            piece = texts[cursor].strip()
+            continued = (
+                piece.endswith("\\") and cursor + 1 < len(texts) and fenced[cursor + 1]
+            )
+            parts.append(piece[:-1].rstrip() if continued else piece)
+            if not continued:
+                break
+            cursor += 1
+        return SHELL_PROMPT.sub("", " ".join(part for part in parts if part))
+    text = texts[index]
+    for span in INLINE_CODE_SPAN.finditer(text):
+        if span.start("code") <= match.start() and match.end() <= span.end("code"):
+            return span.group("code").strip()
+    command = " ".join(text[match.start() :].split("`", 1)[0].split())
+    command = ATTACHED_TRAILING_PUNCTUATION.sub("", command)
+    wrapper = OPENING_WRAPPER.search(text[: match.start()])
+    if wrapper is not None:
+        closing = wrapper.group(0)[::-1].translate(_WRAPPER_CLOSERS)
+        if command.endswith(closing):
+            command = command[: -len(closing)].rstrip()
+            command = ATTACHED_TRAILING_PUNCTUATION.sub("", command)
+    return command
+
+
+def _pinned_commands(lines: list[str], pins: dict[str, str]) -> list[tuple[int, str]]:
+    """Every command already at its audited pin, as (line index, command), in order.
+
+    The invocation is matched literally per pin rather than with a general
+    version pattern, so the answer is exactly "the text this rule would have
+    written" whatever shape the pinned version has. Each match is widened to
+    the complete command by `_complete_command`.
+    """
+    texts = [line.rstrip("\r\n") for line in lines]
+    fenced = _fenced_lines(texts)
+    patterns = [
+        re.compile(
             rf"{_INVOCATION_LEAD}{re.escape(package)}@{re.escape(version)}"
             r"(?![0-9A-Za-z+_-])(?!\.[0-9A-Za-z])"
         )
-        for match in pattern.finditer(body):
-            found.append((match.start(), " ".join(match.group(0).split())))
-    return [command for _, command in sorted(found)]
+        for package, version in pins.items()
+    ]
+    found: list[tuple[int, str]] = []
+    for index, text in enumerate(texts):
+        matches = [match for pattern in patterns for match in pattern.finditer(text)]
+        for match in sorted(matches, key=lambda item: item.start()):
+            entry = (index, _complete_command(texts, fenced, index, match))
+            if entry not in found:
+                found.append(entry)
+    return found
+
+
+def _inline_code(text: str) -> str:
+    """`text` as a Markdown code span, delimited so its own backticks stay literal."""
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    ticks = "`" * (longest + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{ticks}{pad}{text}{pad}{ticks}"
 
 
 def _pin_package_versions(
@@ -1279,7 +1403,7 @@ def _pin_package_versions(
             f"{', '.join(unpinned)}, which source.semver_pins does not pin; an unaudited "
             "package is a synchronization stop, never left at @latest"
         )
-    if require_match and not latest and not _pinned_invocations(body, pins):
+    if require_match and not latest and not _pinned_commands(body.splitlines(), pins):
         raise SyncError(
             f"{target_path}: rule {rule_name} found no @latest invocation to pin and none "
             "already at its pinned version; a rule selected for a file it does nothing to is "
@@ -1430,8 +1554,14 @@ def _fold_into_metadata(
                 f"{FRONTMATTER_METADATA_KEY} key written with an inline value ({inline!r}); "
                 "folding into a flow mapping is a shape this version does not describe"
             )
+        # A comment is not an entry at any indentation: an indented one says
+        # nothing about where the mapping's keys stand, and reading the
+        # indentation off it would write the moved keys at a depth the
+        # existing entries do not share, which is not valid YAML.
         children = [
-            line for line in metadata.lines[1:] if line.strip() and not line.startswith("#")
+            line
+            for line in metadata.lines[1:]
+            if line.strip() and not line.lstrip().startswith("#")
         ]
         if children:
             first = children[0]
@@ -1622,9 +1752,8 @@ TRIM_MAX_OUTPUT_LINES = 395
 
 TRIM_HEADING_PREFIXES = ("## ", "### ")
 
-#: The opening or closing line of a fenced code block. A `## ` line inside a
-#: fence is a shell comment, not a heading, so the cut never lands on one.
-CODE_FENCE = re.compile(r"^ {0,3}(?P<marker>`{3,}|~{3,})(?P<rest>.*)$")
+#: A `## ` line inside a fenced code block (`CODE_FENCE`) is a shell comment,
+#: not a heading, so the cut never lands on one.
 
 TRIM_SKILL_TRANSFORM_RULE = (
     f"Trim a skill document that exceeds the {check_repo.MAX_SKILL_LINES}-line skill budget. "
@@ -1637,7 +1766,11 @@ TRIM_SKILL_TRANSFORM_RULE = (
     "and a quoted note naming the upstream repository and the upstream path the full text "
     "lives at. When the removed part held an install command already pinned to its "
     "source.semver_pins version that the kept part does not repeat, the footer lists each "
-    f"such command, so the audited command survives the trim. The result is at most "
+    "such command once and whole, arguments included, so the audited command survives the "
+    "trim: the full line of a fenced code block (joined across backslash continuations, "
+    "without a `$ ` prompt), the full inline code span, or, in running text, from the "
+    "invocation to the end of the line. Two commands of one package that differ in their "
+    f"arguments are two entries. The result is at most "
     f"{TRIM_MAX_OUTPUT_LINES} lines or the synchronization stops, and because it is under "
     "the budget a second application returns it byte-identical."
 )
@@ -1701,7 +1834,7 @@ def _trim_skill_body(
         return body
     newline = "\r\n" if lines[0].endswith("\r\n") else "\n"
     keep, closing_fence = _trim_cut(lines, target_path, rule_name)
-    kept, dropped = lines[:keep], lines[keep:]
+    kept = lines[:keep]
     while kept and not kept[-1].strip():
         kept.pop()
     if closing_fence is not None:
@@ -1714,14 +1847,17 @@ def _trim_skill_body(
         f"> Trimmed deterministically to stay within the {check_repo.MAX_SKILL_LINES}-line "
         f"skill budget. Full upstream source: {repository} ({upstream_path}).",
     ]
-    retained = set(_pinned_invocations("".join(kept), pins))
+    # Read from the whole document, so a line the cut removed is still known
+    # to have stood inside a fence the kept part opened.
+    pinned = _pinned_commands(lines, pins)
+    retained = {command for index, command in pinned if index < keep}
     commands: list[str] = []
-    for command in _pinned_invocations("".join(dropped), pins):
-        if command not in retained and command not in commands:
+    for index, command in pinned:
+        if index >= keep and command not in retained and command not in commands:
             commands.append(command)
     if commands:
         footer.extend([">", "> Pinned install commands from the trimmed section:", ">"])
-        footer.extend(f"> - `{command}`" for command in commands)
+        footer.extend(f"> - {_inline_code(command)}" for command in commands)
 
     trimmed = "".join(kept) + newline.join(footer) + newline
     count = len(trimmed.splitlines())
@@ -2083,6 +2219,61 @@ def classify_source_tree(config: PortConfig, present: list[str]) -> None:
         )
 
 
+#: The packaging manifests Claude and Codex each require at a fixed path inside
+#: an installed package. This repository authors both; they carry paths into
+#: the package, never upstream content.
+CLAUDE_PACKAGING_MANIFEST = ".claude-plugin/plugin.json"
+CODEX_PACKAGING_MANIFEST = ".codex-plugin/plugin.json"
+
+_PACKAGE_OWNED_REMEDY = (
+    "; a file synchronization writes is recorded as upstream custody, so an upstream file "
+    "landing here would replace the package's own manifest and reclassify it. Assign the "
+    "upstream path to superseded_by_target_owned or dropped_from_source, or map it to "
+    "another portable path"
+)
+
+
+def _reserved_key(path: str) -> str:
+    """`path` as reserved paths are compared: normalized, and without regard to case.
+
+    Case is ignored because the checkout may sit on a filesystem that ignores
+    it, where `Plugin.json` and `plugin.json` are one file.
+    """
+    return posixpath.normpath(path).casefold()
+
+
+def reserved_target_paths(config: PortConfig) -> dict[str, str]:
+    """The portable paths no upstream file may be written to, each with what owns it.
+
+    `target_owned_paths` finds the package's own files by elimination: whatever
+    is on disk and was not written by the synchronization. A planned upstream
+    file therefore wins any path it lands on, and `included_prefixes` can map an
+    upstream file anywhere. These are the paths where that must never happen.
+    """
+    return {
+        _reserved_key(path): owner
+        for path, owner in (
+            (
+                PROVENANCE_FILENAME,
+                "the manifest this synchronization generates",
+            ),
+            (
+                config.package_manifest,
+                "the portable Agent Plugins manifest this repository authors"
+                + _PACKAGE_OWNED_REMEDY,
+            ),
+            (
+                CLAUDE_PACKAGING_MANIFEST,
+                "the Claude packaging manifest this repository authors" + _PACKAGE_OWNED_REMEDY,
+            ),
+            (
+                CODEX_PACKAGING_MANIFEST,
+                "the Codex packaging manifest this repository authors" + _PACKAGE_OWNED_REMEDY,
+            ),
+        )
+    }
+
+
 def plan_sync(config: PortConfig, source: Path, commit: str) -> list[PlannedFile]:
     """Read the pinned commit and produce the file plan, writing nothing."""
     present = source_package_files(config, source, commit)
@@ -2130,15 +2321,17 @@ def plan_sync(config: PortConfig, source: Path, commit: str) -> list[PlannedFile
         )
     planned.sort(key=lambda item: item.target_path)
     # Two upstream files may not land on one portable path, and none may land on
-    # the manifest this run writes. The descriptor validator already refuses
-    # colliding `included_prefixes` targets; this covers what it cannot see, a
-    # mapped path meeting the client extension directory.
+    # a path this repository owns outright. The descriptor validator already
+    # refuses colliding `included_prefixes` targets; this covers what it cannot
+    # see, a mapped path meeting the client extension directory or a manifest.
+    reserved = reserved_target_paths(config)
     seen: dict[str, str] = {}
     for item in planned:
-        if item.target_path == PROVENANCE_FILENAME:
+        owner = reserved.get(_reserved_key(item.target_path))
+        if owner is not None:
             raise SyncError(
                 f"{config.source.upstream_path(item.source_path)} would be written over "
-                f"{PROVENANCE_FILENAME}, the manifest this synchronization generates"
+                f"{item.target_path}, {owner}"
             )
         if item.target_path in seen:
             raise SyncError(

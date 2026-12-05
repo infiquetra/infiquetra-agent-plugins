@@ -2498,6 +2498,30 @@ class PinNpxPackageVersionRuleTests(VendorRuleFixture):
                     "no @latest invocation",
                 )
 
+    def test_latest_is_matched_as_a_whole_registry_tag(self) -> None:
+        """`latest.beta` is another tag: rewriting its start would emit `1.2.3.beta`."""
+        config = self.config(semver_pins={"example": "1.2.3"})
+        other_tags = (
+            "npx example@latest.beta run\n"
+            "npx -y example@latest-rc run\n"
+            "pnpx example@latest_canary run\n"
+            "npm install -g example@latest.1\n"
+        )
+        body = other_tags + "Then run npx example@latest.\nnpx example@latest... and so on\n"
+        expected = other_tags + "Then run npx example@1.2.3.\nnpx example@1.2.3... and so on\n"
+        output = self.run_rule(self.NAME, body, config)
+        self.assertEqual(output, expected)
+        self.assertNotIn("1.2.3.beta", output)
+        self.assertEqual(self.run_rule(self.NAME, output, config), output)
+        # The composite rule shares the rewrite, so it leaves the other tags alone too.
+        document = "---\nname: example\ndescription: x\n---\n" + body
+        self.assertEqual(
+            self.run_rule(svs.VENDOR_SKILL_TRANSFORM_NAME, document, config),
+            "---\nname: example\ndescription: x\n---\n" + expected,
+        )
+        # A file whose only spec is another tag holds nothing this rule pins.
+        self.assert_refused(self.NAME, other_tags, config, "no @latest invocation")
+
 
 VENDOR_FRONTMATTER_SOURCE = (
     "---\n"
@@ -2632,6 +2656,47 @@ class AgentSkillFrontmatterRuleTests(VendorRuleFixture):
         self.assertEqual(output, expected)
         self.assertEqual(self.run_rule(self.NAME, output, config, "skills/mujoco/SKILL.md"), output)
 
+    def test_a_comment_in_an_existing_metadata_mapping_does_not_set_the_indentation(self) -> None:
+        """An indented comment is not an entry: the moved key lines up with the real ones."""
+        config = self.config()
+        head = "---\nname: mujoco\ndescription: Simulate physics.\nmetadata:\n"
+        tail = "---\nBody\n"
+        cases = {
+            "a comment before the first entry": (
+                "      # who maintains it\n  author: deepmind\n",
+                "      # who maintains it\n  author: deepmind\n  version: 3.2.0\n",
+            ),
+            "a comment and a blank line after the last entry": (
+                "    author: deepmind\n\n  # trailing note\n",
+                "    author: deepmind\n\n  # trailing note\n    version: 3.2.0\n",
+            ),
+            "a mapping that holds only a comment": (
+                "        # nothing recorded yet\n",
+                "        # nothing recorded yet\n  version: 3.2.0\n",
+            ),
+            "a commented-out entry of the moved key's name": (
+                "  # version: 1.0.0\n  author: deepmind\n",
+                "  # version: 1.0.0\n  author: deepmind\n  version: 3.2.0\n",
+            ),
+        }
+        for label, (children, folded) in cases.items():
+            with self.subTest(label):
+                body = f"{head}{children}version: 3.2.0\n{tail}"
+                output = self.run_rule(self.NAME, body, config, "skills/mujoco/SKILL.md")
+                self.assertEqual(output, f"{head}{folded}{tail}")
+                # Every entry of the mapping, moved or original, stands at one depth.
+                entries = [
+                    line
+                    for line in folded.splitlines()
+                    if line.strip() and not line.lstrip().startswith("#")
+                ]
+                self.assertEqual(
+                    len({len(line) - len(line.lstrip(" ")) for line in entries}), 1, entries
+                )
+                self.assertEqual(
+                    self.run_rule(self.NAME, output, config, "skills/mujoco/SKILL.md"), output
+                )
+
     def test_a_missing_name_is_added_and_a_non_skill_path_keeps_its_name(self) -> None:
         config = self.config()
         nameless = "---\ndescription: x\n---\nBody\n"
@@ -2764,7 +2829,7 @@ class TrimSkillRuleTests(VendorRuleFixture):
             output.endswith(
                 trim_footer(
                     "SKILL.md",
-                    ("npm install -g @playwright/cli@0.1.1", "npx -y impeccable@2.3.4"),
+                    ("npm install -g @playwright/cli@0.1.1", "npx -y impeccable@2.3.4 audit"),
                 )
             )
         )
@@ -2773,7 +2838,99 @@ class TrimSkillRuleTests(VendorRuleFixture):
         output = self.run_rule(
             self.NAME, numbered_document(497, placed), config, source_path="SKILL.md"
         )
-        self.assertTrue(output.endswith(trim_footer("SKILL.md", ("npx -y impeccable@2.3.4",))))
+        self.assertTrue(
+            output.endswith(trim_footer("SKILL.md", ("npx -y impeccable@2.3.4 audit",)))
+        )
+
+    def test_the_footer_keeps_each_whole_pinned_command_once(self) -> None:
+        """Arguments are part of the command: `install browser` is not `run --headed`."""
+        config = self.config(semver_pins={"example": "1.2.3", **VENDOR_PINS})
+        placed = {
+            **self.FRONTMATTER,
+            200: "Run `npx -y example@1.2.3 install browser` first.",
+            300: "## Usage",
+            # The same whole command the kept part states: not repeated.
+            410: "Then run npx -y example@1.2.3 install browser.",
+            411: "Use `npx -y example@1.2.3 run --headed` to watch.",
+            412: "**npx -y example@1.2.3 run**",
+            413: "```bash",
+            414: "$ sudo npm install -g @playwright/cli@0.1.1 \\",
+            415: "    --force",
+            416: "PWDEBUG=1 npx -y example@1.2.3 run --headed",
+            417: "```",
+            # Stated twice in the removed part: listed once.
+            418: "Use `npx -y example@1.2.3 run --headed` to watch.",
+            419: "npx -y example@1.2.3",
+            420: "Check the setup (npx -y example@1.2.3 doctor).",
+        }
+        output = self.run_rule(
+            self.NAME, numbered_document(497, placed), config, source_path="SKILL.md"
+        )
+        self.assertTrue(
+            output.endswith(
+                trim_footer(
+                    "SKILL.md",
+                    (
+                        "npx -y example@1.2.3 run --headed",
+                        "npx -y example@1.2.3 run",
+                        "sudo npm install -g @playwright/cli@0.1.1 --force",
+                        "PWDEBUG=1 npx -y example@1.2.3 run --headed",
+                        "npx -y example@1.2.3",
+                        "npx -y example@1.2.3 doctor",
+                    ),
+                )
+            ),
+            output[-900:],
+        )
+        self.assertLessEqual(len(output.splitlines()), svs.TRIM_MAX_OUTPUT_LINES)
+        self.assertEqual(self.run_rule(self.NAME, output, config, source_path="SKILL.md"), output)
+
+    def test_a_removed_line_inside_a_fence_the_kept_part_opened_is_read_as_code(self) -> None:
+        """The cut closes the fence, but the removed line was still code: the whole line."""
+        config = self.config(semver_pins={"example": "1.2.3"})
+        placed = {
+            **self.FRONTMATTER,
+            370: "```bash",
+            385: "DEBUG=1 npx -y example@1.2.3 install browser",
+            386: "echo `npx example@1.2.3 where`",
+            387: "```",
+        }
+        output = self.run_rule(
+            self.NAME, numbered_document(497, placed), config, source_path="SKILL.md"
+        )
+        self.assertIn("\n```\n\n---\n", output)
+        self.assertTrue(
+            output.endswith(
+                "> - `DEBUG=1 npx -y example@1.2.3 install browser`\n"
+                # A command with a backtick of its own takes a longer delimiter.
+                "> - `` echo `npx example@1.2.3 where` ``\n"
+            ),
+            output[-400:],
+        )
+
+    def test_the_composite_rule_records_the_whole_command_it_pinned(self) -> None:
+        config = self.config(semver_pins=VENDOR_PINS)
+        placed = {
+            **self.FRONTMATTER,
+            300: "## Usage",
+            410: "Run `npx -y impeccable@latest audit --fix` before review.",
+            411: "Run `npx -y impeccable@latest polish` after it.",
+        }
+        output = self.run_rule(
+            svs.VENDOR_SKILL_TRANSFORM_NAME,
+            numbered_document(497, placed),
+            config,
+            source_path="SKILL.md",
+        )
+        self.assertTrue(
+            output.endswith(
+                trim_footer(
+                    "SKILL.md",
+                    ("npx -y impeccable@2.3.4 audit --fix", "npx -y impeccable@2.3.4 polish"),
+                )
+            ),
+            output[-500:],
+        )
 
     def test_a_frontmatter_block_longer_than_the_kept_part_is_refused(self) -> None:
         body = numbered_document(450, {1: "---", 2: "name: example", 390: "---"})
@@ -3148,6 +3305,82 @@ class AgentSkillsLayoutSyncTests(unittest.TestCase):
                 with self.assertRaises(svs.SyncError) as caught:
                     svs.plan_sync(config, self.source, self.commit)
         self.assertIn("land on the portable path", str(caught.exception))
+
+    def package_bytes(self) -> dict[str, bytes]:
+        return {
+            path.relative_to(self.package).as_posix(): path.read_bytes()
+            for path in sorted(self.package.rglob("*"))
+            if path.is_file()
+        }
+
+    def test_an_upstream_file_mapped_onto_a_package_owned_manifest_is_refused(self) -> None:
+        """A mapped upstream file must never replace a manifest this repository authors."""
+        before = self.package_bytes()
+        self.assertEqual(sorted(before), sorted(TARGET_OWNED_MANIFESTS))
+        for target, owner in (
+            ("plugin.json", "the portable Agent Plugins manifest"),
+            (".claude-plugin/plugin.json", "the Claude packaging manifest"),
+            (".codex-plugin/plugin.json", "the Codex packaging manifest"),
+            ("PROVENANCE.json", "the manifest this synchronization generates"),
+            # One file with plugin.json on a filesystem that ignores case.
+            ("Plugin.JSON", "the portable Agent Plugins manifest"),
+        ):
+            with self.subTest(target=target):
+                config = vendor_config(
+                    self.target,
+                    source={"pinned_version": "1.0.0", "included_prefixes": {"LICENSE.txt": target}},
+                    custody={"byte_copies": ["LICENSE.txt"]},
+                )
+                with self.assertRaises(svs.SyncError) as caught:
+                    svs.synchronize(config, self.source, self.commit, root=self.target)
+                message = str(caught.exception)
+                self.assertIn(f"LICENSE.txt would be written over {target}, {owner}", message)
+                self.assertEqual(self.package_bytes(), before)
+
+    def test_a_mapped_directory_cannot_reach_a_package_owned_manifest_either(self) -> None:
+        commit = commit_files(self.source, {"meta/plugin.json": "{}\n"}, "add a manifest")
+        for directory in (".claude-plugin", ".codex-plugin"):
+            with self.subTest(directory=directory):
+                config = vendor_config(
+                    self.target,
+                    source={"pinned_version": "1.0.0", "included_prefixes": {"meta": directory}},
+                    custody={"byte_copies": ["meta/plugin.json"]},
+                )
+                before = self.package_bytes()
+                with self.assertRaises(svs.SyncError) as caught:
+                    svs.synchronize(config, self.source, commit, root=self.target)
+                self.assertIn(
+                    f"meta/plugin.json would be written over {directory}/plugin.json",
+                    str(caught.exception),
+                )
+                self.assertEqual(self.package_bytes(), before)
+
+    def test_an_upstream_manifest_is_superseded_not_copied(self) -> None:
+        """An upstream root `plugin.json` kept at its own path meets the package's own."""
+        commit = commit_files(self.source, {"plugin.json": '{"name": "upstream"}\n'}, "manifest")
+        source = {
+            "pinned_version": "1.0.0",
+            "included_prefixes": {"plugin.json": "plugin.json", "LICENSE.txt": "LICENSE.txt"},
+        }
+        copied = vendor_config(
+            self.target, source=source, custody={"byte_copies": ["LICENSE.txt", "plugin.json"]}
+        )
+        with self.assertRaises(svs.SyncError) as caught:
+            svs.synchronize(copied, self.source, commit, root=self.target)
+        self.assertIn("superseded_by_target_owned", str(caught.exception))
+
+        superseded = vendor_config(
+            self.target,
+            source=source,
+            custody={"byte_copies": ["LICENSE.txt"], "superseded_by_target_owned": ["plugin.json"]},
+        )
+        svs.synchronize(superseded, self.source, commit, root=self.target)
+        self.assertEqual(
+            (self.package / "plugin.json").read_text(encoding="utf-8"),
+            TARGET_OWNED_MANIFESTS["plugin.json"],
+        )
+        entries = {entry["path"]: entry for entry in self.manifest()["files"]}  # type: ignore[union-attr]
+        self.assertEqual(entries["plugin.json"]["classification"], "target-owned")
 
 
 class SourceVersionTests(unittest.TestCase):

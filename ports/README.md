@@ -243,6 +243,15 @@ trailing `/`), two keys where one contains the other, and two values where one
 contains the other. A key that matches nothing at the pinned commit stops the
 synchronization.
 
+No upstream file may land on a path the package owns outright: the package
+manifest (`package_manifest`, normally `plugin.json`),
+`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, or `PROVENANCE.json`.
+The synchronization stops rather than write over one, in either layout and
+without regard to letter case, because a file it writes is recorded as upstream
+custody and would replace the package's own manifest. An upstream file of that
+name belongs under `superseded_by_target_owned` or `dropped_from_source`, or is
+mapped to another portable path.
+
 The recorded version comes from `pinned_version` when the layout is
 `agent-skills` and no `manifest_path` is named. Otherwise the upstream manifest
 is read first, and `pinned_version` is used only when the pinned commit does not
@@ -254,9 +263,9 @@ path under `custody.entrypoint_transforms`, like every other rule:
 
 | Rule | What it does |
 |---|---|
-| `pin-npx-package-version` | Rewrites `npx`, `npx -y`, `pnpx`, and `npm install -g` package specs from `@latest` to the `semver_pins` version. Stops when a matched package has no pin, when the file has nothing to pin, or when an `@latest` spec remains beside a package runner in a shape the rule does not describe. |
+| `pin-npx-package-version` | Rewrites `npx`, `npx -y`, `pnpx`, and `npm install -g` package specs from `@latest` to the `semver_pins` version. `latest` is matched as a whole tag, so another registry tag such as `@latest.beta` or `@latest-rc` is left alone. Stops when a matched package has no pin, when the file has nothing to pin, or when an `@latest` spec remains beside a package runner in a shape the rule does not describe. |
 | `normalize-agent-skill-frontmatter` | Moves every top-level frontmatter key the repository gate does not permit under `metadata`, sets `name` to the portable skill directory, and sets `disable-model-invocation: true` for a skill listed in `installation.explicit_only_skills`. |
-| `trim-skill-to-line-budget` | Cuts a document over the 400-line skill budget at a heading boundary and appends a footer naming the upstream repository and path. |
+| `trim-skill-to-line-budget` | Cuts a document over the 400-line skill budget at a heading boundary and appends a footer naming the upstream repository and path. A pinned install command the cut removed is listed in the footer once and whole, arguments included: the full line of a fenced code block, the full inline code span, or, in running text, from the invocation to the end of the line. |
 | `normalize-vendor-skill` | Applies the three rules above in that order. This is the rule a third-party `SKILL.md` normally selects, because a descriptor names one rule per path. Inside it, a file with no install command passes the pinning step unchanged. |
 
 `installation.explicit_only_skills` is validated against skill directories that
