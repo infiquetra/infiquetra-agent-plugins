@@ -1,0 +1,10 @@
+{
+  "name": "aws-serverless-polyglot",
+  "version": "0.1.0",
+  "description": "Infiquetra conventions for polyglot Lambda services and tenant-isolated DynamoDB access, with an offline CloudFormation template checker.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

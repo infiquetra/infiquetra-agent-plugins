@@ -424,6 +424,7 @@ class MuseApplicablePackageTests(MuseStagingCase):
             [package.name for package in sm.muse_applicable_packages(ROOT)],
             [
                 "agent-launcher",
+                "aws-serverless-polyglot",
                 "brainstorm",
                 "deploy",
                 "home-lab-ops",

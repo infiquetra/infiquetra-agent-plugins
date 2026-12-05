@@ -1530,13 +1530,17 @@ class MuseMarketplaceTest(InstallFixture):
         self.assertNotIn("--scope", log)
         self.assertFalse((self.home / ".config/muse/skills").exists())
 
-    def test_unrestricted_real_catalog_includes_repo_scoped_skills(self) -> None:
-        packages = installer.muse_packages(ROOT, installer.discover_packages(ROOT), filtered=False)
-        self.assertEqual(len(packages), 12)
-        self.assertIn("web-and-prototype", [p.name for p in packages])
-        self.assertNotIn("fleet-core", [p.name for p in packages])
-        self.assertIn("reviews", [p.name for p in packages])
-        self.assertIn("agent-launcher", [p.name for p in packages])
+    def test_unrestricted_real_catalog_includes_every_installable_package(self) -> None:
+        catalog = installer.discover_packages(ROOT)
+        packages = installer.muse_packages(ROOT, catalog, filtered=False)
+        names = [package.name for package in packages]
+        self.assertCountEqual(
+            names, [package.name for package in catalog if package.name != "fleet-core"]
+        )
+        self.assertIn("web-and-prototype", names)
+        self.assertIn("aws-serverless-polyglot", names)
+        self.assertIn("reviews", names)
+        self.assertIn("agent-launcher", names)
         self.assertIn("muse", installer.CLIENT_CHOICES)
         self.assertIn("muse", installer.selected_clients("all"))
         self.assertNotIn("muse", installer.SKILL_CLIENTS)
@@ -2378,7 +2382,7 @@ class HarnessTierTest(InstallFixture):
         code, out, err = self.invoke_root("--client", "all", "--dry-run")
         self.assertEqual(code, 0, err)
         for client in installer.CLIENTS:
-            for name in ("home-lab-ops", "unifi", "web-and-prototype"):
+            for name in ("home-lab-ops", "unifi", "web-and-prototype", "aws-serverless-polyglot"):
                 self.assertIn(f"{client} {name} not-applicable (repo-scoped)", out)
         code, out, err = self.invoke_root("--client", "grok", "--profile", "full")
         self.assertEqual(code, 0, err)
