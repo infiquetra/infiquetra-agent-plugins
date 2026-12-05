@@ -427,6 +427,7 @@ class MuseApplicablePackageTests(MuseStagingCase):
                 "aws-serverless-polyglot",
                 "brainstorm",
                 "deploy",
+                "eval-driven-dev",
                 "home-lab-ops",
                 "ideate",
                 "investigate",

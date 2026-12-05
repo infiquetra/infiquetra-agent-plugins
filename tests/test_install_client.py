@@ -2382,7 +2382,10 @@ class HarnessTierTest(InstallFixture):
         code, out, err = self.invoke_root("--client", "all", "--dry-run")
         self.assertEqual(code, 0, err)
         for client in installer.CLIENTS:
-            for name in ("home-lab-ops", "unifi", "web-and-prototype", "aws-serverless-polyglot"):
+            for name in (
+                "aws-serverless-polyglot", "eval-driven-dev", "home-lab-ops", "unifi",
+                "web-and-prototype",
+            ):
                 self.assertIn(f"{client} {name} not-applicable (repo-scoped)", out)
         code, out, err = self.invoke_root("--client", "grok", "--profile", "full")
         self.assertEqual(code, 0, err)

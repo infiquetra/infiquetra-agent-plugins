@@ -1,0 +1,47 @@
+{
+  "schema_version": "5",
+  "package": "eval-driven-dev",
+  "package_root": "plugins/eval-driven-dev",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/eval-foundry",
+      "infiquetra/campps-eval-corpus",
+      "infiquetra/argus-eval-corpus",
+      "infiquetra/pip-eval-corpus",
+      "infiquetra/teacher-agent",
+      "infiquetra/argus",
+      "infiquetra/voice-forge",
+      "infiquetra/ai-research-lab",
+      "infiquetra/saga-review-corpus"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [
+      "check_eval_split.py"
+    ],
+    "mutating_operations": [],
+    "entrypoints": [
+      "skills/eval-corpus-hygiene/scripts/check_eval_split.py"
+    ],
+    "skill_units": [
+      "skills/eval-corpus-hygiene",
+      "skills/model-routing-sweep"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "mutating_operations"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Authored for the evaluation repositories in issue #404 using findings from the eval-foundry campaign.",
+      "The bundled validator reads local corpus files and reports findings without credentials or network access."
+    ]
+  }
+}

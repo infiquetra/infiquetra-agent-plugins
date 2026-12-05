@@ -104,6 +104,7 @@ The record of the work, in the order a new reader should take it:
 | [`plugins/aws-serverless-polyglot/`](plugins/aws-serverless-polyglot/README.md) | `0.1.0` | Polyglot Lambda layout, synthesized template checks, and tenant-isolated DynamoDB access | Claude, Codex, Muse, 2 skills |
 | [`plugins/brainstorm/`](plugins/brainstorm/README.md) | `0.2.0` | Pressure-tests one chosen idea into a right-sized requirements document | Claude, Codex, Muse, 1 skill |
 | [`plugins/deploy/`](plugins/deploy/README.md) | `0.2.6` | Tag-promotion deployment operations for Infiquetra repositories | Claude, Codex, Muse, 1 skill |
+| [`plugins/eval-driven-dev/`](plugins/eval-driven-dev/README.md) | `0.1.0` | Evaluation split checks, judge calibration, and model routing sweeps | Claude, Codex, Muse, 2 skills |
 | [`plugins/fleet-core/`](plugins/fleet-core/README.md) | `0.37.0` | Shared staffing, tier resolution, retries, run intent, TypeSafe judgments, and Langfuse | Build-time library |
 | [`plugins/home-lab-ops/`](plugins/home-lab-ops/README.md) | `1.4.0` | Proxmox VE cluster operations, Ansible pre-flight validation, Ceph management,… | Claude, Codex, Muse, 6 skills |
 | [`plugins/ideate/`](plugins/ideate/README.md) | `0.2.0` | Grounded ideation and research with verified primary sources | Claude, Codex, Muse, 2 skills |
