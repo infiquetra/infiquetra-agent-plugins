@@ -85,30 +85,65 @@ jobs:
           path: ${{ runner.temp }}/vendor-radar
 
       # No checkout and no upstream access here. The report is passed to gh as
-      # a file, never interpolated into a command, and one open issue with a
-      # fixed title is reused so each month updates it instead of adding one.
+      # a file, never interpolated into a command.
+      #
+      # One open issue is reused so each month updates it instead of adding
+      # another. Sharing the title is not enough to be that issue: it must
+      # also carry the marker below in its body and have been opened by
+      # GitHub Actions. Anything else with the same title belongs to a person
+      # and is left exactly as it is; a new issue is opened beside it.
       - name: Create or update the tracking issue
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           ISSUE_TITLE: 'Vendor skill radar: new upstream skills to review'
+          ISSUE_MARKER: '<!-- vendor-org-radar:monthly-report -->'
         run: |
           set -euo pipefail
           report="$RUNNER_TEMP/vendor-radar/report.md"
           body="$RUNNER_TEMP/vendor-radar/issue-body.md"
+          open_issues="$RUNNER_TEMP/vendor-radar/open-issues.json"
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
           # An issue body holds 65,536 characters. A longer report is cut at a
           # line boundary and the full text stays in the run's artifact.
+          printf '%s\n\n' "$ISSUE_MARKER" > "$body"
           if [ "$(wc -c < "$report")" -gt 60000 ]; then
-            head -c 60000 "$report" | sed '$d' > "$body"
+            head -c 60000 "$report" | sed '$d' >> "$body"
             printf '\n\nThe report was cut to fit an issue body. The full report is the vendor-radar-report artifact of %s\n' "$run_url" >> "$body"
           else
-            cp "$report" "$body"
+            cat "$report" >> "$body"
             printf '\nReported by %s\n' "$run_url" >> "$body"
           fi
 
-          number="$(gh issue list --state open --search "in:title \"$ISSUE_TITLE\"" --limit 100 --json number,title --jq '[.[] | select(.title == env.ISSUE_TITLE)][0].number // empty')"
+          gh issue list --state open --search "in:title \"$ISSUE_TITLE\"" --limit 100 --json number,title,body,author > "$open_issues"
+          number="$(python3 - "$open_issues" <<'PY'
+          import json
+          import os
+          import sys
+
+          title, marker = os.environ["ISSUE_TITLE"], os.environ["ISSUE_MARKER"]
+          # gh reports the Actions bot as app/github-actions; the REST API spells it with [bot].
+          actions_logins = {"app/github-actions", "github-actions[bot]", "github-actions"}
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              issues = json.load(stream)
+          same_title = [issue for issue in issues if issue.get("title") == title]
+          owned = [
+              issue for issue in same_title
+              if marker in (issue.get("body") or "")
+              and (issue.get("author") or {}).get("login") in actions_logins
+          ]
+          if len(same_title) > len(owned):
+              print(
+                  f"::notice title=Vendor skill radar::Left {len(same_title) - len(owned)} open "
+                  "issue(s) with the same title untouched because the radar did not open them.",
+                  file=sys.stderr,
+              )
+          if owned:
+              print(max(issue["number"] for issue in owned))
+          PY
+          )"
+
           if [ -n "$number" ]; then
             gh issue edit "$number" --body-file "$body"
             echo "::notice title=Vendor skill radar::Updated issue #$number"

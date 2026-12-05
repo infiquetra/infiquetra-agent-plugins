@@ -110,7 +110,14 @@ def _display(path: Path, root: Path) -> str:
     return path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
 
 
-def _load_json(path: Path, root: Path, errors: list[str]) -> object | None:
+# Returned by _load_json when a file could not be read or parsed and the reason
+# is already recorded. It is a distinct object because ``None`` is a value a
+# file can legitimately parse to (JSON ``null``), and that must be refused as
+# the wrong shape, not mistaken for an error that was already reported.
+_UNREADABLE = object()
+
+
+def _load_json(path: Path, root: Path, errors: list[str]) -> object:
     relative = _display(path, root)
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -118,7 +125,7 @@ def _load_json(path: Path, root: Path, errors: list[str]) -> object | None:
         errors.append(f"{relative}: could not be read: {error}")
     except json.JSONDecodeError as error:
         errors.append(f"{relative}: not valid JSON: {error}")
-    return None
+    return _UNREADABLE
 
 
 def _pin_entry_errors(name: str, entry: object, where: str) -> list[str]:
@@ -159,7 +166,7 @@ def _load_pins(root: Path, pins_path: Path, errors: list[str]) -> dict[str, dict
         errors.append(f"{where}: missing vendor pin file")
         return {}
     document = _load_json(pins_path, root, errors)
-    if document is None:
+    if document is _UNREADABLE:
         return {}
     if not isinstance(document, dict):
         errors.append(f"{where}: must be a JSON object")
@@ -193,7 +200,7 @@ def _load_derived_descriptors(root: Path, errors: list[str]) -> dict[str, dict[s
             continue
         document = _load_json(path, root, errors)
         if not isinstance(document, dict):
-            if document is not None:
+            if document is not _UNREADABLE:
                 errors.append(f"ports/{path.name}: must be a JSON object")
             continue
         source = document.get("source")
@@ -220,7 +227,7 @@ def _load_provenance(root: Path, errors: list[str]) -> dict[str, dict[str, objec
         document = _load_json(manifest, root, errors)
         if isinstance(document, dict):
             manifests[directory.name] = document
-        elif document is not None:
+        elif document is not _UNREADABLE:
             errors.append(f"plugins/{directory.name}/{PROVENANCE_FILENAME}: must be a JSON object")
     return manifests
 

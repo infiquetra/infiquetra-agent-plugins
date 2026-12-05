@@ -4,11 +4,15 @@ name: Vendor security scan
 # repository's hermetic, standard-library-only baseline, and this one installs
 # a third-party scanner from a package index. Keeping them apart means a
 # package index outage can never break repository validation.
+#
+# The trigger covers every package under plugins/, not only vendor-* ones: the
+# license check refuses share-alike material in any package, so a change to a
+# first-party package has to run it too.
 on:
   pull_request:
     paths:
       - 'ports/**'
-      - 'plugins/vendor-*/**'
+      - 'plugins/**'
       - 'schemas/vendor-pins.json'
       - 'scripts/ci/check_vendor_license_isolation.py'
       - '.github/workflows/vendor-security-scan.yml'
@@ -17,7 +21,7 @@ on:
       - main
     paths:
       - 'ports/**'
-      - 'plugins/vendor-*/**'
+      - 'plugins/**'
       - 'schemas/vendor-pins.json'
       - 'scripts/ci/check_vendor_license_isolation.py'
       - '.github/workflows/vendor-security-scan.yml'
@@ -70,6 +74,12 @@ jobs:
       # gate on HIGH. The semantic LLM pass is added only when the key is
       # present: pull requests from forks never receive secrets, and the
       # scanner exits with an error if asked for the LLM pass without a key.
+      #
+      # The scanner's exit status is not the whole verdict. When a requested
+      # analyzer fails mid-scan (a provider error, for example) the scanner
+      # still exits 0 and records the failure inside its JSON report. The last
+      # part of this step reads every report, so a scan that lost an analyzer
+      # is reported as incomplete and fails the job instead of passing as clean.
       - name: Scan vendor skill directories
         env:
           SKILL_SCANNER_LLM_API_KEY: ${{ secrets.SKILL_SCANNER_LLM_API_KEY }}
@@ -82,63 +92,119 @@ jobs:
           shopt -s nullglob
           directories=()
           for candidate in plugins/vendor-*/skills; do
-            if [ -d "$candidate" ]; then
-              directories+=("$candidate")
+            if [ ! -d "$candidate" ]; then
+              continue
             fi
+            if [[ ! "$candidate" =~ ^plugins/vendor-[A-Za-z0-9._-]+/skills$ ]]; then
+              echo "::error title=Vendor skill scan::A vendor package directory has a name this scan refuses to handle."
+              exit 1
+            fi
+            directories+=("$candidate")
           done
 
           if [ "${#directories[@]}" -eq 0 ]; then
             echo "::notice title=Vendor skill scan::No plugins/vendor-*/skills directories exist yet, so there is nothing to scan."
-            printf '{"status": "clean", "scanned_directories": [], "failed_directories": [], "llm_analysis": false, "reason": "no vendor skill directories exist"}\n' > "$reports/summary.json"
+            printf '{"status": "clean", "scanned_directories": [], "failed_directories": [], "incomplete_directories": [], "analyzer_failures": [], "llm_analysis": "skipped", "reason": "no vendor skill directories exist"}\n' > "$reports/summary.json"
             exit 0
           fi
 
-          llm_arguments=()
-          llm_enabled=false
+          scan_arguments=(--recursive --use-behavioral --policy balanced --fail-on-severity high --format json --format sarif)
+          llm_requested=false
           if [ -n "${SKILL_SCANNER_LLM_API_KEY:-}" ]; then
-            llm_arguments+=(--use-llm)
-            llm_enabled=true
+            scan_arguments+=(--use-llm)
+            llm_requested=true
             echo "::notice title=Vendor skill scan::SKILL_SCANNER_LLM_API_KEY is set, so the semantic LLM pass runs as well."
           else
             echo "::notice title=Vendor skill scan::SKILL_SCANNER_LLM_API_KEY is not set, so the semantic LLM pass is skipped. Static and behavioral analysis still run and still gate on HIGH."
           fi
 
-          failed=()
+          results="$reports/scan-results.tsv"
+          : > "$results"
           for directory in "${directories[@]}"; do
             package="$(basename "$(dirname "$directory")")"
+            exit_status=0
             echo "::group::Scan $directory"
-            if ! "$scanner" scan-all "$directory" --recursive \
-                --use-behavioral --policy balanced --fail-on-severity high \
-                "${llm_arguments[@]}" \
-                --format json --format sarif \
-                --output-json "$reports/$package.json" \
-                --output-sarif "$reports/$package.sarif"; then
-              failed+=("$directory")
-            fi
+            "$scanner" scan-all "$directory" "${scan_arguments[@]}" \
+              --output-json "$reports/$package.json" \
+              --output-sarif "$reports/$package.sarif" || exit_status=$?
             echo "::endgroup::"
+            printf '%s\t%s\t%s\n' "$directory" "$package" "$exit_status" >> "$results"
           done
 
-          python3 - "$reports/summary.json" "$llm_enabled" "${#directories[@]}" "${directories[@]}" "${failed[@]}" <<'PY'
+          python3 - "$reports" "$llm_requested" <<'PY'
           import json
           import sys
+          from pathlib import Path
 
-          path, llm_enabled, count = sys.argv[1], sys.argv[2] == "true", int(sys.argv[3])
-          scanned, failed = sys.argv[4:4 + count], sys.argv[4 + count:]
+          reports, llm_requested = Path(sys.argv[1]), sys.argv[2] == "true"
+          scanned, failed, incomplete, analyzer_failures = [], [], [], []
+          llm_failed = False
+
+          for row in (reports / "scan-results.tsv").read_text(encoding="utf-8").splitlines():
+              directory, package, exit_status = row.split("\t")
+              scanned.append(directory)
+              if exit_status != "0":
+                  failed.append(directory)
+              try:
+                  report = json.loads((reports / f"{package}.json").read_text(encoding="utf-8"))
+                  skills = report["results"]
+                  if not isinstance(skills, list) or not skills:
+                      raise ValueError("no scanned skill is recorded")
+              except (OSError, ValueError, KeyError, TypeError):
+                  # Without a readable report nothing shows which analyzers ran.
+                  incomplete.append(directory)
+                  llm_failed = llm_failed or llm_requested
+                  continue
+              lost = False
+              for skill in skills:
+                  skill = skill if isinstance(skill, dict) else {}
+                  name = str(skill.get("skill_name", "unknown"))
+                  used = [str(item) for item in skill.get("analyzers_used") or []]
+                  broken = {
+                      str(item.get("analyzer", "unknown")) if isinstance(item, dict) else str(item)
+                      for item in skill.get("analyzers_failed") or []
+                  }
+                  if any(
+                      isinstance(finding, dict) and finding.get("rule_id") == "LLM_ANALYSIS_FAILED"
+                      for finding in skill.get("findings") or []
+                  ):
+                      broken.add("llm_analyzer")
+                  if llm_requested and not any("llm" in item.lower() for item in used):
+                      broken.add("llm_analyzer")
+                  for analyzer in sorted(broken):
+                      analyzer_failures.append(
+                          {"directory": directory, "skill": name, "analyzer": analyzer}
+                      )
+                      lost = True
+                      llm_failed = llm_failed or "llm" in analyzer.lower()
+              if lost:
+                  incomplete.append(directory)
+
+          if not llm_requested:
+              llm_analysis = "skipped"
+          else:
+              llm_analysis = "failed" if llm_failed else "completed"
+          status = "failed" if failed else "incomplete" if incomplete else "clean"
           summary = {
-              "status": "failed" if failed else "clean",
+              "status": status,
               "scanned_directories": scanned,
               "failed_directories": failed,
-              "llm_analysis": llm_enabled,
+              "incomplete_directories": incomplete,
+              "analyzer_failures": analyzer_failures,
+              "llm_analysis": llm_analysis,
           }
-          with open(path, "w", encoding="utf-8") as stream:
-              json.dump(summary, stream, indent=2)
-              stream.write("\n")
-          PY
+          (reports / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
-          if [ "${#failed[@]}" -gt 0 ]; then
-            printf '::error title=Vendor skill scan::The scan failed for %s\n' "${failed[*]}"
-            exit 1
-          fi
+          if failed:
+              print(f"::error title=Vendor skill scan::The scan failed for {', '.join(failed)}")
+          if incomplete:
+              print(
+                  "::error title=Vendor skill scan::The scan is incomplete for "
+                  f"{', '.join(incomplete)}: an analyzer that was asked to run did not finish. "
+                  "See summary.json in the report artifact."
+              )
+          sys.exit(0 if status == "clean" else 1)
+          PY
 
       - name: Preserve scan reports
         if: always()

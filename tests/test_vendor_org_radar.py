@@ -14,6 +14,8 @@ import io
 import json
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -612,6 +614,25 @@ class VendorLicenseAndPinParityTests(unittest.TestCase):
             self.assertEqual(absent.returncode, 1)
             self.assertIn("missing vendor pin file", absent.stderr)
 
+        # A file that parses to JSON null, or to anything but an object, is the
+        # wrong shape. It must not read as "nothing here to check".
+        for label, relative in (
+            ("pin file", "schemas/vendor-pins.json"),
+            ("port descriptor", "ports/vendor-demo.json"),
+            ("provenance manifest", "plugins/vendor-demo/PROVENANCE.json"),
+        ):
+            for payload in ("null", "[]", '"text"'):
+                with self.subTest(file=label, payload=payload), \
+                        tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    write_json(root / "schemas" / "vendor-pins.json", pins_document())
+                    target = root / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(payload + "\n", encoding="utf-8")
+                    refused = self.check(root)
+                    self.assertEqual(refused.returncode, 1, refused.stdout)
+                    self.assertIn(f"{relative}: must be a JSON object", refused.stderr)
+
 
 def action_references(text: str) -> list[str]:
     return re.findall(r"^\s*(?:-\s+)?uses:\s*(\S+)", text, re.MULTILINE)
@@ -632,6 +653,79 @@ def job_blocks(text: str) -> dict[str, str]:
                                            else len(body))]
         for index, match in enumerate(starts)
     }
+
+
+def step_script(text: str, name: str) -> str:
+    """The shell script of the named step's ``run: |`` block, with its YAML indentation removed."""
+    step = text.split(f"      - name: {name}\n", 1)[1]
+    body = step.split("        run: |\n", 1)[1]
+    lines = []
+    for line in body.splitlines():
+        if line.strip() and not line.startswith(" " * 10):
+            break
+        lines.append(line[10:])
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def write_executable(path: Path, source: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!{sys.executable}\n{source}", encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+BASH = shutil.which("bash")
+
+# Stands in for the skill scanner: records how it was called, writes the JSON
+# report the test planned for that package, and exits with the planned status.
+STUB_SCANNER = """
+import json, os, sys
+arguments = sys.argv[1:]
+with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps(arguments) + "\\n")
+if arguments[:1] != ["scan-all"]:
+    sys.exit(64)
+plan = json.loads(os.environ["STUB_PLAN"]).get(arguments[1].split("/")[1], {})
+if "report" in plan:
+    with open(arguments[arguments.index("--output-json") + 1], "w", encoding="utf-8") as out:
+        json.dump(plan["report"], out)
+sys.exit(plan.get("exit", 0))
+"""
+
+# Stands in for gh: records how it was called, answers `issue list` with the
+# open issues the test planned, and keeps a copy of any body it was handed.
+STUB_GH = """
+import json, os, shutil, sys
+arguments = sys.argv[1:]
+with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps(arguments) + "\\n")
+if arguments[:2] == ["issue", "list"]:
+    sys.stdout.write(os.environ["STUB_ISSUES"])
+elif "--body-file" in arguments:
+    shutil.copyfile(arguments[arguments.index("--body-file") + 1], os.environ["STUB_BODY"])
+"""
+
+# The analyzers scanner 2.3.3 lists for a static and behavioral scan, and the
+# two ways it records a semantic pass that failed, as observed from a real run
+# against an unreachable provider: an analyzers_failed entry and an INFO finding.
+STATIC_ANALYZERS = ["static_analyzer", "bytecode", "pipeline", "correlation", "behavioral_analyzer"]
+LLM_FAILURE_ENTRY = {"analyzer": "llm_analyzer", "error": "InternalServerError: Connection error."}
+LLM_FAILURE_FINDING = {
+    "rule_id": "LLM_ANALYSIS_FAILED", "severity": "INFO", "analyzer": "llm",
+    "title": "LLM analysis failed",
+}
+
+
+def scan_report(*skills: dict[str, object]) -> dict[str, object]:
+    return {"summary": {"total_skills_scanned": len(skills)}, "results": list(skills)}
+
+
+def skill_result(name: str, used: list[str], *, failed=(), findings=()) -> dict[str, object]:
+    result: dict[str, object] = {
+        "skill_name": name, "analyzers_used": used, "findings": list(findings),
+    }
+    if failed:
+        result["analyzers_failed"] = list(failed)
+    return result
 
 
 class VendorWorkflowTests(unittest.TestCase):
@@ -675,11 +769,14 @@ class VendorWorkflowTests(unittest.TestCase):
         for trigger in ("  pull_request:", "  push:", "  workflow_dispatch:"):
             self.assertIn(trigger, triggers.splitlines())
         self.assertRegex(triggers, r"push:\n\s+branches:\n\s+- main\n")
-        for watched in ("ports/**", "plugins/vendor-*/**", "schemas/vendor-pins.json",
+        # Every package under plugins/ triggers the run, because the license
+        # check applies to first-party packages as much as to vendor ones.
+        for watched in ("ports/**", "plugins/**", "schemas/vendor-pins.json",
                         "scripts/ci/check_vendor_license_isolation.py",
                         ".github/workflows/vendor-security-scan.yml"):
             with self.subTest(path=watched):
                 self.assertEqual(triggers.count(f"- '{watched}'"), 2)
+        self.assertNotIn("plugins/vendor-", triggers)
 
         self.assertIn("run: python3 scripts/ci/check_vendor_license_isolation.py", text)
 
@@ -688,27 +785,22 @@ class VendorWorkflowTests(unittest.TestCase):
         self.assertEqual(re.findall(r"cisco-ai-skill-scanner\S*", text),
                          ["cisco-ai-skill-scanner==2.3.3'"])
         self.assertIn('python -m venv "$RUNNER_TEMP/skill-scanner-venv"', text)
-        self.assertRegex(
-            text, r"scan-all \"\$directory\" --recursive \\\n\s+--use-behavioral "
-                  r"--policy balanced --fail-on-severity high \\\n"
-        )
-        self.assertIn("for candidate in plugins/vendor-*/skills; do", text)
-        self.assertIn("--format json --format sarif", text)
+        scan = step_script(text, "Scan vendor skill directories")
+        for argument in ("--use-behavioral", "--policy balanced", "--fail-on-severity high"):
+            self.assertIn(argument, scan)
+        self.assertIn("for candidate in plugins/vendor-*/skills; do", scan)
 
-        # The LLM pass is opt-in by secret, and its absence is announced, not fatal.
-        self.assertEqual(text.count("--use-llm"), 1)
-        self.assertRegex(
-            text,
-            r'if \[ -n "\$\{SKILL_SCANNER_LLM_API_KEY:-\}" \]; then\n'
-            r"\s+llm_arguments\+=\(--use-llm\)",
-        )
+        # The LLM pass is opt-in by secret, and its absence is announced, not
+        # fatal. What the step really passes to the scanner, and what it
+        # reports afterwards, is exercised by the scan step test below.
+        self.assertEqual(scan.count("--use-llm"), 1)
         self.assertIn("SKILL_SCANNER_LLM_API_KEY: ${{ secrets.SKILL_SCANNER_LLM_API_KEY }}", text)
         self.assertEqual(text.count("secrets."), 1)
         self.assertIn("the semantic LLM pass is skipped", text)
 
         # With no vendor package yet, the run says so and still leaves a clean summary.
         self.assertIn("No plugins/vendor-*/skills directories exist yet", text)
-        self.assertIn('"status": "clean", "scanned_directories": []', text)
+        self.assertIn('"status": "clean", "scanned_directories": []', scan)
 
         upload = text.split("- name: Preserve scan reports", 1)[1]
         self.assertIn("if: always()", upload)
@@ -765,6 +857,248 @@ class VendorWorkflowTests(unittest.TestCase):
         self.assertNotIn("actions/checkout", upsert)
         self.assertEqual(upsert.count("--body-file"), 2)
         self.assertNotIn("secrets.", text)
+
+    def run_step(self, script: str, work: Path, *, cwd: Path, env: dict[str, str]):
+        """Run one workflow step's shell script with ``python3`` and any stand-ins on PATH."""
+        tools = work / "tools"
+        tools.mkdir(exist_ok=True)
+        if not (tools / "python3").exists():
+            (tools / "python3").symlink_to(sys.executable)
+        (work / "step.sh").write_text(script, encoding="utf-8")
+        environment = {
+            "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+            "RUNNER_TEMP": str(work / "runner-temp"),
+            "STUB_LOG": str(work / "calls.jsonl"),
+            **env,
+        }
+        return subprocess.run(
+            [BASH, str(work / "step.sh")], cwd=cwd, env=environment,
+            capture_output=True, text=True, timeout=60, check=False,
+        )
+
+    @staticmethod
+    def calls(work: Path) -> list[list[str]]:
+        log = work / "calls.jsonl"
+        if not log.exists():
+            return []
+        return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+    @unittest.skipUnless(BASH, "the workflow step is a bash script")
+    def test_scan_step_never_reports_clean_when_a_requested_analyzer_failed(self):
+        script = step_script(
+            SCAN_WORKFLOW.read_text(encoding="utf-8"), "Scan vendor skill directories"
+        )
+        key = "placeholder-" + "k" * 24
+        with_llm = STATIC_ANALYZERS + ["llm_analyzer"]
+        clean_static = scan_report(skill_result("hello", STATIC_ANALYZERS))
+        clean_llm = scan_report(skill_result("hello", with_llm))
+        provider_error = scan_report(
+            skill_result("hello", with_llm, failed=[LLM_FAILURE_ENTRY],
+                         findings=[LLM_FAILURE_FINDING]),
+        )
+        cases = (
+            # label, packages -> plan, key set, exit, status, llm_analysis, incomplete packages
+            ("no vendor directories", {}, True, 0, "clean", "skipped", []),
+            ("no key and a clean scan", {"vendor-a": {"report": clean_static}},
+             False, 0, "clean", "skipped", []),
+            ("key and a completed semantic pass", {"vendor-a": {"report": clean_llm}},
+             True, 0, "clean", "completed", []),
+            ("key and a provider error", {"vendor-a": {"report": provider_error}},
+             True, 1, "incomplete", "failed", ["vendor-a"]),
+            ("key and only the failure finding",
+             {"vendor-a": {"report": scan_report(
+                 skill_result("hello", with_llm, findings=[LLM_FAILURE_FINDING]))}},
+             True, 1, "incomplete", "failed", ["vendor-a"]),
+            ("key but the semantic analyzer never ran", {"vendor-a": {"report": clean_static}},
+             True, 1, "incomplete", "failed", ["vendor-a"]),
+            ("key and one of two skills lost the semantic pass",
+             {"vendor-a": {"report": scan_report(
+                 skill_result("fine", with_llm),
+                 skill_result("lost", with_llm, failed=[LLM_FAILURE_ENTRY]))}},
+             True, 1, "incomplete", "failed", ["vendor-a"]),
+            ("key and one of two packages lost the semantic pass",
+             {"vendor-a": {"report": clean_llm}, "vendor-b": {"report": provider_error}},
+             True, 1, "incomplete", "failed", ["vendor-b"]),
+            ("no key and the behavioral analyzer failed",
+             {"vendor-a": {"report": scan_report(skill_result(
+                 "hello", STATIC_ANALYZERS,
+                 failed=[{"analyzer": "behavioral_analyzer", "error": "crashed"}]))}},
+             False, 1, "incomplete", "skipped", ["vendor-a"]),
+            ("scanner wrote no report", {"vendor-a": {}}, True, 1, "incomplete", "failed",
+             ["vendor-a"]),
+            ("scanner wrote a report without results", {"vendor-a": {"report": {"results": []}}},
+             False, 1, "incomplete", "skipped", ["vendor-a"]),
+            ("scanner found a HIGH finding", {"vendor-a": {"report": clean_llm, "exit": 1}},
+             True, 1, "failed", "completed", []),
+            ("scanner failed and its semantic pass failed",
+             {"vendor-a": {"report": provider_error, "exit": 1}},
+             True, 1, "failed", "failed", ["vendor-a"]),
+        )
+        for label, plan, key_set, exit_status, status, llm_analysis, incomplete in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                checkout = work / "checkout"
+                (checkout / "plugins" / "reviews" / "skills").mkdir(parents=True)
+                for package in plan:
+                    (checkout / "plugins" / package / "skills").mkdir(parents=True)
+                write_executable(
+                    work / "runner-temp" / "skill-scanner-venv" / "bin" / "skill-scanner",
+                    STUB_SCANNER,
+                )
+                env = {"STUB_PLAN": json.dumps(plan)}
+                if key_set:
+                    env["SKILL_SCANNER_LLM_API_KEY"] = key
+                result = self.run_step(script, work, cwd=checkout, env=env)
+
+                self.assertEqual(result.returncode, exit_status, result.stdout + result.stderr)
+                reports = work / "runner-temp" / "vendor-scan-reports"
+                summary_text = (reports / "summary.json").read_text(encoding="utf-8")
+                summary = json.loads(summary_text)
+                self.assertEqual(summary["status"], status)
+                self.assertEqual(summary["llm_analysis"], llm_analysis)
+                self.assertEqual(
+                    summary["incomplete_directories"],
+                    [f"plugins/{package}/skills" for package in incomplete],
+                )
+                self.assertEqual(
+                    summary["scanned_directories"],
+                    [f"plugins/{package}/skills" for package in sorted(plan)],
+                )
+                # The invariant the review asked for: a clean verdict means every
+                # analyzer that was asked to run finished, for every skill.
+                if summary["status"] == "clean":
+                    self.assertEqual(result.returncode, 0)
+                    self.assertEqual(summary["analyzer_failures"], [])
+                    self.assertIn(summary["llm_analysis"], ("skipped", "completed"))
+                else:
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn("::error title=Vendor skill scan::", result.stdout)
+                if incomplete:
+                    self.assertIn("The scan is incomplete for", result.stdout)
+                for output in (summary_text, result.stdout, result.stderr):
+                    self.assertNotIn(key, output)
+
+                calls = self.calls(work)
+                self.assertEqual(len(calls), len(plan))
+                for call, package in zip(calls, sorted(plan)):
+                    self.assertEqual(call[:2], ["scan-all", f"plugins/{package}/skills"])
+                    self.assertEqual("--use-llm" in call, key_set)
+                    self.assertIn("--recursive", call)
+                    self.assertIn("--use-behavioral", call)
+                    self.assertEqual(call[call.index("--policy") + 1], "balanced")
+                    self.assertEqual(call[call.index("--fail-on-severity") + 1], "high")
+                    formats = [call[i + 1] for i, item in enumerate(call) if item == "--format"]
+                    self.assertEqual(formats, ["json", "sarif"])
+                    self.assertEqual(
+                        call[call.index("--output-json") + 1], str(reports / f"{package}.json")
+                    )
+                    self.assertEqual(
+                        call[call.index("--output-sarif") + 1], str(reports / f"{package}.sarif")
+                    )
+
+        # The failure a provider error really produces is the one the first
+        # draft of this step reported as clean with the semantic pass "on".
+        failure = next(item for item in cases if item[0] == "key and a provider error")
+        self.assertEqual(failure[1]["vendor-a"].get("exit", 0), 0)
+
+    @unittest.skipUnless(BASH, "the workflow step is a bash script")
+    def test_radar_issue_step_updates_only_the_issue_the_radar_opened(self):
+        text = RADAR_WORKFLOW.read_text(encoding="utf-8")
+        script = step_script(text, "Create or update the tracking issue")
+        title = re.search(r"^\s+ISSUE_TITLE: '([^']+)'$", text, re.MULTILINE).group(1)
+        marker = re.search(r"^\s+ISSUE_MARKER: '([^']+)'$", text, re.MULTILINE).group(1)
+        self.assertEqual(marker, "<!-- vendor-org-radar:monthly-report -->")
+
+        def issue(number: int, *, login: str = "app/github-actions", is_bot: bool = True,
+                  issue_title: str = title, body: str | None = f"{marker}\n\nold report\n"):
+            return {"number": number, "title": issue_title, "body": body,
+                    "author": {"login": login, "is_bot": is_bot}}
+
+        person = {"login": "octocat", "is_bot": False}
+        cases = (
+            # label, open issues, the issue expected to be edited (None means a new one),
+            # and how many same-title issues must be reported as left untouched
+            ("no open issue", [], None, 0),
+            ("the radar's own issue", [issue(7)], 7, 0),
+            ("a person's issue with the same title",
+             [issue(3, **person, body="my notes")], None, 1),
+            ("a person's issue with an empty body", [issue(3, **person, body=None)], None, 1),
+            ("a person's issue that copied the marker", [issue(4, **person)], None, 1),
+            ("an Actions issue with the title but no marker",
+             [issue(5, body="other job")], None, 1),
+            ("an Actions issue with the marker but another title",
+             [issue(6, issue_title=title + " (archive)")], None, 0),
+            ("another bot's issue with the marker", [issue(8, login="app/dependabot")], None, 1),
+            ("a person's issue beside the radar's own",
+             [issue(9, **person, body="my notes"), issue(7)], 7, 1),
+            ("two of the radar's own issues", [issue(2), issue(7)], 7, 0),
+            ("the bot login as the REST API spells it",
+             [issue(7, login="github-actions[bot]")], 7, 0),
+        )
+        for label, open_issues, expected, untouched in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                write_executable(work / "tools" / "gh", STUB_GH)
+                report = work / "runner-temp" / "vendor-radar" / "report.md"
+                report.parent.mkdir(parents=True)
+                report.write_text("# Vendor skill radar\n\n- `a/SKILL.md`\n", encoding="utf-8")
+                result = self.run_step(script, work, cwd=work, env={
+                    "STUB_ISSUES": json.dumps(open_issues),
+                    "STUB_BODY": str(work / "sent-body.md"),
+                    "ISSUE_TITLE": title, "ISSUE_MARKER": marker,
+                    "GH_TOKEN": "placeholder", "GH_REPO": "example/repository",
+                    "GITHUB_SERVER_URL": "https://github.com",
+                    "GITHUB_REPOSITORY": "example/repository", "GITHUB_RUN_ID": "1",
+                })
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+                listed, *writes = self.calls(work)
+                self.assertEqual(listed[:2], ["issue", "list"])
+                self.assertEqual(listed[listed.index("--state") + 1], "open")
+                self.assertEqual(listed[listed.index("--json") + 1], "number,title,body,author")
+                # Exactly one write, and never an edit of an issue the radar did not open.
+                self.assertEqual(len(writes), 1, writes)
+                (write,) = writes
+                if expected is None:
+                    self.assertEqual(write[:2], ["issue", "create"])
+                    self.assertEqual(write[write.index("--title") + 1], title)
+                else:
+                    self.assertEqual(write[:3], ["issue", "edit", str(expected)])
+                notice = f"Left {untouched} open issue(s) with the same title untouched"
+                if untouched:
+                    self.assertIn(notice, result.stderr)
+                else:
+                    self.assertNotIn("untouched", result.stderr)
+
+                # Whatever is written carries the marker, so next month can find it.
+                sent = (work / "sent-body.md").read_text(encoding="utf-8")
+                self.assertTrue(sent.startswith(marker + "\n"))
+                self.assertIn("- `a/SKILL.md`", sent)
+                self.assertIn("https://github.com/example/repository/actions/runs/1", sent)
+
+        # A report too long for an issue body is cut, and still starts with the marker.
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            write_executable(work / "tools" / "gh", STUB_GH)
+            report = work / "runner-temp" / "vendor-radar" / "report.md"
+            report.parent.mkdir(parents=True)
+            report.write_text(
+                "# Vendor skill radar\n"
+                + "".join(f"- `s/{n:05d}/SKILL.md`\n" for n in range(4000)),
+                encoding="utf-8",
+            )
+            result = self.run_step(script, work, cwd=work, env={
+                "STUB_ISSUES": "[]", "STUB_BODY": str(work / "sent-body.md"),
+                "ISSUE_TITLE": title, "ISSUE_MARKER": marker,
+                "GH_TOKEN": "placeholder", "GH_REPO": "example/repository",
+                "GITHUB_SERVER_URL": "https://github.com",
+                "GITHUB_REPOSITORY": "example/repository", "GITHUB_RUN_ID": "1",
+            })
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            sent = (work / "sent-body.md").read_text(encoding="utf-8")
+            self.assertTrue(sent.startswith(marker + "\n"))
+            self.assertLess(len(sent), 65536)
+            self.assertIn("The report was cut to fit an issue body", sent)
 
 
 if __name__ == "__main__":
