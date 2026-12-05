@@ -13,7 +13,7 @@ NUMBER = re.compile(r"(?<![\w.])[-+]?(?:\d+(?:\.\d+)?|\.\d+)")
 WEB_EXTENSIONS = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"}
 # Consume comments and strings first, so examples of imports inside them are ignored.
 WEB_IMPORT = re.compile(
-    r"""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"""
+    r"""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`"""
     r"""|\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)"""
     r"""(?P<quote>["'])(?P<module>[^"'\n]+)(?P=quote)"""
 )

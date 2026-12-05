@@ -110,6 +110,17 @@ class RepoScopeTest(unittest.TestCase):
         self.assertTrue((self.target / ".cursor/skills/frontend-design/SKILL.md").is_file())
         self.assertEqual(self.invoke(*args, "--check").returncode, 0)
 
+    def test_workspace_check_fails_when_no_checkouts_match(self):
+        workspace = self.workspace / "unmatched"
+        workspace.mkdir()
+        for non_target in (False, True):
+            with self.subTest(non_target=non_target):
+                if non_target:
+                    self.checkout("unmatched/other", "example/galdris")
+                result = self.invoke("--workspace", workspace, "--check")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("no matching checkouts", result.stderr)
+
     def test_workspace_with_package_skips_children_outside_its_target_repos(self):
         excluded = self.checkout("other", "infiquetra/home-lab")
         args = ("--workspace", self.workspace, "--execute", "--package")

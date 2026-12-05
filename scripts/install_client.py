@@ -4113,6 +4113,7 @@ def install_target_repo(args: argparse.Namespace, catalog: Path, packages: list[
 def install_workspace(args: argparse.Namespace, catalog: Path, packages: list[Package]) -> int:
     workspace = repo_destination(args.workspace, "--workspace")
     candidates = repo_package_targets(catalog, packages, explicit=bool(args.package))
+    matched = 0
     status = 0
     for child in sorted(workspace.iterdir()):
         if not child.is_dir():
@@ -4127,11 +4128,15 @@ def install_workspace(args: argparse.Namespace, catalog: Path, packages: list[Pa
             if not selected:
                 print(f"workspace: skipping {child} ({slug}: no matching repo-scoped packages)")
                 continue
+            matched += 1
             if sync_repo(child, args, catalog, selected):
                 status = 1
         except (InstallError, OSError) as exc:
             print(f"repo: {child}: {exc}", file=sys.stderr)
             status = 1
+    if args.check and matched == 0:
+        print(f"workspace: no matching checkouts in {workspace}", file=sys.stderr)
+        return 1
     return status
 
 

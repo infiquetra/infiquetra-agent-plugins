@@ -72,6 +72,19 @@ class WebAndPrototypeTest(unittest.TestCase):
         self.assertIn("forbidden import production", " ".join(errors))
         self.assertIn("forbidden import ../production/view", " ".join(errors))
 
+    def test_forbidden_reexport_after_apostrophe(self):
+        client = self.directory / "view.tsx"
+        for prefix, separator in (
+            ("const label = `Don't leave`;", " "),
+            ("const label = <p>Don't leave</p>;", "\n"),
+        ):
+            with self.subTest(prefix=prefix):
+                client.write_text(prefix + separator + "export { view } from '../production/view';")
+                result = self.invoke(self.brief, "--code-dir", self.directory, "--json")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                errors = json.loads(result.stdout)["errors"]
+                self.assertIn("forbidden import ../production/view", errors[0])
+
     def test_help_and_unreadable_inputs(self):
         result = self.invoke("--help")
         self.assertEqual(result.returncode, 0, result.stderr)
