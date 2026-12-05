@@ -1,0 +1,47 @@
+{
+  "schema_version": "5",
+  "package": "macos-guest-uat",
+  "package_root": "plugins/macos-guest-uat",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/infiquetra-company",
+      "infiquetra/infiquetra-herdr-console",
+      "infiquetra/mimir",
+      "infiquetra/sovereign-circuit",
+      "infiquetra/argus"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [
+      "guest_uat_session.py"
+    ],
+    "mutating_operations": [
+      "acquire",
+      "release",
+      "start-guest",
+      "stop-guest"
+    ],
+    "entrypoints": [
+      "skills/utm-guest-session/scripts/guest_uat_session.py"
+    ],
+    "skill_units": [
+      "skills/native-window-audit",
+      "skills/utm-guest-session"
+    ],
+    "declared_none": [
+      "credential_prefixes"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Authored for the five desktop and game repositories in issue #405.",
+      "Guest operations default to plans and require an allowlisted guest. Capture verification reads local files."
+    ]
+  }
+}

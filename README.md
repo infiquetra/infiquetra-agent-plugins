@@ -109,6 +109,7 @@ The record of the work, in the order a new reader should take it:
 | [`plugins/home-lab-ops/`](plugins/home-lab-ops/README.md) | `1.4.0` | Proxmox VE cluster operations, Ansible pre-flight validation, Ceph management,… | Claude, Codex, Muse, 6 skills |
 | [`plugins/ideate/`](plugins/ideate/README.md) | `0.2.0` | Grounded ideation and research with verified primary sources | Claude, Codex, Muse, 2 skills |
 | [`plugins/investigate/`](plugins/investigate/README.md) | `0.2.0` | Finds the root cause of a bug or failure before any fix | Claude, Codex, Muse, 1 skill |
+| [`plugins/macos-guest-uat/`](plugins/macos-guest-uat/README.md) | `0.1.0` | Isolated macOS guest sessions, capture provenance, and native window audits | Claude, Codex, Muse, 2 skills |
 | [`plugins/mission-control/`](plugins/mission-control/README.md) | `2.23.0` | Issues, labels, fields, and metrics for 17 per-project boards (#4 and #10–#25) | Claude, Codex, Muse, 3 skills |
 | [`plugins/plan/`](plugins/plan/README.md) | `0.2.1` | Lightweight planning package: guidelines for breaking work into verifiable units | Claude, Codex, Muse, 1 skill |
 | [`plugins/reviews/`](plugins/reviews/README.md) | `0.5.0` | Standalone code review, security review, document rubrics, visual review, and review-tool setup | Claude, Codex, Muse, 5 skills |

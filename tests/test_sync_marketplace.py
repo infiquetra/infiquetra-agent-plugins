@@ -431,6 +431,7 @@ class MuseApplicablePackageTests(MuseStagingCase):
                 "home-lab-ops",
                 "ideate",
                 "investigate",
+                "macos-guest-uat",
                 "mission-control",
                 "plan",
                 "reviews",
