@@ -1,0 +1,32 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Weekly grouped commit-pin updates for derived vendor-* packages. Only the custom manager below is enabled, and nothing here merges on its own.",
+  "timezone": "America/Indiana/Indianapolis",
+  "schedule": ["before 9am on monday"],
+  "automerge": false,
+  "enabledManagers": ["custom.regex"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Each schemas/vendor-pins.json entry records repository, branch, then commit. The branch is the tracked reference and the commit is the digest Renovate advances.",
+      "managerFilePatterns": ["/^schemas/vendor-pins\\.json$/"],
+      "matchStrings": [
+        "\"repository\"\\s*:\\s*\"(?<depName>[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+)\"\\s*,\\s*\"branch\"\\s*:\\s*\"(?<currentValue>[^\"\\s]+)\"\\s*,\\s*\"commit\"\\s*:\\s*\"(?<currentDigest>[0-9a-f]{40})\""
+      ],
+      "datasourceTemplate": "git-refs",
+      "packageNameTemplate": "https://github.com/{{{depName}}}"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Every vendor commit pin lands in one reviewed pull request.",
+      "matchManagers": ["custom.regex"],
+      "matchDatasources": ["git-refs"],
+      "groupName": "vendor-skills",
+      "automerge": false,
+      "prBodyNotes": [
+        "This pull request advances commit pins in `schemas/vendor-pins.json` only. Before merging, run `python3 scripts/sync_vendor_source.py` for each updated package on this branch and push the result, so that `PROVENANCE.json` records the new commit and the `vendor-security-scan.yml` workflow scans the updated bytes. Until then `scripts/ci/check_vendor_license_isolation.py` fails, because the pin is ahead of the package tree."
+      ]
+    }
+  ]
+}

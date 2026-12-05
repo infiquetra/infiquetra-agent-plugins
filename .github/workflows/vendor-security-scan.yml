@@ -1,0 +1,150 @@
+name: Vendor security scan
+
+# A separate workflow on purpose. The `validate` job in ci.yml is the
+# repository's hermetic, standard-library-only baseline, and this one installs
+# a third-party scanner from a package index. Keeping them apart means a
+# package index outage can never break repository validation.
+on:
+  pull_request:
+    paths:
+      - 'ports/**'
+      - 'plugins/vendor-*/**'
+      - 'schemas/vendor-pins.json'
+      - 'scripts/ci/check_vendor_license_isolation.py'
+      - '.github/workflows/vendor-security-scan.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'ports/**'
+      - 'plugins/vendor-*/**'
+      - 'schemas/vendor-pins.json'
+      - 'scripts/ci/check_vendor_license_isolation.py'
+      - '.github/workflows/vendor-security-scan.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vendor-security-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Vendor license isolation and skill scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # Standard library only, so it runs before anything is installed. It
+      # refuses CC-BY-SA material outside plugins/vendor-trailofbits/ and a
+      # vendor pin that disagrees with its descriptor or PROVENANCE.json.
+      - name: Check vendor license isolation and pin parity
+        run: python3 scripts/ci/check_vendor_license_isolation.py
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      # The scanner gets its own virtual environment under the runner's
+      # temporary directory, so nothing it installs is importable by the
+      # repository's own scripts. The hard deadline kills the installer's
+      # whole process group, matching the installer steps in ci.yml.
+      - name: Install the pinned skill scanner in an isolated environment
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/skill-scanner-venv"
+          timeout --signal=KILL 540s "$RUNNER_TEMP/skill-scanner-venv/bin/python" -m pip install --timeout 20 --retries 2 'cisco-ai-skill-scanner==2.3.3'
+          "$RUNNER_TEMP/skill-scanner-venv/bin/skill-scanner" --version
+
+      # Static rules and behavioral dataflow analysis always run and always
+      # gate on HIGH. The semantic LLM pass is added only when the key is
+      # present: pull requests from forks never receive secrets, and the
+      # scanner exits with an error if asked for the LLM pass without a key.
+      - name: Scan vendor skill directories
+        env:
+          SKILL_SCANNER_LLM_API_KEY: ${{ secrets.SKILL_SCANNER_LLM_API_KEY }}
+        run: |
+          set -euo pipefail
+          scanner="$RUNNER_TEMP/skill-scanner-venv/bin/skill-scanner"
+          reports="$RUNNER_TEMP/vendor-scan-reports"
+          mkdir -p "$reports"
+
+          shopt -s nullglob
+          directories=()
+          for candidate in plugins/vendor-*/skills; do
+            if [ -d "$candidate" ]; then
+              directories+=("$candidate")
+            fi
+          done
+
+          if [ "${#directories[@]}" -eq 0 ]; then
+            echo "::notice title=Vendor skill scan::No plugins/vendor-*/skills directories exist yet, so there is nothing to scan."
+            printf '{"status": "clean", "scanned_directories": [], "failed_directories": [], "llm_analysis": false, "reason": "no vendor skill directories exist"}\n' > "$reports/summary.json"
+            exit 0
+          fi
+
+          llm_arguments=()
+          llm_enabled=false
+          if [ -n "${SKILL_SCANNER_LLM_API_KEY:-}" ]; then
+            llm_arguments+=(--use-llm)
+            llm_enabled=true
+            echo "::notice title=Vendor skill scan::SKILL_SCANNER_LLM_API_KEY is set, so the semantic LLM pass runs as well."
+          else
+            echo "::notice title=Vendor skill scan::SKILL_SCANNER_LLM_API_KEY is not set, so the semantic LLM pass is skipped. Static and behavioral analysis still run and still gate on HIGH."
+          fi
+
+          failed=()
+          for directory in "${directories[@]}"; do
+            package="$(basename "$(dirname "$directory")")"
+            echo "::group::Scan $directory"
+            if ! "$scanner" scan-all "$directory" --recursive \
+                --use-behavioral --policy balanced --fail-on-severity high \
+                "${llm_arguments[@]}" \
+                --format json --format sarif \
+                --output-json "$reports/$package.json" \
+                --output-sarif "$reports/$package.sarif"; then
+              failed+=("$directory")
+            fi
+            echo "::endgroup::"
+          done
+
+          python3 - "$reports/summary.json" "$llm_enabled" "${#directories[@]}" "${directories[@]}" "${failed[@]}" <<'PY'
+          import json
+          import sys
+
+          path, llm_enabled, count = sys.argv[1], sys.argv[2] == "true", int(sys.argv[3])
+          scanned, failed = sys.argv[4:4 + count], sys.argv[4 + count:]
+          summary = {
+              "status": "failed" if failed else "clean",
+              "scanned_directories": scanned,
+              "failed_directories": failed,
+              "llm_analysis": llm_enabled,
+          }
+          with open(path, "w", encoding="utf-8") as stream:
+              json.dump(summary, stream, indent=2)
+              stream.write("\n")
+          PY
+
+          if [ "${#failed[@]}" -gt 0 ]; then
+            printf '::error title=Vendor skill scan::The scan failed for %s\n' "${failed[*]}"
+            exit 1
+          fi
+
+      - name: Preserve scan reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: vendor-security-scan-reports
+          path: ${{ runner.temp }}/vendor-scan-reports
+          if-no-files-found: warn
+          retention-days: 30

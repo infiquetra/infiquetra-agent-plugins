@@ -1,0 +1,6 @@
+{
+  "schema_version": "1",
+  "description": "Upstream commit pins for derived vendor-* packages. Each key under packages is a package name and its value records, in exactly this field order, the package name again, the upstream owner/name slug on github.com, the tracked branch, the pinned 40-character lowercase hexadecimal commit, and the upstream license as an SPDX identifier. Renovate (renovate.json) rewrites the commit; scripts/ci/check_vendor_license_isolation.py refuses a pin that disagrees with the package's port descriptor or PROVENANCE.json, so a pin only advances together with a resynchronized package tree.",
+  "entry_field_order": ["package", "repository", "branch", "commit", "license"],
+  "packages": {}
+}
