@@ -2,6 +2,24 @@
 
 ## 2026-12-05
 
+### Keep Agent Plugins 3.2 domain skills local to matching repositories
+
+Agent Plugins 3.2 ships five Tier-3 domain packs: `web-and-prototype`,
+`aws-serverless-polyglot`, `rust-native-ffi`, `eval-driven-dev` and
+`macos-guest-uat`. Each targets repositories by GitHub origin. Every skill
+can be selected implicitly there. Its instructions are limited to 220 lines
+and its description to 250 characters. Use that space for rules that change
+an agent's default approach, house conventions and bundled tool commands.
+
+Global installation would make unrelated sessions pay for specialist guidance.
+Requiring explicit invocation would make operators remember each skill name.
+Repository placement keeps the global Tier-1 listing at 1,800 characters
+with zero growth. The combined global and repository listing must stay below
+7,000 characters for each tested checkout, including those receiving three packs.
+`tests/test_install_client_repo_scope.py` checks both budgets after a workspace
+install. Revisit the ceiling when a new pack combination needs more space or
+a client changes how it formats the listing.
+
 ### Select workspace installs by each checkout's origin
 
 In `scripts/install_client.py`, an explicit package can place skills in a
