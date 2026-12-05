@@ -1,0 +1,10 @@
+{
+  "name": "rust-native-ffi",
+  "version": "0.1.0",
+  "description": "Check Rust panic boundaries and simulation determinism, and verify layout, telemetry, and frame budgets in native cockpits.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

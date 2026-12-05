@@ -138,6 +138,17 @@
       }
     },
     {
+      "name": "rust-native-ffi",
+      "source": {
+        "source": "local",
+        "path": "./plugins/rust-native-ffi"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
       "name": "strategy",
       "source": {
         "source": "local",

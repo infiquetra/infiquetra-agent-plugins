@@ -434,6 +434,7 @@ class MuseApplicablePackageTests(MuseStagingCase):
                 "mission-control",
                 "plan",
                 "reviews",
+                "rust-native-ffi",
                 "strategy",
                 "unifi",
                 "web-and-prototype",

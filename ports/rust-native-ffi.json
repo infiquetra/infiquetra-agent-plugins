@@ -1,0 +1,36 @@
+{
+  "schema_version": "5",
+  "package": "rust-native-ffi",
+  "package_root": "plugins/rust-native-ffi",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": ["full"],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/sovereign-circuit",
+      "infiquetra/infiquetra-company",
+      "infiquetra/argus",
+      "infiquetra/talaria",
+      "infiquetra/mimir",
+      "infiquetra/ai-research-lab",
+      "infiquetra/ai-native-engine",
+      "infiquetra/caliber-core",
+      "infiquetra/caliber-platform",
+      "infiquetra/voice-forge"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": ["check_ffi_surface.py"],
+    "mutating_operations": [],
+    "entrypoints": ["skills/rust-ffi-determinism/scripts/check_ffi_surface.py"],
+    "skill_units": ["skills/native-cockpit-perf", "skills/rust-ffi-determinism"],
+    "declared_none": ["credential_prefixes", "mutating_operations"]
+  },
+  "provenance": {
+    "notes": [
+      "Authored here for the Rust simulation, foreign interface and cockpit repositories in issue #403. The scanner only reads local Rust sources.",
+      "Cockpit criteria adapt ADR-0015 and the Telemetry and Dynamic Pane Standard from infiquetra-context-library."
+    ]
+  }
+}

@@ -2383,7 +2383,7 @@ class HarnessTierTest(InstallFixture):
         self.assertEqual(code, 0, err)
         for client in installer.CLIENTS:
             for name in (
-                "aws-serverless-polyglot", "eval-driven-dev", "home-lab-ops", "unifi",
+                "aws-serverless-polyglot", "eval-driven-dev", "rust-native-ffi", "home-lab-ops", "unifi",
                 "web-and-prototype",
             ):
                 self.assertIn(f"{client} {name} not-applicable (repo-scoped)", out)
