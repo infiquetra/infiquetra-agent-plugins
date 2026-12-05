@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""Vendor license isolation and pin-to-provenance parity (standard library only).
+
+Two closed checks over the derived ``vendor-*`` packages:
+
+A. License isolation. The CC-BY-SA marker may appear only inside
+   ``plugins/vendor-trailofbits/``. Any other file under ``plugins/`` that
+   carries it is named and refused, because share-alike material must not mix
+   into a package under a different license.
+
+B. Pin parity. ``schemas/vendor-pins.json``, the derived ``ports/vendor-*.json``
+   descriptors (the ones that declare a ``source``) and the
+   ``plugins/vendor-*/PROVENANCE.json`` manifests must name exactly the same
+   packages, and for each package agree on the upstream repository and the
+   40-character commit. A pull request that advances only the pin therefore
+   fails until ``scripts/sync_vendor_source.py`` has resynchronized the package
+   tree to that commit.
+
+Exit status is 0 when both checks pass and 1 when either reports a violation.
+With no ``vendor-*`` packages and an empty ``packages`` object both pass.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+DEFAULT_PINS = Path("schemas") / "vendor-pins.json"
+PINS_SCHEMA_VERSION = "1"
+PIN_FIELDS = ("package", "repository", "branch", "commit", "license")
+
+VENDOR_PREFIX = "vendor-"
+SHARE_ALIKE_PACKAGE = "vendor-trailofbits"
+# Matches both the bare marker and the versioned SPDX identifier CC-BY-SA-4.0.
+SHARE_ALIKE_MARKER = re.compile(rb"cc-by-sa", re.IGNORECASE)
+PROVENANCE_FILENAME = "PROVENANCE.json"
+SKIPPED_DIRECTORY_NAMES = frozenset({"__pycache__"})
+
+COMMIT = re.compile(r"[0-9a-f]{40}")
+REPOSITORY_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")
+GITHUB_URL_PREFIXES = ("https://github.com/", "http://github.com/", "git@github.com:")
+
+
+def repository_slug(value: object) -> str | None:
+    """The ``owner/name`` a GitHub repository reference names, or None.
+
+    A descriptor and a provenance manifest record the full URL while a pin
+    records the bare slug. GitHub treats owner and name without regard to case,
+    so callers compare the casefolded result.
+    """
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    for prefix in GITHUB_URL_PREFIXES:
+        if text.startswith(prefix):
+            text = text[len(prefix):]
+            break
+    text = text.rstrip("/")
+    if text.endswith(".git"):
+        text = text[: -len(".git")]
+    return text if REPOSITORY_SLUG.fullmatch(text) else None
+
+
+def _same_repository(left: object, right: object) -> bool:
+    first, second = repository_slug(left), repository_slug(right)
+    return first is not None and second is not None and first.casefold() == second.casefold()
+
+
+def check_license_isolation(root: Path) -> list[str]:
+    """Check A: name every file under ``plugins/`` that carries the marker outside its package."""
+    errors: list[str] = []
+    plugins = root / "plugins"
+    if not plugins.is_dir():
+        return errors
+    for directory, directory_names, file_names in os.walk(plugins):
+        directory_names[:] = sorted(
+            name for name in directory_names if name not in SKIPPED_DIRECTORY_NAMES
+        )
+        relative_directory = Path(directory).relative_to(plugins)
+        if relative_directory.parts[:1] == (SHARE_ALIKE_PACKAGE,):
+            directory_names[:] = []
+            continue
+        for name in sorted(file_names):
+            path = Path(directory) / name
+            relative = path.relative_to(root).as_posix()
+            if not path.is_file():
+                # A dangling link has no bytes to carry a marker.
+                continue
+            try:
+                payload = path.read_bytes()
+            except OSError as error:
+                errors.append(f"{relative}: could not be read for the license check: {error}")
+                continue
+            for number, line in enumerate(payload.splitlines(), start=1):
+                if SHARE_ALIKE_MARKER.search(line):
+                    errors.append(
+                        f"{relative}: line {number} carries a CC-BY-SA marker outside "
+                        f"plugins/{SHARE_ALIKE_PACKAGE}/"
+                    )
+                    break
+    return errors
+
+
+def _display(path: Path, root: Path) -> str:
+    """The path as a message names it: relative to the root when it sits inside it."""
+    return path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
+
+
+# Returned by _load_json when a file could not be read or parsed and the reason
+# is already recorded. It is a distinct object because ``None`` is a value a
+# file can legitimately parse to (JSON ``null``), and that must be refused as
+# the wrong shape, not mistaken for an error that was already reported.
+_UNREADABLE = object()
+
+
+def _load_json(path: Path, root: Path, errors: list[str]) -> object:
+    relative = _display(path, root)
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as error:
+        errors.append(f"{relative}: could not be read: {error}")
+    except json.JSONDecodeError as error:
+        errors.append(f"{relative}: not valid JSON: {error}")
+    return _UNREADABLE
+
+
+def _pin_entry_errors(name: str, entry: object, where: str) -> list[str]:
+    """Shape errors for one pin entry. Field order is part of the shape.
+
+    Renovate finds a pin by a regular expression that reads repository, branch
+    and commit in that order, so an entry written in another order would be
+    silently skipped by the weekly update.
+    """
+    if not isinstance(entry, dict):
+        return [f"{where}: packages.{name} must be an object"]
+    errors: list[str] = []
+    if tuple(entry) != PIN_FIELDS:
+        errors.append(
+            f"{where}: packages.{name} must carry exactly the fields "
+            f"{', '.join(PIN_FIELDS)} in that order"
+        )
+    if entry.get("package") != name:
+        errors.append(f"{where}: packages.{name}.package must equal its key")
+    repository = entry.get("repository")
+    if not isinstance(repository, str) or not REPOSITORY_SLUG.fullmatch(repository):
+        errors.append(f"{where}: packages.{name}.repository must be an owner/name slug")
+    commit = entry.get("commit")
+    if not isinstance(commit, str) or not COMMIT.fullmatch(commit):
+        errors.append(
+            f"{where}: packages.{name}.commit must be a 40-character lowercase hexadecimal commit"
+        )
+    for field in ("branch", "license"):
+        value = entry.get(field)
+        if not isinstance(value, str) or not value.strip() or value != value.strip():
+            errors.append(f"{where}: packages.{name}.{field} must be a non-empty string")
+    return errors
+
+
+def _load_pins(root: Path, pins_path: Path, errors: list[str]) -> dict[str, dict[str, object]]:
+    where = _display(pins_path, root)
+    if not pins_path.is_file():
+        errors.append(f"{where}: missing vendor pin file")
+        return {}
+    document = _load_json(pins_path, root, errors)
+    if document is _UNREADABLE:
+        return {}
+    if not isinstance(document, dict):
+        errors.append(f"{where}: must be a JSON object")
+        return {}
+    if document.get("schema_version") != PINS_SCHEMA_VERSION:
+        errors.append(f'{where}: schema_version must be "{PINS_SCHEMA_VERSION}"')
+    packages = document.get("packages")
+    if not isinstance(packages, dict):
+        errors.append(f"{where}: packages must be an object")
+        return {}
+    pins: dict[str, dict[str, object]] = {}
+    for name in sorted(packages):
+        entry = packages[name]
+        entry_errors = _pin_entry_errors(name, entry, where)
+        if not name.startswith(VENDOR_PREFIX):
+            entry_errors.append(f"{where}: packages.{name} is not a {VENDOR_PREFIX}* package")
+        errors.extend(entry_errors)
+        if isinstance(entry, dict):
+            pins[name] = entry
+    return pins
+
+
+def _load_derived_descriptors(root: Path, errors: list[str]) -> dict[str, dict[str, object]]:
+    """Every ``ports/vendor-*.json`` descriptor that declares a ``source``, by package."""
+    derived: dict[str, dict[str, object]] = {}
+    ports = root / "ports"
+    if not ports.is_dir():
+        return derived
+    for path in sorted(ports.glob(f"{VENDOR_PREFIX}*.json")):
+        if not path.is_file():
+            continue
+        document = _load_json(path, root, errors)
+        if not isinstance(document, dict):
+            if document is not _UNREADABLE:
+                errors.append(f"ports/{path.name}: must be a JSON object")
+            continue
+        source = document.get("source")
+        if source is None:
+            # Authored in this repository, so there is no upstream commit to pin.
+            continue
+        if not isinstance(source, dict):
+            errors.append(f"ports/{path.name}: source must be an object")
+            continue
+        derived[path.stem] = source
+    return derived
+
+
+def _load_provenance(root: Path, errors: list[str]) -> dict[str, dict[str, object]]:
+    """Every ``plugins/vendor-*/PROVENANCE.json`` manifest, by package."""
+    manifests: dict[str, dict[str, object]] = {}
+    plugins = root / "plugins"
+    if not plugins.is_dir():
+        return manifests
+    for directory in sorted(plugins.glob(f"{VENDOR_PREFIX}*")):
+        manifest = directory / PROVENANCE_FILENAME
+        if not directory.is_dir() or not manifest.is_file():
+            continue
+        document = _load_json(manifest, root, errors)
+        if isinstance(document, dict):
+            manifests[directory.name] = document
+        elif document is not _UNREADABLE:
+            errors.append(f"plugins/{directory.name}/{PROVENANCE_FILENAME}: must be a JSON object")
+    return manifests
+
+
+def check_pin_parity(root: Path, pins_path: Path) -> tuple[list[str], int, int]:
+    """Check B. Returns the errors, the derived package count and the pin count."""
+    errors: list[str] = []
+    pins = _load_pins(root, pins_path, errors)
+    derived = _load_derived_descriptors(root, errors)
+    provenance = _load_provenance(root, errors)
+    where = _display(pins_path, root)
+
+    for name in sorted(derived):
+        if name not in pins:
+            errors.append(f"{name}: derived by ports/{name}.json but has no entry in {where}")
+        if name not in provenance:
+            errors.append(
+                f"{name}: derived by ports/{name}.json but plugins/{name}/{PROVENANCE_FILENAME} "
+                "is missing"
+            )
+    for name in sorted(provenance):
+        if name not in derived:
+            errors.append(
+                f"{name}: plugins/{name}/{PROVENANCE_FILENAME} exists but ports/{name}.json "
+                "does not declare a source"
+            )
+        if name not in pins:
+            errors.append(
+                f"{name}: plugins/{name}/{PROVENANCE_FILENAME} exists but {where} has no entry"
+            )
+    for name in sorted(pins):
+        pin = pins[name]
+        if name not in derived:
+            errors.append(
+                f"{name}: pinned in {where} but no ports/{name}.json descriptor declares a source"
+            )
+        elif not _same_repository(pin.get("repository"), derived[name].get("repository")):
+            errors.append(
+                f"{name}: pin repository {pin.get('repository')!r} does not match "
+                f"ports/{name}.json source.repository {derived[name].get('repository')!r}"
+            )
+        manifest = provenance.get(name)
+        if manifest is None:
+            if name not in derived:
+                errors.append(
+                    f"{name}: pinned in {where} but plugins/{name}/{PROVENANCE_FILENAME} is missing"
+                )
+            continue
+        if not _same_repository(pin.get("repository"), manifest.get("source_repository")):
+            errors.append(
+                f"{name}: pin repository {pin.get('repository')!r} does not match "
+                f"{PROVENANCE_FILENAME} source_repository {manifest.get('source_repository')!r}"
+            )
+        if pin.get("commit") != manifest.get("source_commit"):
+            errors.append(
+                f"{name}: pin commit {pin.get('commit')!r} does not match {PROVENANCE_FILENAME} "
+                f"source_commit {manifest.get('source_commit')!r}; run "
+                f"scripts/sync_vendor_source.py to resynchronize the package to the pinned commit"
+            )
+    return errors, len(derived), len(pins)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Check that CC-BY-SA material stays inside plugins/vendor-trailofbits/ and that "
+            "schemas/vendor-pins.json, the derived vendor port descriptors and the vendor "
+            "PROVENANCE.json manifests agree on every package, repository and commit."
+        )
+    )
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=Path(__file__).resolve().parents[2],
+        help="repository root to check (default: this checkout)",
+    )
+    parser.add_argument(
+        "--pins",
+        type=Path,
+        default=None,
+        help=f"vendor pin file (default: <root>/{DEFAULT_PINS.as_posix()})",
+    )
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
+    pins_path = (args.pins if args.pins is not None else root / DEFAULT_PINS).resolve()
+
+    license_errors = check_license_isolation(root)
+    parity_errors, derived_count, pin_count = check_pin_parity(root, pins_path)
+    errors = license_errors + parity_errors
+    if errors:
+        for error in errors:
+            print(f"error: {error}", file=sys.stderr)
+        print(
+            f"vendor license isolation and pin parity: {len(errors)} violation(s)",
+            file=sys.stderr,
+        )
+        return 1
+    print(
+        "vendor license isolation and pin parity: OK "
+        f"({derived_count} derived vendor package(s), {pin_count} pin(s))"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
