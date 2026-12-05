@@ -160,6 +160,24 @@
       ]
     },
     {
+      "name": "macos-guest-uat",
+      "source": "./plugins/macos-guest-uat",
+      "version": "0.1.0",
+      "description": "Isolated macOS guest sessions, offline capture provenance checks, and native window acceptance testing.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "MIT",
+      "keywords": [
+        "macos",
+        "utm",
+        "uat",
+        "accessibility"
+      ]
+    },
+    {
       "name": "mission-control",
       "source": "./plugins/mission-control",
       "version": "2.23.0",

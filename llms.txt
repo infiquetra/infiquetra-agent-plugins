@@ -2,7 +2,7 @@
 
 > Portable Agent Skills, Agent Plugins, and vendor adapters for Infiquetra engineering workflows.
 
-All 16 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22.
+All 17 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22.
 
 ## Core
 
@@ -34,6 +34,7 @@ All 16 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole 
 - [home-lab-ops](plugins/home-lab-ops/README.md) supports cluster and infrastructure operations in the home-lab repository.
 - [ideate](plugins/ideate/README.md) generates and evaluates project ideas and provides the standalone deep-research skill.
 - [investigate](plugins/investigate/README.md) traces failures to their causes.
+- [macos-guest-uat](plugins/macos-guest-uat/README.md) coordinates guest access, verifies local capture evidence, and guides native window audits.
 - [mission-control](plugins/mission-control/README.md) files issues and operates the 17 project boards. Invoke board-admin explicitly for labels, metrics, or milestones.
 - [plan](plugins/plan/README.md) breaks changes into verifiable units of work.
 - [reviews](plugins/reviews/README.md) supports code, security, document, and visual reviews.
