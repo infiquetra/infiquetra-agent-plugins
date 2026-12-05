@@ -1101,6 +1101,12 @@ class MutationProofBindingTest(unittest.TestCase):
         changes a graded file's bytes. Counting that as a kill made every
         mutation a kill by construction -- see the cycle-12 proof's header.
 
+        Cycle 39 grades the bare Agent Skills source fields that issue #412
+        added to scripts/port_config.py: layout, the root package path,
+        pinned_version, included_prefixes, and semver_pins. Twenty-three
+        mutations were killed. The other four files retain their cycle-38
+        digests.
+
         Cycle 38 re-runs the skill context and invocation trials and checks
         that changing the catalog ceiling from 400 back to 600 is detected.
 
@@ -1219,7 +1225,7 @@ class MutationProofBindingTest(unittest.TestCase):
         """
         root = self.EVIDENCE.parent.parent
         recorded = self._recorded(
-            "2026-12-02-cycle38-mutation-proof-skill-ceiling.txt"
+            "2026-12-05-cycle39-mutation-proof-agent-skills-source-fields.txt"
         )
         self.assertEqual(set(recorded), set(self.GRADED), recorded)
         for relative in self.GRADED:

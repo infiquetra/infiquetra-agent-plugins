@@ -45,7 +45,18 @@ that is still perfectly true.
     "repository": "https://github.com/...",   // required
     "package_path": "plugins/unifi",          // required; path inside the upstream repo
     "manifest_path": ".claude-plugin/plugin.json",  // optional; input to relocate-claude-manifest
-    "client_extension_dir": "com.infiquetra.claude" // required by client_byte_copies and by manifest_path
+    "client_extension_dir": "com.infiquetra.claude", // required by client_byte_copies and by manifest_path
+
+    // The four fields below are optional and additive. See "Bare Agent Skills
+    // upstreams" for what each one does.
+    "layout": "claude-plugin",       // or "agent-skills"; "claude-plugin" is the default
+    "pinned_version": "1.4.0",       // recorded when the upstream has no manifest version
+    "included_prefixes": {           // agent-skills only: upstream path -> portable path
+      "wear/wear-compose-m3": "skills/wear-compose-m3"
+    },
+    "semver_pins": {                 // npm package -> exact version, read by the pinning rules
+      "@playwright/cli": "0.1.1"
+    }
   },
 
   // Every upstream path falls in exactly one class. A path in two is refused,
@@ -184,7 +195,10 @@ are the synchronization tool's `TRANSFORM_RULES` registry —
 always relocates under it); the selectable rules are the
 `resolve-bundled-fleet-module` family (`resolve-bundled-fleet-module`,
 `resolve-bundled-fleet-module-split`, `resolve-bundled-fleet-module-guarded`),
-`normalize-skill-frontmatter`, and `resolve-package-root-marker` — whose
+`normalize-skill-frontmatter`, the four third-party skill rules described under
+"Bare Agent Skills upstreams" (`pin-npx-package-version`,
+`normalize-agent-skill-frontmatter`, `trim-skill-to-line-budget`, and
+`normalize-vendor-skill`), and `resolve-package-root-marker` — whose
 per-file site-count table is keyed by package name, so a second package that
 selects it extends the table with its own slice rather than editing
 mission-control's, and every path key must be unique across all packages'
@@ -195,6 +209,60 @@ accepted: both descriptors migrated in the same commit that bumped the
 version. Selection lives in the descriptor rather than a script-internal
 registry because AGENTS.md places porting-tool package configuration in the
 descriptor, never as a constant inside a script.
+
+## Bare Agent Skills upstreams
+
+Many third-party repositories publish skills as plain directories, with no
+Claude plugin manifest and sometimes at the root of the repository. Four
+optional `source` fields describe that shape. All four are additive within
+schema version 5: a descriptor that states none of them reads exactly as it did
+before.
+
+| Field | What it does |
+|---|---|
+| `layout` | `claude-plugin` (the default) or `agent-skills`. Any other value is refused. |
+| `pinned_version` | The version written to `PROVENANCE.json` when the upstream has no manifest to read one from. |
+| `included_prefixes` | `agent-skills` only. Maps an upstream file or directory, relative to `package_path`, to the portable path it lands at. |
+| `semver_pins` | Maps an npm package name to one exact version. The pinning rules replace an `@latest` tag with it. |
+
+`package_path` may be `"."`, the upstream repository root, only in the
+`agent-skills` layout.
+
+When `included_prefixes` is stated, the synchronization reads only upstream
+paths under one of its keys. A skill added upstream outside every key is never
+read, so it neither stops a synchronization nor arrives uninvited. Every path
+under a key still needs a custody assignment, exactly as before, and the custody
+table names each one by its upstream path. The portable path is the upstream
+path with its key replaced by the mapped value; `PROVENANCE.json` records the
+true upstream path beside it. Client byte copies are not remapped: they keep
+their upstream path under the client extension directory.
+
+The validator refuses an empty `included_prefixes` object, a key or value that
+is absolute, contains `..`, or is not in canonical form (a leading `./`, a
+trailing `/`), two keys where one contains the other, and two values where one
+contains the other. A key that matches nothing at the pinned commit stops the
+synchronization.
+
+The recorded version comes from `pinned_version` when the layout is
+`agent-skills` and no `manifest_path` is named. Otherwise the upstream manifest
+is read first, and `pinned_version` is used only when the pinned commit does not
+hold that file or the file states no version. With neither, the synchronization
+stops.
+
+Four transform rules prepare a third-party skill document. Each is selected per
+path under `custody.entrypoint_transforms`, like every other rule:
+
+| Rule | What it does |
+|---|---|
+| `pin-npx-package-version` | Rewrites `npx`, `npx -y`, `pnpx`, and `npm install -g` package specs from `@latest` to the `semver_pins` version. Stops when a matched package has no pin, when the file has nothing to pin, or when an `@latest` spec remains beside a package runner in a shape the rule does not describe. |
+| `normalize-agent-skill-frontmatter` | Moves every top-level frontmatter key the repository gate does not permit under `metadata`, sets `name` to the portable skill directory, and sets `disable-model-invocation: true` for a skill listed in `installation.explicit_only_skills`. |
+| `trim-skill-to-line-budget` | Cuts a document over the 400-line skill budget at a heading boundary and appends a footer naming the upstream repository and path. |
+| `normalize-vendor-skill` | Applies the three rules above in that order. This is the rule a third-party `SKILL.md` normally selects, because a descriptor names one rule per path. Inside it, a file with no install command passes the pinning step unchanged. |
+
+`installation.explicit_only_skills` is validated against skill directories that
+already exist in the package. A new derived package therefore synchronizes once
+without the list, then adds the list and synchronizes again; the second run
+rewrites each listed skill's frontmatter.
 
 ## Entrypoints are declared, not inferred from custody
 

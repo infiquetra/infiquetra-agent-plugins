@@ -42,7 +42,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple
 
 
@@ -96,6 +96,17 @@ CONFIG_SUFFIX = ".json"
 #: client list in every package is how the two copies drift. Absence of
 #: `installation` is "no tier declared", which the installer treats as outside
 #: the lean default. It is not a silent full-and-lean default.
+#:
+#: Version 5 also carries four optional `source` fields, added without a bump
+#: because every one of them is additive: a descriptor that states none of them
+#: reads exactly as it did before. `layout` says what shape the upstream tree
+#: has (`claude-plugin`, the default, or `agent-skills` for a bare Agent Skills
+#: repository with no client manifest). `pinned_version` is the version a
+#: synchronization records when the upstream carries no manifest to read one
+#: from. `included_prefixes` scopes an `agent-skills` synchronization to named
+#: upstream paths and says where each lands in the portable package.
+#: `semver_pins` is the audited exact version each npm package is pinned to
+#: when a transform rewrites an `@latest` invocation. See `SOURCE_FIELDS`.
 SCHEMA_VERSION = "5"
 
 #: Package roots live under this directory. Enforced rather than assumed: the
@@ -147,7 +158,43 @@ HARNESS_INSTALLATION_FILE = Path("schemas") / "harness-installation.json"
 
 REQUIRED_SOURCE_FIELDS = ("repository", "package_path")
 
-SOURCE_FIELDS = REQUIRED_SOURCE_FIELDS + ("manifest_path", "client_extension_dir")
+SOURCE_FIELDS = REQUIRED_SOURCE_FIELDS + (
+    "manifest_path",
+    "client_extension_dir",
+    "layout",
+    "pinned_version",
+    "included_prefixes",
+    "semver_pins",
+)
+
+#: The shapes an upstream tree may have. `claude-plugin` is a Claude Code plugin
+#: package, usually carrying `.claude-plugin/plugin.json`; it is the default, so
+#: a descriptor written before the field existed keeps its meaning.
+#: `agent-skills` is a bare Agent Skills tree: skill directories and licence
+#: files with no client manifest, sometimes at the root of the upstream
+#: repository itself.
+CLAUDE_PLUGIN_LAYOUT = "claude-plugin"
+AGENT_SKILLS_LAYOUT = "agent-skills"
+SOURCE_LAYOUTS = (CLAUDE_PLUGIN_LAYOUT, AGENT_SKILLS_LAYOUT)
+DEFAULT_SOURCE_LAYOUT = CLAUDE_PLUGIN_LAYOUT
+
+#: The one spelling of "the upstream repository root" a `source.package_path`
+#: may use, and only in the `agent-skills` layout. The synchronization tool
+#: compares against this constant so it never builds a `./`-prefixed path.
+ROOT_PACKAGE_PATH = "."
+
+#: An npm package name, scoped or not, with no version suffix. Deliberately
+#: permissive about case, because legacy registry names carry capitals; the
+#: point of the shape is to refuse a key that could never equal the package
+#: token of an invocation (`impeccable@latest`, a name with a space in it), not
+#: to re-implement the registry's naming policy.
+NPM_PACKAGE_NAME_PATTERN = r"(?:@[A-Za-z0-9][A-Za-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]*"
+NPM_PACKAGE_NAME = re.compile(NPM_PACKAGE_NAME_PATTERN)
+
+#: An exact version: MAJOR.MINOR.PATCH with an optional prerelease and build
+#: suffix. No range operator, no tag, no partial version -- a pin that could
+#: resolve to two different releases is not a pin.
+STRICT_SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
 
 PROVENANCE_FIELDS = ("notes", "dropped_reason")
 
@@ -265,6 +312,150 @@ def _relative_path(value: str, where: str) -> str:
     return value
 
 
+def _source_package_path(value: str, layout: str, where: str) -> str:
+    """The upstream package path, with the repository root allowed in one layout.
+
+    Every other path keeps the rule `_relative_path` states. A value with no
+    path component at all (`.`, `./`) names the upstream repository root, which
+    is where a bare Agent Skills repository keeps its skills. It is allowed only
+    in the `agent-skills` layout and only spelled `.`: the default layout joins
+    this value onto every path it reads, so a root value there produces
+    `./`-prefixed paths that match nothing the pinned commit lists.
+    """
+    _relative_path(value, where)
+    if Path(value).parts:
+        return value
+    _require(
+        layout == AGENT_SKILLS_LAYOUT,
+        f"{where} is {value!r}, the upstream repository root, which only the "
+        f"{AGENT_SKILLS_LAYOUT!r} layout allows; this descriptor's source.layout is {layout!r}",
+    )
+    _require(
+        value == ROOT_PACKAGE_PATH,
+        f"{where} names the upstream repository root as {value!r}; spell it "
+        f"{ROOT_PACKAGE_PATH!r} so the synchronization never builds a './' path from it",
+    )
+    return value
+
+
+def _prefix_path(value: object, where: str) -> str:
+    """One side of an `included_prefixes` entry: a canonical relative POSIX path.
+
+    Canonical on purpose. The synchronization tool matches these against the
+    paths `git ls-tree` prints and joins them into the paths it writes, and both
+    are plain string operations: a trailing slash, a leading `./`, or a doubled
+    separator would name the same place to a reader and a different string to
+    the comparison, which is a prefix that silently selects nothing.
+    """
+    _require(
+        isinstance(value, str) and value.strip() != "" and value == value.strip(),
+        f"{where} must be a non-empty string with no surrounding whitespace: {value!r}",
+    )
+    assert isinstance(value, str)
+    _relative_path(value, where)
+    _require(
+        "\\" not in value
+        and value != ROOT_PACKAGE_PATH
+        and PurePosixPath(value).as_posix() == value,
+        f"{where} must be a canonical relative POSIX path, with no leading './', no "
+        f"trailing '/', no empty or '.' component, and no backslash: {value!r}",
+    )
+    return value
+
+
+def _overlapping_pair(paths: list[str]) -> tuple[str, str] | None:
+    """Two of `paths` that are equal, or where one sits inside the other."""
+    ordered = sorted(paths)
+    for index, first in enumerate(ordered):
+        for second in ordered[index + 1 :]:
+            if second == first or second.startswith(f"{first}/"):
+                return first, second
+    return None
+
+
+def _included_prefixes(source_document: dict[str, Any], layout: str, where: str) -> dict[str, str]:
+    """The optional upstream-prefix to portable-prefix map, closed and collision-free.
+
+    Absent means the whole upstream package path is synchronized, as it always
+    was. Present, it does two things at once in the `agent-skills` layout: it
+    scopes the synchronization to the upstream paths it names, and it says where
+    each one lands in the portable package. Each key is an upstream file or
+    directory relative to `source.package_path`; each value is the portable
+    file or directory it becomes.
+
+    Three shapes are refused rather than interpreted. An empty object would
+    scope a synchronization to nothing. Two keys where one contains the other
+    would give one upstream file two destinations. Two values where one contains
+    the other would let two upstream files claim one portable path.
+    """
+    key = "included_prefixes"
+    if key not in source_document:
+        return {}
+    field = f"{where}.{key}"
+    value = source_document[key]
+    _require(
+        isinstance(value, dict) and bool(value),
+        f"{field} must be a non-empty object mapping an upstream path to the portable path "
+        "it lands at; leave the field out to synchronize the whole package path",
+    )
+    assert isinstance(value, dict)
+    _require(
+        layout == AGENT_SKILLS_LAYOUT,
+        f"{field} is read only in the {AGENT_SKILLS_LAYOUT!r} layout, and this descriptor's "
+        f"source.layout is {layout!r}; a mapping the synchronization ignores is a setting "
+        "that silently did not take effect",
+    )
+    prefixes: dict[str, str] = {}
+    for upstream, portable in value.items():
+        _prefix_path(upstream, f"{field} key")
+        prefixes[upstream] = _prefix_path(portable, f"{field}[{upstream!r}]")
+    upstream_overlap = _overlapping_pair(list(prefixes))
+    _require(
+        upstream_overlap is None,
+        f"{field}: upstream prefixes overlap, so one upstream file would have two "
+        f"destinations: {upstream_overlap}",
+    )
+    portable_overlap = _overlapping_pair(list(prefixes.values()))
+    _require(
+        portable_overlap is None,
+        f"{field}: portable target prefixes collide, so two upstream files could claim one "
+        f"portable path: {portable_overlap}",
+    )
+    return prefixes
+
+
+def _semver_pins(source_document: dict[str, Any], where: str) -> dict[str, str]:
+    """The optional npm-package to exact-version map a pinning transform reads.
+
+    Absent, or an empty object, means nothing is pinned. Present, every key is
+    an npm package name with no version suffix and every value is one exact
+    version: the transform replaces an `@latest` tag with this value verbatim,
+    so a range or a tag here would be written into the portable skill as if it
+    were an audited pin.
+    """
+    key = "semver_pins"
+    if key not in source_document:
+        return {}
+    field = f"{where}.{key}"
+    value = source_document[key]
+    _require(isinstance(value, dict), f"{field} must be an object mapping package name to version")
+    assert isinstance(value, dict)
+    pins: dict[str, str] = {}
+    for package, version in value.items():
+        _require(
+            isinstance(package, str) and NPM_PACKAGE_NAME.fullmatch(package) is not None,
+            f"{field} has a key that is not an npm package name with no version suffix: "
+            f"{package!r}",
+        )
+        _require(
+            isinstance(version, str) and STRICT_SEMVER.fullmatch(version) is not None,
+            f"{field}[{package!r}] must be one exact semantic version such as 1.2.3, with no "
+            f"range operator or tag: {version!r}",
+        )
+        pins[package] = version
+    return pins
+
+
 def _entrypoint_transform_entries(
     document: dict[str, Any], where: str
 ) -> tuple[tuple[str, ...], dict[str, str]]:
@@ -319,9 +510,23 @@ def _entrypoint_transform_entries(
 
 
 class SourceConfig:
-    """Where the derived tree comes from."""
+    """Where the derived tree comes from.
 
-    __slots__ = ("repository", "package_path", "manifest_path", "client_extension_dir")
+    The four fields after `client_extension_dir` are keyword-only and default
+    to "not stated", so a caller written before they existed builds the same
+    object it always did.
+    """
+
+    __slots__ = (
+        "repository",
+        "package_path",
+        "manifest_path",
+        "client_extension_dir",
+        "layout",
+        "pinned_version",
+        "included_prefixes",
+        "semver_pins",
+    )
 
     def __init__(
         self,
@@ -329,11 +534,40 @@ class SourceConfig:
         package_path: str,
         manifest_path: str | None,
         client_extension_dir: str | None,
+        *,
+        layout: str = DEFAULT_SOURCE_LAYOUT,
+        pinned_version: str | None = None,
+        included_prefixes: Mapping[str, str] | None = None,
+        semver_pins: Mapping[str, str] | None = None,
     ) -> None:
         self.repository = repository
         self.package_path = package_path
         self.manifest_path = manifest_path
         self.client_extension_dir = client_extension_dir
+        #: The upstream tree's shape; one of `SOURCE_LAYOUTS`.
+        self.layout = layout
+        #: The version recorded when the upstream carries no manifest version.
+        self.pinned_version = pinned_version
+        #: Upstream path to portable path, in declaration order. Empty when the
+        #: whole package path is synchronized.
+        self.included_prefixes = dict(included_prefixes) if included_prefixes else {}
+        #: npm package name to the exact version it is pinned to.
+        self.semver_pins = dict(semver_pins) if semver_pins else {}
+
+    @property
+    def is_repository_root(self) -> bool:
+        """True when the package path is the upstream repository root itself."""
+        return self.package_path == ROOT_PACKAGE_PATH
+
+    def upstream_path(self, package_relative: str) -> str:
+        """The repository-relative upstream path of a package-relative one.
+
+        The one place the two are joined, so a root package path never yields a
+        `./`-prefixed path in a `git show` argument or a provenance entry.
+        """
+        if self.is_repository_root:
+            return package_relative
+        return f"{self.package_path}/{package_relative}"
 
 
 class CustodyTable:
@@ -784,7 +1018,25 @@ def parse(document: object, *, root: Path, path: Path) -> PortConfig:
             isinstance(source_document[key], str) and source_document[key].strip() != "",
             f"{where}.source.{key} must be a non-empty string",
         )
-    _relative_path(source_document["package_path"], f"{where}.source.package_path")
+    layout = source_document.get("layout", DEFAULT_SOURCE_LAYOUT)
+    _require(
+        isinstance(layout, str) and layout in SOURCE_LAYOUTS,
+        f"{where}.source.layout is {layout!r}; the layouts are {', '.join(SOURCE_LAYOUTS)}",
+    )
+    assert isinstance(layout, str)
+    _source_package_path(source_document["package_path"], layout, f"{where}.source.package_path")
+
+    pinned_version = source_document.get("pinned_version")
+    if pinned_version is not None:
+        _require(
+            isinstance(pinned_version, str)
+            and pinned_version.strip() != ""
+            and pinned_version == pinned_version.strip(),
+            f"{where}.source.pinned_version must be a non-empty string with no surrounding "
+            "whitespace when present",
+        )
+    included_prefixes = _included_prefixes(source_document, layout, f"{where}.source")
+    semver_pins = _semver_pins(source_document, f"{where}.source")
 
     manifest_path = source_document.get("manifest_path")
     if manifest_path is not None:
@@ -869,6 +1121,10 @@ def parse(document: object, *, root: Path, path: Path) -> PortConfig:
             package_path=source_document["package_path"],
             manifest_path=manifest_path,
             client_extension_dir=extension_dir,
+            layout=layout,
+            pinned_version=pinned_version,
+            included_prefixes=included_prefixes,
+            semver_pins=semver_pins,
         ),
         custody=custody,
         assessment=assessment,
