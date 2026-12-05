@@ -1,0 +1,38 @@
+{
+  "schema_version": "5",
+  "package": "web-and-prototype",
+  "package_root": "plugins/web-and-prototype",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "scope": "repo",
+    "tiers": ["full"],
+    "target_repos": [
+      "infiquetra/galdris",
+      "infiquetra/infiquetra-website",
+      "infiquetra/infiquetra-herdr-console",
+      "infiquetra/campps-web-app",
+      "infiquetra/campps-marketing",
+      "infiquetra/caliber-design-system",
+      "infiquetra/caliber-web",
+      "infiquetra/caliber-marketing-site",
+      "infiquetra/caliber-ops-console",
+      "infiquetra/teacher-agent",
+      "infiquetra/sovereign-circuit",
+      "infiquetra/ai-native-engine"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "mutating_operations": [],
+    "declared_none": ["credential_prefixes", "mutating_operations"],
+    "package_scripts": ["check_spike_brief.py"],
+    "entrypoints": ["skills/prototype-spike/scripts/check_spike_brief.py"],
+    "skill_units": ["skills/frontend-design", "skills/modern-web-guidance", "skills/prototype-spike"]
+  },
+  "provenance": {
+    "notes": [
+      "Adapted GoogleChrome/modern-web-guidance at 2026_11_10-47b4c80e. Frontend design rules attributed to gemini-frontend-design v1.0.0 were authored from issue #401. See plugins/web-and-prototype/NOTICE.",
+      "The local spike checker reads the brief and optional source directory without executing prototype code."
+    ]
+  }
+}

@@ -1,5 +1,20 @@
 # Learnings - infiquetra-agent-plugins
 
+## 2026-12-05
+
+### An origin can look exactly like a target name and still be a local path
+
+**Evidence.** The workspace installer test in `tests/test_install_client_repo_scope.py`
+sets a Git remote to the relative path `infiquetra/galdris` and checks that the
+installer skips it. A second checkout with the matching GitHub URL receives skills.
+
+**Mechanism.** Catalog metadata permits an owner/repository shorthand. In a Git
+remote that same spelling names a filesystem path. Treating the two inputs alike
+would allow a local remote to match a GitHub-only placement rule.
+
+**Generalizable rule.** Establish the remote's host before using its owner and
+repository name to authorize a batch write.
+
 ## 2026-12-02
 
 ### Shell guards need to distinguish option values, command strings, and filenames

@@ -1,0 +1,10 @@
+{
+  "name": "web-and-prototype",
+  "version": "0.1.0",
+  "description": "Web platform guidance, frontend design checks, and measurable throwaway prototype briefs for selected repositories.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

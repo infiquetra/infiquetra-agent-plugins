@@ -136,6 +136,17 @@
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       }
+    },
+    {
+      "name": "web-and-prototype",
+      "source": {
+        "source": "local",
+        "path": "./plugins/web-and-prototype"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
     }
   ]
 }

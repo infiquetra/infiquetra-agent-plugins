@@ -61,8 +61,11 @@ for placements that recorded the old repository).
 The default global Full tier includes nine packages. The eight skills in
 `home-lab-ops` and `unifi` target the `infiquetra/home-lab` checkout.
 Preview their installation with `python3 scripts/install_client.py --target-repo ../home-lab`.
-Add `--execute` to sync or `--check` to verify the copies, relative Claude
-skill links, and project settings. To preview cleanup of earlier global
+The three skills in `web-and-prototype` target web and prototype repositories.
+Use `python3 scripts/install_client.py --workspace /path/to/checkouts` to preview
+packages matching each direct child's GitHub origin. Add `--execute` to sync or
+`--check` to verify the copies, relative Claude and Cursor skill links, and
+project settings. To preview cleanup of earlier global
 installs, run `python3 scripts/install_client.py --client all --prune-repo-scoped`.
 
 The global implicit skill listing must stay under 6,000 characters. Package port
@@ -109,6 +112,7 @@ The record of the work, in the order a new reader should take it:
 | [`plugins/reviews/`](plugins/reviews/README.md) | `0.5.0` | Standalone code review, security review, document rubrics, visual review, and review-tool setup | Claude, Codex, Muse, 5 skills |
 | [`plugins/strategy/`](plugins/strategy/README.md) | `0.1.1` | Maintains the repository root STRATEGY.md | Claude, Codex, Muse, 1 skill |
 | [`plugins/unifi/`](plugins/unifi/README.md) | `2.0.8` | Portable UniFi Network and Protect package: two Agent Skills with their bundled Python… | Claude, Codex, Muse, 2 skills |
+| [`plugins/web-and-prototype/`](plugins/web-and-prototype/README.md) | `0.1.0` | Web platform guidance, frontend design checks, and throwaway prototype briefs | Claude, Codex, Muse, 3 skills |
 
 ### Portable Fleet Core scope
 

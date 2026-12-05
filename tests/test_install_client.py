@@ -1530,9 +1530,10 @@ class MuseMarketplaceTest(InstallFixture):
         self.assertNotIn("--scope", log)
         self.assertFalse((self.home / ".config/muse/skills").exists())
 
-    def test_unrestricted_real_catalog_has_eleven_applicable_packages(self) -> None:
+    def test_unrestricted_real_catalog_includes_repo_scoped_skills(self) -> None:
         packages = installer.muse_packages(ROOT, installer.discover_packages(ROOT), filtered=False)
-        self.assertEqual(len(packages), 11)
+        self.assertEqual(len(packages), 12)
+        self.assertIn("web-and-prototype", [p.name for p in packages])
         self.assertNotIn("fleet-core", [p.name for p in packages])
         self.assertIn("reviews", [p.name for p in packages])
         self.assertIn("agent-launcher", [p.name for p in packages])
@@ -2377,7 +2378,7 @@ class HarnessTierTest(InstallFixture):
         code, out, err = self.invoke_root("--client", "all", "--dry-run")
         self.assertEqual(code, 0, err)
         for client in installer.CLIENTS:
-            for name in ("home-lab-ops", "unifi"):
+            for name in ("home-lab-ops", "unifi", "web-and-prototype"):
                 self.assertIn(f"{client} {name} not-applicable (repo-scoped)", out)
         code, out, err = self.invoke_root("--client", "grok", "--profile", "full")
         self.assertEqual(code, 0, err)
