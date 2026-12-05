@@ -85,6 +85,24 @@
       ]
     },
     {
+      "name": "eval-driven-dev",
+      "source": "./plugins/eval-driven-dev",
+      "version": "0.1.0",
+      "description": "Evaluation corpus checks, judge calibration, and evidence-based routing sweeps for Infiquetra evaluation repositories.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "MIT",
+      "keywords": [
+        "evaluation",
+        "corpus",
+        "model-routing",
+        "scorecard"
+      ]
+    },
+    {
       "name": "home-lab-ops",
       "source": "./plugins/home-lab-ops",
       "version": "1.4.0",

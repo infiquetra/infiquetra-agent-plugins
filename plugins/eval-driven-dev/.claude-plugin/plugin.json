@@ -1,0 +1,10 @@
+{
+  "name": "eval-driven-dev",
+  "version": "0.1.0",
+  "description": "Evaluation corpus checks, judge calibration, and evidence-based routing sweeps for Infiquetra evaluation repositories.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

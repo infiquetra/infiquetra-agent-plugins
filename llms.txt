@@ -2,7 +2,7 @@
 
 > Portable Agent Skills, Agent Plugins, and vendor adapters for Infiquetra engineering workflows.
 
-All 14 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22.
+All 15 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22.
 
 ## Core
 
@@ -29,6 +29,7 @@ All 14 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole 
 - [aws-serverless-polyglot](plugins/aws-serverless-polyglot/README.md) checks synthesized cloud templates and guides polyglot Lambda development and tenant-isolated DynamoDB access.
 - [brainstorm](plugins/brainstorm/README.md) turns a selected idea into requirements.
 - [deploy](plugins/deploy/README.md) manages tag-based deployment.
+- [eval-driven-dev](plugins/eval-driven-dev/README.md) checks dev and held-out corpora and guides judge calibration, model routing, and billing verification.
 - [fleet-core](plugins/fleet-core/README.md) supplies shared modules that consumers bundle at build time.
 - [home-lab-ops](plugins/home-lab-ops/README.md) supports cluster and infrastructure operations in the home-lab repository.
 - [ideate](plugins/ideate/README.md) generates and evaluates project ideas and provides the standalone deep-research skill.
