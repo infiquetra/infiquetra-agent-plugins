@@ -1,0 +1,14 @@
+Web and Prototype
+Infiquetra
+
+The modern-web-guidance skill adapts the Apache License 2.0 workflow by
+Google Chrome, GoogleChrome/modern-web-guidance, skill version
+2026_11_10-47b4c80e (https://github.com/GoogleChrome/modern-web-guidance).
+Infiquetra condensed the workflow and examples for repository-local use.
+
+The frontend-design skill adapts the design rules credited to
+gemini-frontend-design v1.0.0 (Apache License 2.0) in Infiquetra issue
+#401 (https://github.com/infiquetra/infiquetra-agent-plugins/issues/401).
+Infiquetra authored the instructions from the criteria in that issue.
+
+The Apache License, Version 2.0 accompanies this package in LICENSE.

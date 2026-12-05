@@ -2,7 +2,7 @@
 
 > Portable Agent Skills, Agent Plugins, and vendor adapters for Infiquetra engineering workflows.
 
-All 12 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22.
+All 13 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22.
 
 ## Core
 
@@ -37,6 +37,7 @@ All 12 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole 
 - [reviews](plugins/reviews/README.md) supports code, security, document, and visual reviews.
 - [strategy](plugins/strategy/README.md) maintains a repository's strategy document.
 - [unifi](plugins/unifi/README.md) manages UniFi Network and Protect in the home-lab repository.
+- [web-and-prototype](plugins/web-and-prototype/README.md) guides browser work, checks frontend designs, and validates throwaway spike briefs in matching repositories.
 
 ## Package references
 

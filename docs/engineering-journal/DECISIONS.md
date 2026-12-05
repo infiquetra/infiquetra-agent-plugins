@@ -1,5 +1,21 @@
 # Decisions - infiquetra-agent-plugins
 
+## 2026-12-05
+
+### Select workspace installs by each checkout's origin
+
+In `scripts/install_client.py`, an explicit package can place skills in a
+single target repository. In a workspace, the same option filters the list
+of candidates, and each candidate must still name the child's GitHub origin.
+Passing the single-repository override through to a batch could write to
+unrelated checkouts. Each matching checkout has its own lock and collision
+check so a conflict in one leaves other checkouts available for sync.
+
+Claude and Cursor link to the same skill copy. Duplicating the skill tree
+would let the clients disagree after a partial update. Revisit the selection
+rule if descriptors gain a target identity beyond exact GitHub slugs, or the
+link layout if either client changes how it discovers repository skills.
+
 ## 2026-12-02
 
 ### Claude Code and Codex run the same safety checks before tool use

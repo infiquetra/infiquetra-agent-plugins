@@ -61,6 +61,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+try:
+    import fcntl
+except ImportError:  # Global installations also run on hosts without directory locking.
+    fcntl = None
+
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
@@ -262,6 +267,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--target-repo", type=Path, metavar="PATH",
         help="Sync repository skills and Claude settings. Defaults to packages for its GitHub origin",
     )
+    destination.add_argument(
+        "--workspace", type=Path, metavar="PATH",
+        help="Sync matching repository skills in direct child GitHub checkouts",
+    )
     parser.add_argument(
         "--profile",
         choices=("full",),
@@ -353,9 +362,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="Remove catalog-owned global placements of repository-scoped packages",
     )
     args = parser.parse_args(argv)
-    if args.target_repo and (args.prune_retired or args.prune_repo_scoped or args.uninstall_legacy
-                             or args.profile or args.staging_dir or args.binary or args.scope != "user"):
-        parser.error("--target-repo accepts --package, --catalog, --execute, --dry-run and --check")
+    if (args.target_repo or args.workspace) and (
+        args.prune_retired or args.prune_repo_scoped or args.uninstall_legacy
+        or args.profile or args.staging_dir or args.binary or args.scope != "user"
+    ):
+        option = "--workspace" if args.workspace else "--target-repo"
+        parser.error(f"{option} accepts --package, --catalog, --execute, --dry-run and --check")
     installation = port_config.load_harness_installation(default_catalog())
     clients, client_all = resolve_client_selection(
         args.client or [],
@@ -561,7 +573,7 @@ def marketplace_plugin_names(catalog: Path) -> set[str]:
     return names
 
 
-def github_repo(value: str, *, exact: bool = False) -> str | None:
+def github_repo(value: str, *, exact: bool = False, allow_shorthand: bool = True) -> str | None:
     """``owner/repo`` out of a GitHub URL or ``owner/repo`` shorthand. Nothing else."""
     text = value.strip().rstrip("/")
     if text.endswith(".git"):
@@ -569,11 +581,14 @@ def github_repo(value: str, *, exact: bool = False) -> str | None:
     for prefix in (
         "https://github.com/",
         "http://github.com/",
+        "git://github.com/",
         "ssh://git@github.com/",
         "git@github.com:",
         "github.com/",
     ):
         if text.startswith(prefix):
+            if not allow_shorthand and prefix == "github.com/":
+                return None
             rest = text[len(prefix) :]
             if exact:
                 return rest if port_config.GITHUB_SLUG.fullmatch(rest) else None
@@ -581,7 +596,7 @@ def github_repo(value: str, *, exact: bool = False) -> str | None:
             if len(parts) >= 2:
                 return f"{parts[0]}/{parts[1]}"
             return None
-    if text.count("/") == 1 and not text.startswith(".") and " " not in text:
+    if allow_shorthand and text.count("/") == 1 and not text.startswith(".") and " " not in text:
         owner, repo = text.split("/", 1)
         if owner and repo and "/" not in repo:
             return text
@@ -607,8 +622,9 @@ def _git_config_origin(config: Path) -> str | None:
         if line.startswith("[") and line.endswith("]"):
             in_origin = line == '[remote "origin"]'
             continue
-        if in_origin and line.startswith("url") and "=" in line:
-            return line.split("=", 1)[1].strip()
+        key, sep, remote = line.partition("=")
+        if in_origin and sep and key.strip().lower() == "url":
+            return remote.strip()
     return None
 
 
@@ -637,7 +653,9 @@ def _enclosing_git(path: Path, *, exact: bool = False) -> tuple[Path, str] | Non
                 config = resolved / common.read_text(encoding="utf-8").strip() / "config"
         elif git.is_dir():
             config = git / "config"
-        slug = github_repo(_git_config_origin(config) or "", exact=exact) if config is not None else None
+        remote = _git_config_origin(config) if config is not None else None
+        # Git interprets a bare owner/repo remote as a relative filesystem path.
+        slug = github_repo(remote or "", exact=exact, allow_shorthand=not exact)
         return candidate, slug or ""
     return None
 
@@ -4016,47 +4034,54 @@ def repo_install_actions(repo: Path, catalog: Path, packages: list[Package]) -> 
         enabled[plugin] = True
         for skill in package.skills:
             dest = repo / ".agents/skills" / skill.name
-            link = repo / ".claude/skills" / skill.name
-            relative = os.path.relpath(dest, link.parent)
             ensure_contained(repo, dest)
-            ensure_contained(repo, link, allow_leaf_symlink=True)
-            linked = link.is_symlink() and os.readlink(link) == relative
-            if not linked and (link.is_symlink() or link.exists()):
-                raise InstallError(f"refusing to replace {link}")
+            missing_links = []
+            has_managed_link = False
+            for client_dir in (".claude", ".cursor"):
+                link = repo / client_dir / "skills" / skill.name
+                relative = os.path.relpath(dest, link.parent)
+                ensure_contained(repo, link, allow_leaf_symlink=True)
+                if link.is_symlink() and os.readlink(link) == relative:
+                    has_managed_link = True
+                elif link.is_symlink() or link.exists():
+                    raise InstallError(f"refusing to replace {link}")
+                else:
+                    missing_links.append(Action("symlink", "repo", path=str(link), target=relative))
             if repo.is_relative_to(skill.resolve()):
                 raise InstallError(f"{repo} is inside source skill {skill}")
             if not repo_skill_matches(skill, dest):
-                if dest.exists() and not (dest.is_dir() and linked and was_enabled):
+                if dest.exists() and not (dest.is_dir() and has_managed_link and was_enabled):
                     raise InstallError(f"refusing to replace unmanaged skill {dest}")
                 actions.append(Action("copy-skill", "repo", path=str(dest), target=str(skill)))
-            if not linked:
-                actions.append(Action("symlink", "repo", path=str(link), target=relative))
+            actions.extend(missing_links)
     if settings_changed:
         actions.append(Action("repo-settings", "repo", path=str(settings), payload=document))
     return actions
 
 
-def install_target_repo(args: argparse.Namespace, catalog: Path, packages: list[Package]) -> int:
-    # Global placement can still run on systems without Unix directory locks.
-    try:
-        import fcntl
-    except ImportError as exc:
-        raise InstallError("--target-repo requires Unix filesystem locking") from exc
+def repo_destination(path: Path, option: str) -> Path:
+    if fcntl is None:
+        raise InstallError(f"{option} requires Unix filesystem locking")
+    root = path.resolve()
+    if not root.is_dir():
+        raise InstallError(f"{option} {root} is not a directory")
+    return root
 
-    repo = args.target_repo.resolve()
-    if not repo.is_dir():
-        raise InstallError(f"--target-repo {repo} is not a directory")
-    origin = _enclosing_git(repo, exact=True)
-    slug = origin[1].lower() if origin and origin[0] == repo else ""
-    selected = []
+
+def repo_package_targets(
+    catalog: Path, packages: list[Package], *, explicit: bool
+) -> dict[Package, set[str]]:
+    candidates = {}
     for package in dict.fromkeys(packages):
         targets = port_config.package_target_repos(catalog, package.name)
-        if args.package and not targets:
+        if explicit and not targets:
             raise InstallError(f"{package.name} is not repo-scoped")
-        if args.package or slug in {target.lower() for target in targets}:
-            selected.append(package)
-    if not selected:
-        raise InstallError(f"no packages target the GitHub origin of {repo}; select with --package")
+        if targets:
+            candidates[package] = {target.lower() for target in targets}
+    return candidates
+
+
+def sync_repo(repo: Path, args: argparse.Namespace, catalog: Path, selected: list[Package]) -> int:
     require_unique_skills(selected)
     # Lock the directory itself so concurrent settings merges keep both selections.
     fd = os.open(repo, os.O_RDONLY)
@@ -4074,12 +4099,55 @@ def install_target_repo(args: argparse.Namespace, catalog: Path, packages: list[
         os.close(fd)
 
 
+def install_target_repo(args: argparse.Namespace, catalog: Path, packages: list[Package]) -> int:
+    repo = repo_destination(args.target_repo, "--target-repo")
+    origin = _enclosing_git(repo, exact=True)
+    slug = origin[1].lower() if origin and origin[0] == repo else ""
+    candidates = repo_package_targets(catalog, packages, explicit=bool(args.package))
+    selected = [pkg for pkg, targets in candidates.items() if args.package or slug in targets]
+    if not selected:
+        raise InstallError(f"no packages target the GitHub origin of {repo}; select with --package")
+    return sync_repo(repo, args, catalog, selected)
+
+
+def install_workspace(args: argparse.Namespace, catalog: Path, packages: list[Package]) -> int:
+    workspace = repo_destination(args.workspace, "--workspace")
+    candidates = repo_package_targets(catalog, packages, explicit=bool(args.package))
+    matched = 0
+    status = 0
+    for child in sorted(workspace.iterdir()):
+        if not child.is_dir():
+            continue
+        try:
+            origin = _enclosing_git(child, exact=True) if not child.is_symlink() else None
+            if not origin or origin[0] != child or not origin[1]:
+                print(f"workspace: skipping {child} (not a git checkout with GitHub origin)")
+                continue
+            slug = origin[1].lower()
+            selected = [pkg for pkg, targets in candidates.items() if slug in targets]
+            if not selected:
+                print(f"workspace: skipping {child} ({slug}: no matching repo-scoped packages)")
+                continue
+            matched += 1
+            if sync_repo(child, args, catalog, selected):
+                status = 1
+        except (InstallError, OSError) as exc:
+            print(f"repo: {child}: {exc}", file=sys.stderr)
+            status = 1
+    if args.check and matched == 0:
+        print(f"workspace: no matching checkouts in {workspace}", file=sys.stderr)
+        return 1
+    return status
+
+
 def run(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     catalog = (args.catalog or default_catalog()).resolve()
     if not catalog.is_dir():
         raise InstallError(f"--catalog {catalog} is not a directory")
     packages = select_packages(catalog, args.package)
+    if args.workspace:
+        return install_workspace(args, catalog, packages)
     if args.target_repo:
         return install_target_repo(args, catalog, packages)
     clients = args.clients
