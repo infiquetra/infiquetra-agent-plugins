@@ -1,0 +1,240 @@
+{
+  "source_repository": "https://github.com/grafana/skills",
+  "source_commit": "8fb72a527961f05e708f53d2a0500709e12d7970",
+  "source_version": "0.0.0+g8fb72a527961",
+  "source_package_path": ".",
+  "generated_by": "scripts/sync_vendor_source.py",
+  "notes": [
+    "Derived from grafana/skills at the commit recorded in PROVENANCE.json, under the Apache-2.0 license. Issue #416.",
+    "The upstream grafana-plugins, grafana-datasources and grafana-cloud skill groups are left out on purpose. They sit outside source.included_prefixes and are never read: home-lab runs self-hosted Grafana and builds no plugins.",
+    "The upstream loki skill is left out as well, for the same reason as the alerting reference file below: its SKILL.md shows a log search pattern shaped like a URL with a password in it. Loki guidance returns when that example can be carried."
+  ],
+  "removed_from_source": [
+    {
+      "source_path": "skills/grafana-core/alerting-irm/references/alerting.md",
+      "reason": "The alerting-irm reference file references/alerting.md is not carried: one of its example alert rules is a log search pattern shaped like a URL with a password in it, which this catalog's credential check refuses in every file. The alerting-irm skill still points at that file; read it upstream at the pinned commit."
+    }
+  ],
+  "files": [
+    {
+      "path": "LICENSE",
+      "classification": "upstream-byte-copy",
+      "source_path": "LICENSE",
+      "sha256": "efb4d91baa7cd9559d3452f79deb2b3d9dc819c83d7058a1f90ac70484a1a23e"
+    },
+    {
+      "path": "skills/alerting-irm/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "skills/grafana-core/alerting-irm/SKILL.md",
+      "source_sha256": "e23570f778be7f546f65930539c83bd8f6e6d984e471f9022a9474fca706daf2",
+      "sha256": "4620b40c498c25250bfa1ea9a02e82c0bedbd9860abf37a200b49ea8180cf352",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/alerting-irm/references/irm.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-core/alerting-irm/references/irm.md",
+      "sha256": "e0be2a94804c343987785a481f13f1b9f53aea804e34e03b9dea03557d546841"
+    },
+    {
+      "path": "skills/alerting-irm/references/slo.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-core/alerting-irm/references/slo.md",
+      "sha256": "8cd9eb3c11ce395902482f4219610115a5770f16f23e6ac0e167b784932dd624"
+    },
+    {
+      "path": "skills/dashboarding/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "skills/grafana-core/dashboarding/SKILL.md",
+      "source_sha256": "dca785650631cb087228adf9a720a05d68e49ee6ec9ba151af9897a86d531c84",
+      "sha256": "c97246ccdd1f8168f765f3392ecac96f08f3720c378757bdf4ed023bc0eace8a",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/dashboarding/references/json-schema.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-core/dashboarding/references/json-schema.md",
+      "sha256": "fc056e7a202a1fe3bbfe5e8bc62a331c538bcf9a7ab5270b72ff4ef1ccfc90e4"
+    },
+    {
+      "path": "skills/grafana-oss/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "skills/grafana-core/grafana-oss/SKILL.md",
+      "source_sha256": "16170b5e44807dfc95c5cda5bcd9b38d6ad6226205a97375b5d9606c2c618c45",
+      "sha256": "f7af82a493e715c24fe66ece38ddc9f0a96cdf461c70f5b38337508e95951bd8",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/grafana-oss/references/alerting.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-core/grafana-oss/references/alerting.md",
+      "sha256": "21d3e6c8ffe59678925cdfc69cb708bee20600f5d9a4f170c88440550ee0a59f"
+    },
+    {
+      "path": "skills/grafana-oss/references/api.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-core/grafana-oss/references/api.md",
+      "sha256": "926897f3eae26b4fa60e02a417850a16f1555d84288c2a7ec6f725480dce259c"
+    },
+    {
+      "path": "skills/grafana-oss/references/config.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-core/grafana-oss/references/config.md",
+      "sha256": "5b372f8d40ad88d896e267fa683756a715740e9d0a878c007c28396a64c0dd9c"
+    },
+    {
+      "path": "skills/grafana-oss/references/dashboard-json.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-core/grafana-oss/references/dashboard-json.md",
+      "sha256": "1a85c4de1109cbd67beefdb6186b43a121fab25df75d0a33830ba690c8637b5a"
+    },
+    {
+      "path": "skills/grafana-oss/references/dashboards.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-core/grafana-oss/references/dashboards.md",
+      "sha256": "0f7dcf56c39907321296bfa7ba61998cd211c7d77f612f0da2eb5bb04748cc41"
+    },
+    {
+      "path": "skills/grafana-oss/references/datasources.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-core/grafana-oss/references/datasources.md",
+      "sha256": "50f8edd98dd983b8a3e49cefa5b5a11327f05058a7076908074624a402320735"
+    },
+    {
+      "path": "skills/grafana-oss/references/panel-types.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-core/grafana-oss/references/panel-types.md",
+      "sha256": "b1809fd6c5a74d78bcac314fa5d42f6ef6bc48a721d371a46927235055d7a12e"
+    },
+    {
+      "path": "skills/grafana-oss/references/panels.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-core/grafana-oss/references/panels.md",
+      "sha256": "3584e2976bb190b3235d0c830c7cd62e063ce8e54d53483b75e22bac3eeebf89"
+    },
+    {
+      "path": "skills/mimir/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "skills/grafana-lgtm/mimir/SKILL.md",
+      "source_sha256": "96f9b208c68137bcf3afb4f1175b222f1f0b70069981a2fcaa12f0da90e0a847",
+      "sha256": "3bd62d5b9b4b8e80e983a24c4ac788c7ba7d0d765f80f87059381658911caf8b",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/mimir/references/architecture.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-lgtm/mimir/references/architecture.md",
+      "sha256": "b7ccf099c7b96e18140e565bf36abbf18651c489d36b7f21be46d94561a7d0c2"
+    },
+    {
+      "path": "skills/mimir/references/storage.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-lgtm/mimir/references/storage.md",
+      "sha256": "dbcaa6f09b71824f58f6e1d1965c174153cc5e0f13689e5584495025e12e66a9"
+    },
+    {
+      "path": "skills/prometheus/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "skills/grafana-lgtm/prometheus/SKILL.md",
+      "source_sha256": "1547de8e4e92ef45bf13911b6279770c6d771577815683da68880e18cb97473a",
+      "sha256": "42098849d31fa9c191e0c354bc76029a044b4fc78ae05193d0bb9240627f18dd",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/promql/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "skills/grafana-core/promql/SKILL.md",
+      "source_sha256": "c2283cb8e2921d95da9641834c9b9bae8a2d8f287aa0e893f8f5ce31ea79c069",
+      "sha256": "637a271721c58aee12e94c4ad74a98b7b867af9046fbd5682e10a5309482ee04",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/promql/references/patterns.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-core/promql/references/patterns.md",
+      "sha256": "dc1e8712b5c742731ed30fab6dcb7f0ba49096886babb5533747319ea1cd6e17"
+    },
+    {
+      "path": "skills/tempo/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "skills/grafana-lgtm/tempo/SKILL.md",
+      "source_sha256": "548446ae11f0bb5c63bb5d37e53d0f158b2f866002ccff825cc22c2fa474be75",
+      "sha256": "e7eeae73dc36f4d87a5c104947bc300cac7a982c2f368f2ec7c4a7d132795967",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/tempo/references/architecture-and-operations.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-lgtm/tempo/references/architecture-and-operations.md",
+      "sha256": "faaf366e8362c4d1d778013203a3cc49f755c11fcbc050d50aaa7535ab2c4b09"
+    },
+    {
+      "path": "skills/tempo/references/traceql.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/grafana-lgtm/tempo/references/traceql.md",
+      "sha256": "b9c0a478830c1562920d600a364ad5293625303c92d324d07f1256c369bb6e52"
+    },
+    {
+      "path": ".claude-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": ".codex-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "README.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/alerting-irm/agents/openai.yaml",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/dashboarding/agents/openai.yaml",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/grafana-oss/agents/openai.yaml",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/mimir/agents/openai.yaml",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/prometheus/agents/openai.yaml",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/promql/agents/openai.yaml",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/tempo/agents/openai.yaml",
+      "classification": "target-owned"
+    }
+  ]
+}

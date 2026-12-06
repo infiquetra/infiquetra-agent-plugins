@@ -1,0 +1,78 @@
+{
+  "schema_version": "5",
+  "package": "vendor-hf-ml",
+  "package_root": "plugins/vendor-hf-ml",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/ai-research-lab",
+      "infiquetra/voice-forge",
+      "infiquetra/eval-foundry"
+    ],
+    "explicit_only_skills": [
+      "hf-cli",
+      "trl-training",
+      "huggingface-datasets"
+    ]
+  },
+  "source": {
+    "repository": "https://github.com/huggingface/skills",
+    "package_path": ".",
+    "layout": "agent-skills",
+    "pinned_version": "0.0.0+gb76dfd959d2b",
+    "included_prefixes": {
+      "skills/hf-cli": "skills/hf-cli",
+      "skills/trl-training": "skills/trl-training",
+      "skills/huggingface-datasets": "skills/huggingface-datasets",
+      "LICENSE": "LICENSE"
+    }
+  },
+  "custody": {
+    "byte_copies": [
+      "LICENSE"
+    ],
+    "entrypoint_transforms": [
+      {
+        "path": "skills/hf-cli/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/huggingface-datasets/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/trl-training/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      }
+    ],
+    "client_byte_copies": [],
+    "superseded_by_target_owned": [],
+    "dropped_from_source": []
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [],
+    "mutating_operations": [],
+    "entrypoints": [],
+    "skill_units": [
+      "skills/hf-cli",
+      "skills/huggingface-datasets",
+      "skills/trl-training"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "package_scripts",
+      "mutating_operations",
+      "entrypoints"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Derived from huggingface/skills at the commit recorded in PROVENANCE.json, under the Apache-2.0 license. Issue #416."
+    ]
+  }
+}

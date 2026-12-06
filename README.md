@@ -63,7 +63,9 @@ The default global Full tier includes nine packages. The eight skills in
 Preview their installation with `python3 scripts/install_client.py --target-repo ../home-lab`.
 The three skills in `web-and-prototype` target web and prototype repositories.
 Four mobile and wearable packages target the Android, Apple, and Garmin
-repositories. The three named `vendor-*` are derived from pinned upstream
+repositories. Twelve more `vendor-*` packages carry third-party skills to
+the cloud, web, game, machine learning, observability, and security
+repositories. All fifteen `vendor-*` packages are derived from pinned upstream
 commits recorded in [`schemas/vendor-pins.json`](schemas/vendor-pins.json).
 On a Mac, `python3 scripts/sync_xcode_agent_docs.py` copies the agent guides
 Xcode ships into a cache outside every repository.
@@ -125,6 +127,18 @@ The record of the work, in the order a new reader should take it:
 | [`plugins/vendor-android/`](plugins/vendor-android/README.md) | `0.1.0` | Google's Wear Compose Material 3 and AGP 9 upgrade skills, derived from android/skills at a pinned commit | Claude, Codex, Muse, 2 skills |
 | [`plugins/vendor-apple-app-intents/`](plugins/vendor-apple-app-intents/README.md) | `0.1.0` | Anton Novoselov's App Intents skill, derived from n0an/App-Intents-Agent-Skill at a pinned commit | Claude, Codex, Muse, 1 skill |
 | [`plugins/vendor-apple-swift/`](plugins/vendor-apple-swift/README.md) | `0.1.0` | Antoine van der Lee's SwiftUI expert skill, derived from AvdLee/SwiftUI-Agent-Skill at a pinned commit | Claude, Codex, Muse, 1 skill |
+| [`plugins/vendor-aws-iam/`](plugins/vendor-aws-iam/README.md) | `0.1.0` | AWS's IAM policy, trust, and STS corrections, pinned from aws/agent-toolkit-for-aws | Claude, Codex, Muse, 1 skill |
+| [`plugins/vendor-bevy/`](plugins/vendor-bevy/README.md) | `0.1.0` | Bevy engine concepts, entity component system design, assets, and profiling, pinned from chrisgliddon/bevy-skills | Claude, Codex, Muse, 6 skills |
+| [`plugins/vendor-blender-kiln/`](plugins/vendor-blender-kiln/README.md) | `0.1.0` | Blender 3D asset production through a Blender MCP server, pinned from elithril/blender-kiln | Claude, Codex, Muse, 1 skill |
+| [`plugins/vendor-deepmind-mujoco/`](plugins/vendor-deepmind-mujoco/README.md) | `0.1.0` | MuJoCo Python simulation and MjSpec model editing, pinned from google-deepmind/mujoco | Claude, Codex, Muse, 2 skills |
+| [`plugins/vendor-gamedev-skills/`](plugins/vendor-gamedev-skills/README.md) | `0.1.0` | Game feel, interface, documentation, audio, AI, saves, shaders, and Unity builds, pinned from gamedev-skills/awesome-gamedev-agent-skills | Claude, Codex, Muse, 19 skills |
+| [`plugins/vendor-grafana/`](plugins/vendor-grafana/README.md) | `0.1.0` | Grafana, PromQL, alerting, dashboards, Prometheus, Tempo, and Mimir operations, pinned from grafana/skills | Claude, Codex, Muse, 7 skills |
+| [`plugins/vendor-hf-ml/`](plugins/vendor-hf-ml/README.md) | `0.1.0` | The hf command line, TRL fine-tuning, and the datasets library, pinned from huggingface/skills | Claude, Codex, Muse, 3 skills |
+| [`plugins/vendor-impeccable/`](plugins/vendor-impeccable/README.md) | `0.1.0` | Frontend design guidance and its reference guides, pinned from pbakaus/impeccable | Claude, Codex, Muse, 1 skill |
+| [`plugins/vendor-playwright-cli/`](plugins/vendor-playwright-cli/README.md) | `0.1.0` | Playwright command line browser automation and end-to-end testing, pinned from microsoft/playwright-cli | Claude, Codex, Muse, 1 skill |
+| [`plugins/vendor-stripe/`](plugins/vendor-stripe/README.md) | `0.1.0` | Stripe Checkout, PaymentIntents, Connect, and billing guidance, pinned from stripe/ai | Claude, Codex, Muse, 1 skill |
+| [`plugins/vendor-trailofbits/`](plugins/vendor-trailofbits/README.md) | `0.1.0` | Six Trail of Bits security review skills under CC-BY-SA-4.0, pinned from trailofbits/skills | Claude, Codex, Muse, 6 skills |
+| [`plugins/vendor-vercel-react/`](plugins/vendor-vercel-react/README.md) | `0.1.0` | React performance rules, composition patterns, and web interface guidelines, pinned from vercel-labs/agent-skills | Claude, Codex, Muse, 3 skills |
 | [`plugins/web-and-prototype/`](plugins/web-and-prototype/README.md) | `0.1.0` | Web platform guidance, frontend design checks, and throwaway prototype briefs | Claude, Codex, Muse, 3 skills |
 
 ### Portable Fleet Core scope

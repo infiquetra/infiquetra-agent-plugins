@@ -23,6 +23,90 @@
       "branch": "main",
       "commit": "62bd760f005093d1e2e4de5db156e456a5f96400",
       "license": "MIT"
+    },
+    "vendor-aws-iam": {
+      "package": "vendor-aws-iam",
+      "repository": "aws/agent-toolkit-for-aws",
+      "branch": "main",
+      "commit": "903433d67cc4eeab334355620373f33a0c162dd4",
+      "license": "Apache-2.0"
+    },
+    "vendor-bevy": {
+      "package": "vendor-bevy",
+      "repository": "chrisgliddon/bevy-skills",
+      "branch": "main",
+      "commit": "475ed421de043b0a8c1d248243f1e937962dfd02",
+      "license": "MIT"
+    },
+    "vendor-blender-kiln": {
+      "package": "vendor-blender-kiln",
+      "repository": "elithril/blender-kiln",
+      "branch": "main",
+      "commit": "63c229f7c2179c0e0557e1557914c16e20c55b4c",
+      "license": "MIT"
+    },
+    "vendor-deepmind-mujoco": {
+      "package": "vendor-deepmind-mujoco",
+      "repository": "google-deepmind/mujoco",
+      "branch": "main",
+      "commit": "c571a981a6549447924cde0926f028b065726a44",
+      "license": "Apache-2.0"
+    },
+    "vendor-gamedev-skills": {
+      "package": "vendor-gamedev-skills",
+      "repository": "gamedev-skills/awesome-gamedev-agent-skills",
+      "branch": "main",
+      "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+      "license": "Apache-2.0"
+    },
+    "vendor-grafana": {
+      "package": "vendor-grafana",
+      "repository": "grafana/skills",
+      "branch": "main",
+      "commit": "8fb72a527961f05e708f53d2a0500709e12d7970",
+      "license": "Apache-2.0"
+    },
+    "vendor-hf-ml": {
+      "package": "vendor-hf-ml",
+      "repository": "huggingface/skills",
+      "branch": "main",
+      "commit": "b76dfd959d2b2efdd4ccd385df702a962b659cf2",
+      "license": "Apache-2.0"
+    },
+    "vendor-impeccable": {
+      "package": "vendor-impeccable",
+      "repository": "pbakaus/impeccable",
+      "branch": "main",
+      "commit": "d33c7a73665ed8c5fa2310caf6e051b010cfdd88",
+      "license": "Apache-2.0"
+    },
+    "vendor-playwright-cli": {
+      "package": "vendor-playwright-cli",
+      "repository": "microsoft/playwright-cli",
+      "branch": "main",
+      "commit": "bca79d3697a752a0b7fbfaeb09bcff18b9dab0a2",
+      "license": "Apache-2.0"
+    },
+    "vendor-stripe": {
+      "package": "vendor-stripe",
+      "repository": "stripe/ai",
+      "branch": "main",
+      "commit": "6a71a48307fbae89b1b8dc414c2e040a9e633606",
+      "license": "MIT"
+    },
+    "vendor-trailofbits": {
+      "package": "vendor-trailofbits",
+      "repository": "trailofbits/skills",
+      "branch": "main",
+      "commit": "149d7b21f4067765b82e67029730b42d228ef4b4",
+      "license": "CC-BY-SA-4.0"
+    },
+    "vendor-vercel-react": {
+      "package": "vendor-vercel-react",
+      "repository": "vercel-labs/agent-skills",
+      "branch": "main",
+      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "license": "MIT"
     }
   }
 }

@@ -1,0 +1,10 @@
+{
+  "name": "vendor-trailofbits",
+  "version": "0.1.0",
+  "description": "Six Trail of Bits security review skills for sharp edges, Rust, DWARF, property-based testing, false positives, and CI agents, pinned from trailofbits/skills.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

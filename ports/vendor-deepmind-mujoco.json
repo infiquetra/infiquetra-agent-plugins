@@ -1,0 +1,66 @@
+{
+  "schema_version": "5",
+  "package": "vendor-deepmind-mujoco",
+  "package_root": "plugins/vendor-deepmind-mujoco",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/ai-research-lab"
+    ]
+  },
+  "source": {
+    "repository": "https://github.com/google-deepmind/mujoco",
+    "package_path": ".",
+    "layout": "agent-skills",
+    "pinned_version": "0.0.0+gc571a981a654",
+    "included_prefixes": {
+      "doc/skills/python": "skills/mujoco-python",
+      "doc/skills/spec_editing": "skills/mujoco-spec-editing",
+      "LICENSE": "LICENSE"
+    }
+  },
+  "custody": {
+    "byte_copies": [
+      "LICENSE"
+    ],
+    "entrypoint_transforms": [
+      {
+        "path": "doc/skills/python/SKILL.md",
+        "rule": "normalize-vendor-skill"
+      },
+      {
+        "path": "doc/skills/spec_editing/SKILL.md",
+        "rule": "normalize-vendor-skill"
+      }
+    ],
+    "client_byte_copies": [],
+    "superseded_by_target_owned": [],
+    "dropped_from_source": []
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [],
+    "mutating_operations": [],
+    "entrypoints": [],
+    "skill_units": [
+      "skills/mujoco-python",
+      "skills/mujoco-spec-editing"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "package_scripts",
+      "mutating_operations",
+      "entrypoints"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Derived from google-deepmind/mujoco at the commit recorded in PROVENANCE.json, under the Apache-2.0 license. Issue #416.",
+      "Both upstream skill documents are longer than this catalog's 400-line limit, so each is cut at a heading and ends with a footer naming the upstream file that holds the rest."
+    ]
+  }
+}

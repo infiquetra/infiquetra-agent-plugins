@@ -1,0 +1,13 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "vendor-blender-kiln",
+  "version": "0.1.0",
+  "description": "Elithril's Blender Kiln skill for producing, fixing, and exporting 3D assets through a Blender MCP server, pinned from elithril/blender-kiln.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+  "license": "MIT",
+  "keywords": ["blender", "3d", "assets", "gamedev", "vendor"]
+}

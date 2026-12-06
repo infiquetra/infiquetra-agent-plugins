@@ -370,6 +370,233 @@
       ]
     },
     {
+      "name": "vendor-aws-iam",
+      "source": "./plugins/vendor-aws-iam",
+      "version": "0.1.0",
+      "description": "AWS's corrections for IAM policy evaluation, trust policies, and STS session limits, pinned from aws/agent-toolkit-for-aws.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "Apache-2.0",
+      "keywords": [
+        "aws",
+        "iam",
+        "security",
+        "vendor"
+      ]
+    },
+    {
+      "name": "vendor-bevy",
+      "source": "./plugins/vendor-bevy",
+      "version": "0.1.0",
+      "description": "Chris Gliddon's Bevy engine skills for core concepts, entity component system design, assets, and profiling, pinned from chrisgliddon/bevy-skills.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "MIT",
+      "keywords": [
+        "bevy",
+        "rust",
+        "ecs",
+        "gamedev",
+        "vendor"
+      ]
+    },
+    {
+      "name": "vendor-blender-kiln",
+      "source": "./plugins/vendor-blender-kiln",
+      "version": "0.1.0",
+      "description": "Elithril's Blender Kiln skill for producing, fixing, and exporting 3D assets through a Blender MCP server, pinned from elithril/blender-kiln.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "MIT",
+      "keywords": [
+        "blender",
+        "3d",
+        "assets",
+        "gamedev",
+        "vendor"
+      ]
+    },
+    {
+      "name": "vendor-deepmind-mujoco",
+      "source": "./plugins/vendor-deepmind-mujoco",
+      "version": "0.1.0",
+      "description": "Google DeepMind's MuJoCo skills for the Python simulation API and for editing models with MjSpec, pinned from google-deepmind/mujoco.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "Apache-2.0",
+      "keywords": [
+        "mujoco",
+        "simulation",
+        "robotics",
+        "physics",
+        "vendor"
+      ]
+    },
+    {
+      "name": "vendor-gamedev-skills",
+      "source": "./plugins/vendor-gamedev-skills",
+      "version": "0.1.0",
+      "description": "Nineteen game development skills for feel, interface, documentation, audio, cameras, AI, saves, shaders, and Unity builds, pinned from gamedev-skills/awesome-gamedev-agent-skills.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "Apache-2.0",
+      "keywords": [
+        "gamedev",
+        "unity",
+        "game-design",
+        "shaders",
+        "vendor"
+      ]
+    },
+    {
+      "name": "vendor-grafana",
+      "source": "./plugins/vendor-grafana",
+      "version": "0.1.0",
+      "description": "Grafana Labs' operating skills for Grafana, PromQL, alerting, dashboards, Prometheus, Tempo, and Mimir, pinned from grafana/skills.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "Apache-2.0",
+      "keywords": [
+        "grafana",
+        "observability",
+        "prometheus",
+        "tempo",
+        "vendor"
+      ]
+    },
+    {
+      "name": "vendor-hf-ml",
+      "source": "./plugins/vendor-hf-ml",
+      "version": "0.1.0",
+      "description": "Hugging Face's skills for the hf command line, TRL fine-tuning, and the datasets library, pinned from huggingface/skills.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "Apache-2.0",
+      "keywords": [
+        "huggingface",
+        "machine-learning",
+        "training",
+        "datasets",
+        "vendor"
+      ]
+    },
+    {
+      "name": "vendor-impeccable",
+      "source": "./plugins/vendor-impeccable",
+      "version": "0.1.0",
+      "description": "Paul Bakaus's Impeccable frontend design skill and its reference guides, pinned from pbakaus/impeccable.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "Apache-2.0",
+      "keywords": [
+        "design",
+        "frontend",
+        "ui",
+        "ux",
+        "vendor"
+      ]
+    },
+    {
+      "name": "vendor-playwright-cli",
+      "source": "./plugins/vendor-playwright-cli",
+      "version": "0.1.0",
+      "description": "Microsoft's Playwright command line skill for browser automation and end-to-end testing, pinned from microsoft/playwright-cli.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "Apache-2.0",
+      "keywords": [
+        "playwright",
+        "e2e",
+        "browser",
+        "testing",
+        "vendor"
+      ]
+    },
+    {
+      "name": "vendor-stripe",
+      "source": "./plugins/vendor-stripe",
+      "version": "0.1.0",
+      "description": "Stripe's integration guidance for Checkout Sessions, PaymentIntents, Connect, and billing, pinned from stripe/ai.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "MIT",
+      "keywords": [
+        "stripe",
+        "payments",
+        "checkout",
+        "connect",
+        "vendor"
+      ]
+    },
+    {
+      "name": "vendor-trailofbits",
+      "source": "./plugins/vendor-trailofbits",
+      "version": "0.1.0",
+      "description": "Six Trail of Bits security review skills for sharp edges, Rust, DWARF, property-based testing, false positives, and CI agents, pinned from trailofbits/skills.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "CC-BY-SA-4.0",
+      "keywords": [
+        "security",
+        "audit",
+        "rust",
+        "testing",
+        "vendor"
+      ]
+    },
+    {
+      "name": "vendor-vercel-react",
+      "source": "./plugins/vendor-vercel-react",
+      "version": "0.1.0",
+      "description": "Vercel's React performance rules, composition patterns, and web interface guidelines, pinned from vercel-labs/agent-skills.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "MIT",
+      "keywords": [
+        "react",
+        "nextjs",
+        "performance",
+        "design",
+        "vendor"
+      ]
+    },
+    {
       "name": "web-and-prototype",
       "source": "./plugins/web-and-prototype",
       "version": "0.1.0",

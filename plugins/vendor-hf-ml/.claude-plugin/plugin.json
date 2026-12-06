@@ -1,0 +1,10 @@
+{
+  "name": "vendor-hf-ml",
+  "version": "0.1.0",
+  "description": "Hugging Face's skills for the hf command line, TRL fine-tuning, and the datasets library, pinned from huggingface/skills.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

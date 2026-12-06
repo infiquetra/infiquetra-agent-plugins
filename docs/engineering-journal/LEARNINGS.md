@@ -15,6 +15,37 @@ would allow a local remote to match a GitHub-only placement rule.
 **Generalizable rule.** Establish the remote's host before using its owner and
 repository name to authorize a batch write.
 
+### An upstream file can be a link, and Git hands back the link's target as text
+
+**Evidence.** Issue #416, `ports/vendor-blender-kiln.json`. At the pinned commit of
+`elithril/blender-kiln` the root `SKILL.md` has mode `120000` and its content is the
+string `plugin/SKILL.md`. Mapping it made `scripts/sync_vendor_source.py` stop with
+"expected a YAML frontmatter block opening with --- on the first line". The descriptor
+maps the regular file `plugin/SKILL.md` instead.
+
+**Mechanism.** The sync tool reads each upstream path as a blob at the pinned commit.
+For a symbolic link that blob is the target path, not the file the link points to.
+A frontmatter transform refuses it, but a byte copy would have stored the one-line
+path as if it were the document.
+
+**Generalizable rule.** Before mapping an upstream path, check its mode with
+`git ls-tree` and map the regular file a link points to.
+
+### A scanner's exit status stops being a verdict once any finding is excused
+
+**Evidence.** Issue #416, the scan step in `.github/workflows/vendor-security-scan.yml`
+and `tests/test_vendor_org_radar.py`. cisco-ai-skill-scanner 2.3.3 exits 1 for a HIGH
+finding whether or not `schemas/vendor-scanner-waivers.json` covers it.
+
+**Mechanism.** The step used to fail a directory on any non-zero exit. With waivers,
+a non-zero exit is expected for a pack that carries a waived finding, so the same
+status can no longer tell a finished scan from one that stopped early. The step now
+takes the verdict from the report, fails a non-zero exit that no blocking finding
+explains, and fails when a skill directory on disk is missing from the report.
+
+**Generalizable rule.** When a gate starts accepting some failures of a tool, add an
+independent check that the tool finished, because its exit status no longer says so.
+
 ## 2026-12-02
 
 ### Shell guards need to distinguish option values, command strings, and filenames

@@ -1,0 +1,157 @@
+{
+  "schema_version": "5",
+  "package": "vendor-trailofbits",
+  "package_root": "plugins/vendor-trailofbits",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/caliber-minor-vault",
+      "infiquetra/campps-coppa-consent",
+      "infiquetra/campps-payments",
+      "infiquetra/sovereign-circuit",
+      "infiquetra/caliber-core",
+      "infiquetra/home-lab",
+      "infiquetra/.github"
+    ],
+    "explicit_only_skills": [
+      "sharp-edges",
+      "rust-review",
+      "dwarf-expert",
+      "property-based-testing",
+      "fp-check",
+      "agentic-actions-auditor"
+    ]
+  },
+  "source": {
+    "repository": "https://github.com/trailofbits/skills",
+    "package_path": ".",
+    "layout": "agent-skills",
+    "pinned_version": "0.0.0+g149d7b21f406",
+    "included_prefixes": {
+      "plugins/sharp-edges/skills/sharp-edges": "skills/sharp-edges",
+      "plugins/rust-review/skills/rust-review": "skills/rust-review",
+      "plugins/dwarf-expert/skills/dwarf-expert": "skills/dwarf-expert",
+      "plugins/property-based-testing/skills/property-based-testing": "skills/property-based-testing",
+      "plugins/fp-check/skills/fp-check": "skills/fp-check",
+      "plugins/agentic-actions-auditor/skills/agentic-actions-auditor": "skills/agentic-actions-auditor",
+      "LICENSE": "LICENSE"
+    }
+  },
+  "custody": {
+    "byte_copies": [
+      "LICENSE",
+      "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/assets/trail-of-bits-mark.svg",
+      "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/action-profiles.md",
+      "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/cross-file-resolution.md",
+      "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/foundations.md",
+      "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-a-env-var-intermediary.md",
+      "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-b-direct-expression-injection.md",
+      "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-c-cli-data-fetch.md",
+      "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-d-pr-target-checkout.md",
+      "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-e-error-log-injection.md",
+      "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-f-subshell-expansion.md",
+      "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-g-eval-of-ai-output.md",
+      "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-h-dangerous-sandbox-configs.md",
+      "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-i-wildcard-allowlists.md",
+      "plugins/dwarf-expert/skills/dwarf-expert/assets/trail-of-bits-mark.svg",
+      "plugins/fp-check/skills/fp-check/assets/trail-of-bits-mark.svg",
+      "plugins/fp-check/skills/fp-check/references/bug-class-verification.md",
+      "plugins/fp-check/skills/fp-check/references/deep-verification.md",
+      "plugins/fp-check/skills/fp-check/references/evidence-templates.md",
+      "plugins/fp-check/skills/fp-check/references/false-positive-patterns.md",
+      "plugins/fp-check/skills/fp-check/references/gate-reviews.md",
+      "plugins/fp-check/skills/fp-check/references/standard-verification.md",
+      "plugins/property-based-testing/skills/property-based-testing/README.md",
+      "plugins/property-based-testing/skills/property-based-testing/assets/trail-of-bits-mark.svg",
+      "plugins/property-based-testing/skills/property-based-testing/references/generating.md",
+      "plugins/property-based-testing/skills/property-based-testing/references/interpreting-failures.md",
+      "plugins/property-based-testing/skills/property-based-testing/references/libraries.md",
+      "plugins/property-based-testing/skills/property-based-testing/references/refactoring.md",
+      "plugins/property-based-testing/skills/property-based-testing/references/reviewing.md",
+      "plugins/sharp-edges/skills/sharp-edges/assets/trail-of-bits-mark.svg",
+      "plugins/sharp-edges/skills/sharp-edges/references/auth-patterns.md",
+      "plugins/sharp-edges/skills/sharp-edges/references/case-studies.md",
+      "plugins/sharp-edges/skills/sharp-edges/references/config-patterns.md",
+      "plugins/sharp-edges/skills/sharp-edges/references/crypto-apis.md",
+      "plugins/sharp-edges/skills/sharp-edges/references/lang-c.md",
+      "plugins/sharp-edges/skills/sharp-edges/references/lang-csharp.md",
+      "plugins/sharp-edges/skills/sharp-edges/references/lang-go.md",
+      "plugins/sharp-edges/skills/sharp-edges/references/lang-java.md",
+      "plugins/sharp-edges/skills/sharp-edges/references/lang-javascript.md",
+      "plugins/sharp-edges/skills/sharp-edges/references/lang-kotlin.md",
+      "plugins/sharp-edges/skills/sharp-edges/references/lang-php.md",
+      "plugins/sharp-edges/skills/sharp-edges/references/lang-python.md",
+      "plugins/sharp-edges/skills/sharp-edges/references/lang-ruby.md",
+      "plugins/sharp-edges/skills/sharp-edges/references/lang-rust.md",
+      "plugins/sharp-edges/skills/sharp-edges/references/lang-swift.md",
+      "plugins/sharp-edges/skills/sharp-edges/references/language-specific.md"
+    ],
+    "entrypoint_transforms": [
+      {
+        "path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "plugins/dwarf-expert/skills/dwarf-expert/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "plugins/fp-check/skills/fp-check/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "plugins/property-based-testing/skills/property-based-testing/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "plugins/rust-review/skills/rust-review/SKILL.md",
+        "rule": "normalize-vendor-skill"
+      },
+      {
+        "path": "plugins/sharp-edges/skills/sharp-edges/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      }
+    ],
+    "client_byte_copies": [],
+    "superseded_by_target_owned": [],
+    "dropped_from_source": [
+      "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/agents/openai.yaml",
+      "plugins/dwarf-expert/skills/dwarf-expert/agents/openai.yaml",
+      "plugins/fp-check/skills/fp-check/agents/openai.yaml",
+      "plugins/property-based-testing/skills/property-based-testing/agents/openai.yaml",
+      "plugins/sharp-edges/skills/sharp-edges/agents/openai.yaml"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [],
+    "mutating_operations": [],
+    "entrypoints": [],
+    "skill_units": [
+      "skills/agentic-actions-auditor",
+      "skills/dwarf-expert",
+      "skills/fp-check",
+      "skills/property-based-testing",
+      "skills/rust-review",
+      "skills/sharp-edges"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "package_scripts",
+      "mutating_operations",
+      "entrypoints"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Derived from trailofbits/skills at the commit recorded in PROVENANCE.json, under the CC-BY-SA-4.0 license. Issue #416.",
+      "Every file in this package other than the manifests, README.md, CHANGELOG.md and PROVENANCE.json is licensed CC-BY-SA-4.0 by Trail of Bits. The full license text is in LICENSE. Share-alike material stays inside this package and is never copied into another.",
+      "Reference files, agent metadata, images and LICENSE are byte copies. The six skill documents are changed only in their frontmatter: disable-model-invocation: true is added, and a top-level key this catalog does not accept is moved under metadata. The instruction text is not edited."
+    ],
+    "dropped_reason": "The upstream agents/openai.yaml files are not carried: this catalog generates each skill's Codex invocation policy at that path, and refuses any other file there."
+  }
+}

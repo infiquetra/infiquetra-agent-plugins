@@ -1,0 +1,116 @@
+{
+  "source_repository": "https://github.com/microsoft/playwright-cli",
+  "source_commit": "bca79d3697a752a0b7fbfaeb09bcff18b9dab0a2",
+  "source_version": "0.1.25",
+  "source_package_path": ".",
+  "generated_by": "scripts/sync_vendor_source.py",
+  "notes": [
+    "Derived from microsoft/playwright-cli at the commit recorded in PROVENANCE.json, under the Apache-2.0 license. Issue #416.",
+    "The global install command is pinned to @playwright/cli 0.1.25, the version published on npm and declared by the upstream package.json at the pinned commit. The local probe npx --no-install playwright-cli --version is left as upstream wrote it.",
+    "The upstream skill document is longer than this catalog's 400-line limit, so it is cut at a heading and ends with a footer naming the upstream file that holds the rest.",
+    "One command is not pinned: references/test-generation.md is a byte copy and keeps the upstream line npm init playwright@latest, which installs whatever version is current when it runs."
+  ],
+  "removed_from_source": [],
+  "files": [
+    {
+      "path": "LICENSE",
+      "classification": "upstream-byte-copy",
+      "source_path": "LICENSE",
+      "sha256": "9a7110fc2d2f964038e5dc49128f908f29f47a574c961cba16085914e879cbda"
+    },
+    {
+      "path": "skills/playwright-cli/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "skills/playwright-cli/SKILL.md",
+      "source_sha256": "1c4c34000f6102ee71fe91bf25351a221f7da37f48f2d556e1756f66e17d356f",
+      "sha256": "3b47c69d06bb722d0da2859f631f13f6cd9a312373c1456c910229598b79281f",
+      "transform": "normalize-vendor-skill",
+      "transform_version": "2",
+      "transform_rule": "Prepare a third-party skill document for this repository in one pass. Version 2 applies, in this order: the frontmatter normalization of normalize-agent-skill-frontmatter version 2; then, only when the port descriptor states source.semver_pins, the @latest rewrite of pin-npx-package-version version 1; then the line-budget trim of trim-skill-to-line-budget version 1. Pinning runs before trimming so that an install command the trim removes is already at its audited version when the trim footer records it. One difference from selecting the pinning rule on its own: here a file with no invocation to pin passes through that step unchanged instead of stopping the synchronization, because source.semver_pins is stated once for a whole package and not every skill in it carries an install command. An @latest package with no pin, and an @latest spec in a shape the pinning step does not describe, still stop it. A second application returns the output byte-identical."
+    },
+    {
+      "path": "skills/playwright-cli/references/element-attributes.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/playwright-cli/references/element-attributes.md",
+      "sha256": "bf19aa4671e0a50a0fefa9c790f39124e803060eefe395042b723c29fcb7faa2"
+    },
+    {
+      "path": "skills/playwright-cli/references/playwright-tests.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/playwright-cli/references/playwright-tests.md",
+      "sha256": "c5b0719fef2cfdff50bd744051b2f9afc119775db4b48e9b2882c1cf3886797c"
+    },
+    {
+      "path": "skills/playwright-cli/references/pr-attachments.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/playwright-cli/references/pr-attachments.md",
+      "sha256": "24b118e74598be72e73e24fe223d295b9099c85b1860a7c8f6e5690c9038fa2a"
+    },
+    {
+      "path": "skills/playwright-cli/references/request-mocking.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/playwright-cli/references/request-mocking.md",
+      "sha256": "54e801c9663fc2b6d68ceb058cb1c360724c2499f42acc7852a68e83e5b5f37c"
+    },
+    {
+      "path": "skills/playwright-cli/references/running-code.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/playwright-cli/references/running-code.md",
+      "sha256": "eac97e0b77e723f8b1d7b64f276f92efa72f74453f45a805352d27ea1853a495"
+    },
+    {
+      "path": "skills/playwright-cli/references/session-management.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/playwright-cli/references/session-management.md",
+      "sha256": "2f4d953136cbfb998136095c064c38f4223ea049d6e13610e17db078dde8971c"
+    },
+    {
+      "path": "skills/playwright-cli/references/storage-state.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/playwright-cli/references/storage-state.md",
+      "sha256": "71e90f774b5a7d61367f2336940f30be7c5693d43197b63d1154634b99ae5045"
+    },
+    {
+      "path": "skills/playwright-cli/references/test-generation.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/playwright-cli/references/test-generation.md",
+      "sha256": "b9c5dda349a469b9abf9f10f3787135e6521f433f5743de399a164e14e76f7ce"
+    },
+    {
+      "path": "skills/playwright-cli/references/tracing.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/playwright-cli/references/tracing.md",
+      "sha256": "4e397e16e6bd92d8696cb815c4ee6dc4ce0be1da9e760e261a9c30b44c7857c7"
+    },
+    {
+      "path": "skills/playwright-cli/references/video-recording.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/playwright-cli/references/video-recording.md",
+      "sha256": "1c800b897824cb54394c34265d8ebffdbb530adfc8d612c5d798b667a1799f48"
+    },
+    {
+      "path": ".claude-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": ".codex-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "README.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/playwright-cli/agents/openai.yaml",
+      "classification": "target-owned"
+    }
+  ]
+}

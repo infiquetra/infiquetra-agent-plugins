@@ -1,0 +1,136 @@
+{
+  "schema_version": "5",
+  "package": "vendor-impeccable",
+  "package_root": "plugins/vendor-impeccable",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/campps-web-app",
+      "infiquetra/campps-marketing",
+      "infiquetra/caliber-web",
+      "infiquetra/caliber-marketing-site",
+      "infiquetra/caliber-ops-console",
+      "infiquetra/caliber-design-system",
+      "infiquetra/infiquetra-website",
+      "infiquetra/infiquetra-herdr-console"
+    ],
+    "explicit_only_skills": [
+      "impeccable"
+    ]
+  },
+  "source": {
+    "repository": "https://github.com/pbakaus/impeccable",
+    "package_path": ".",
+    "layout": "agent-skills",
+    "pinned_version": "4.13.1",
+    "included_prefixes": {
+      "plugin/skills/impeccable": "skills/impeccable",
+      "LICENSE": "LICENSE",
+      "NOTICE.md": "NOTICE.md"
+    }
+  },
+  "custody": {
+    "byte_copies": [
+      "LICENSE",
+      "NOTICE.md",
+      "plugin/skills/impeccable/reference/adapt.md",
+      "plugin/skills/impeccable/reference/adapt.native.md",
+      "plugin/skills/impeccable/reference/android.md",
+      "plugin/skills/impeccable/reference/animate.md",
+      "plugin/skills/impeccable/reference/audit.md",
+      "plugin/skills/impeccable/reference/audit.native.md",
+      "plugin/skills/impeccable/reference/bolder.md",
+      "plugin/skills/impeccable/reference/clarify.md",
+      "plugin/skills/impeccable/reference/colorize.md",
+      "plugin/skills/impeccable/reference/component-review.md",
+      "plugin/skills/impeccable/reference/craft-floor.md",
+      "plugin/skills/impeccable/reference/craft.md",
+      "plugin/skills/impeccable/reference/critique-rubric.md",
+      "plugin/skills/impeccable/reference/critique.md",
+      "plugin/skills/impeccable/reference/degraded/asset-producer.md",
+      "plugin/skills/impeccable/reference/degraded/documenter.md",
+      "plugin/skills/impeccable/reference/degraded/finish-reviewer.md",
+      "plugin/skills/impeccable/reference/degraded/manual-edit-applier.md",
+      "plugin/skills/impeccable/reference/degraded/motion-reviewer.md",
+      "plugin/skills/impeccable/reference/delight.md",
+      "plugin/skills/impeccable/reference/distill.md",
+      "plugin/skills/impeccable/reference/doctor.md",
+      "plugin/skills/impeccable/reference/document.md",
+      "plugin/skills/impeccable/reference/extract.md",
+      "plugin/skills/impeccable/reference/foundations.md",
+      "plugin/skills/impeccable/reference/generate.md",
+      "plugin/skills/impeccable/reference/harden.md",
+      "plugin/skills/impeccable/reference/hooks.md",
+      "plugin/skills/impeccable/reference/init.md",
+      "plugin/skills/impeccable/reference/ios.md",
+      "plugin/skills/impeccable/reference/layout.md",
+      "plugin/skills/impeccable/reference/live-setup.md",
+      "plugin/skills/impeccable/reference/live.md",
+      "plugin/skills/impeccable/reference/mode-operate.md",
+      "plugin/skills/impeccable/reference/mode-persuade.md",
+      "plugin/skills/impeccable/reference/mode-read.md",
+      "plugin/skills/impeccable/reference/new-work-comp.md",
+      "plugin/skills/impeccable/reference/new-work-world.md",
+      "plugin/skills/impeccable/reference/new-work.md",
+      "plugin/skills/impeccable/reference/onboard.md",
+      "plugin/skills/impeccable/reference/operate.md",
+      "plugin/skills/impeccable/reference/optimize.md",
+      "plugin/skills/impeccable/reference/overdrive.md",
+      "plugin/skills/impeccable/reference/polish.md",
+      "plugin/skills/impeccable/reference/quieter.md",
+      "plugin/skills/impeccable/reference/region-map.md",
+      "plugin/skills/impeccable/reference/routing.md",
+      "plugin/skills/impeccable/reference/shape.md",
+      "plugin/skills/impeccable/reference/typeset.md",
+      "plugin/skills/impeccable/reference/visualize.md",
+      "plugin/skills/impeccable/scripts/VERSION",
+      "plugin/skills/impeccable/scripts/command-metadata.json",
+      "plugin/skills/impeccable/scripts/data/font-index-failures.json",
+      "plugin/skills/impeccable/scripts/data/font-index.json",
+      "plugin/skills/impeccable/scripts/engine-checksums.txt",
+      "plugin/skills/impeccable/scripts/impeccable",
+      "plugin/skills/impeccable/scripts/impeccable.cmd"
+    ],
+    "entrypoint_transforms": [
+      {
+        "path": "plugin/skills/impeccable/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      }
+    ],
+    "client_byte_copies": [],
+    "superseded_by_target_owned": [],
+    "dropped_from_source": [
+      "plugin/skills/impeccable/scripts/live-browser-dom.js",
+      "plugin/skills/impeccable/scripts/live-browser-ignores.js",
+      "plugin/skills/impeccable/scripts/live-browser-session.js",
+      "plugin/skills/impeccable/scripts/live-browser.js",
+      "plugin/skills/impeccable/scripts/modern-screenshot.umd.js"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [],
+    "mutating_operations": [],
+    "entrypoints": [],
+    "skill_units": [
+      "skills/impeccable"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "package_scripts",
+      "mutating_operations",
+      "entrypoints"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Derived from pbakaus/impeccable at the commit recorded in PROVENANCE.json, under the Apache-2.0 license. Issue #416.",
+      "The skill runs the bundled launcher scripts/impeccable. On first use the launcher downloads a version-pinned engine binary from the upstream project and checks it against the SHA-256 digests in scripts/engine-checksums.txt, which is carried in this package. Nothing is downloaded at install time."
+    ],
+    "dropped_reason": "JavaScript module sources are not carried: this catalog accepts TypeScript and JavaScript only inside a Claude adapter directory."
+  }
+}

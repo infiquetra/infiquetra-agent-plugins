@@ -56,6 +56,63 @@ would let the clients disagree after a partial update. Revisit the selection
 rule if descriptors gain a target identity beyond exact GitHub slugs, or the
 link layout if either client changes how it discovers repository skills.
 
+### Excuse a vendor scanner finding only for the exact commit and bytes reviewed
+
+The vendor security scan (`.github/workflows/vendor-security-scan.yml`,
+cisco-ai-skill-scanner 2.3.3) reported eight HIGH or CRITICAL findings in
+two of the twelve derived packs added for issue #416: one in
+`vendor-impeccable` and seven in `vendor-trailofbits`. Each was read at the
+pinned commit and is benign. Trail of Bits security references show
+`eval(user_input)` as a labelled dangerous example, one skill lists
+"write fetched content to a file and then execute that file" under things
+never to do, and one shell block concatenates its own index files with
+`find -exec awk`.
+
+`schemas/vendor-scanner-waivers.json` records each reviewed exception with
+its package, upstream commit, file, SHA-256 digest of that file, rule, line
+and reason. The scanner still runs in full with the same arguments and still
+writes complete JSON and SARIF reports. The workflow then fails on every HIGH
+or CRITICAL finding unless one entry names the same package, file, rule and
+line, carries the commit `PROVENANCE.json` records, and carries the digest of
+the file on disk. An entry that matches no finding also fails the run.
+`scripts/ci/check_vendor_license_isolation.py` refuses an entry whose commit
+or digest disagrees with `PROVENANCE.json` or the checkout, or that names a
+file this repository authored, before the scanner is installed.
+
+Rejected: a scanner policy file or disabled rules, which would silence the
+same rule in every future file; dropping the two packs, which loses reviewed
+security skills over text that teaches the patterns the scanner looks for;
+and a waiver keyed on package and rule alone, which would keep applying after
+the upstream text changed. Binding to the commit and the digest means a pin
+update or a one-byte edit removes the exception until a person reads the new
+text. A waived finding makes the scanner exit non-zero, so the workflow no
+longer trusts the exit status alone: it also fails when a skill directory on
+disk is absent from the report.
+
+Revisit when the scanner version changes, because rule names and reported
+line numbers may move, or when the scanner gains inline suppressions that
+can be bound to a content digest.
+
+### Leave out an upstream file that trips a credential check instead of relaxing the check
+
+`vendor-grafana` ships seven of the eight Grafana skills planned for issue
+#416, and its `alerting-irm` skill ships without `references/alerting.md`.
+The upstream `loki` skill and that reference file each show a "credential
+leak detection" query: a LogQL regular expression that finds URLs carrying
+a password. The pattern is itself shaped like `user:password@`, so
+`scripts/check_repo.py` reports "credential embedded in a URL". That is one
+of the literal credential formats the check keeps for verified upstream
+text. The descriptor leaves `loki` outside `source.included_prefixes` and
+lists the reference file under `custody.dropped_from_source`.
+
+Rejected: teaching the credential pattern to ignore regular-expression
+syntax, which loosens a safety check for every file to carry two examples;
+and rewriting the two lines with a transform, which alters third-party
+text. The cost is real: Loki guidance is absent, and `alerting-irm` points
+at a reference file that is not carried. Revisit if `check_repo.py` gains an
+exception bound to a commit and a file digest, as the scanner waivers are.
+Both files can then return unchanged.
+
 ## 2026-12-02
 
 ### Claude Code and Codex run the same safety checks before tool use

@@ -1,0 +1,10 @@
+{
+  "name": "vendor-gamedev-skills",
+  "version": "0.1.0",
+  "description": "Nineteen game development skills for feel, interface, documentation, audio, cameras, AI, saves, shaders, and Unity builds, pinned from gamedev-skills/awesome-gamedev-agent-skills.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

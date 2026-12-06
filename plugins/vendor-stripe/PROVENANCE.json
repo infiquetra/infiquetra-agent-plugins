@@ -1,0 +1,82 @@
+{
+  "source_repository": "https://github.com/stripe/ai",
+  "source_commit": "6a71a48307fbae89b1b8dc414c2e040a9e633606",
+  "source_version": "8.5.0",
+  "source_package_path": ".",
+  "generated_by": "scripts/sync_vendor_source.py",
+  "notes": [
+    "Derived from stripe/ai at the commit recorded in PROVENANCE.json, under the MIT license. Issue #416.",
+    "This package installs into infiquetra/campps-payments only. No other repository takes payments through Stripe."
+  ],
+  "removed_from_source": [],
+  "files": [
+    {
+      "path": "LICENSE",
+      "classification": "upstream-byte-copy",
+      "source_path": "LICENSE",
+      "sha256": "04460ff88cf26c5801e062b9b2847bfebd3f08c1432f97dc0124edfbbb6d671b"
+    },
+    {
+      "path": "skills/stripe-best-practices/SKILL.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "providers/agent-plugins/plugin/skills/stripe-best-practices/SKILL.md",
+      "sha256": "a0e6381030507318e4e7d8063b22209e4a91f14beef7128d7c7247f283c6b773"
+    },
+    {
+      "path": "skills/stripe-best-practices/references/billing.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "providers/agent-plugins/plugin/skills/stripe-best-practices/references/billing.md",
+      "sha256": "f70be3bd4b29cce746d8cfcb037d722efd7ba29f6513f28979da6316766ad7e9"
+    },
+    {
+      "path": "skills/stripe-best-practices/references/connect.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "providers/agent-plugins/plugin/skills/stripe-best-practices/references/connect.md",
+      "sha256": "05b081c1272091e21aec92c1c7d09ac904d9b691e4a2210cab2a3b039ed4a6d6"
+    },
+    {
+      "path": "skills/stripe-best-practices/references/payments.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "providers/agent-plugins/plugin/skills/stripe-best-practices/references/payments.md",
+      "sha256": "5797b68695e6a542b17f92efd086dda970d64336ad910100c811e8415ef21586"
+    },
+    {
+      "path": "skills/stripe-best-practices/references/security.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "providers/agent-plugins/plugin/skills/stripe-best-practices/references/security.md",
+      "sha256": "45d31cbb73b8eb0812c35354c56c6cf23440c5d5538db657268cb5873f76bec2"
+    },
+    {
+      "path": "skills/stripe-best-practices/references/tax.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "providers/agent-plugins/plugin/skills/stripe-best-practices/references/tax.md",
+      "sha256": "4d2ef3ead58ffe571c9afb13d6ca8d6694bacf24d7704b25b07e1cf73646d2f9"
+    },
+    {
+      "path": "skills/stripe-best-practices/references/treasury.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "providers/agent-plugins/plugin/skills/stripe-best-practices/references/treasury.md",
+      "sha256": "ccd38ef29a654b2c59bde4d56e5537af6a89f10a7297ed0b87c3b9e9f2bb8ffa"
+    },
+    {
+      "path": ".claude-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": ".codex-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "README.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "plugin.json",
+      "classification": "target-owned"
+    }
+  ]
+}

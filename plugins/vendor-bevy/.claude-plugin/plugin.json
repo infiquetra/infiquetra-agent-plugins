@@ -1,0 +1,10 @@
+{
+  "name": "vendor-bevy",
+  "version": "0.1.0",
+  "description": "Chris Gliddon's Bevy engine skills for core concepts, entity component system design, assets, and profiling, pinned from chrisgliddon/bevy-skills.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

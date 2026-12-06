@@ -1,0 +1,64 @@
+{
+  "schema_version": "5",
+  "package": "vendor-blender-kiln",
+  "package_root": "plugins/vendor-blender-kiln",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/ai-native-engine"
+    ],
+    "explicit_only_skills": [
+      "blender-kiln"
+    ]
+  },
+  "source": {
+    "repository": "https://github.com/elithril/blender-kiln",
+    "package_path": ".",
+    "layout": "agent-skills",
+    "pinned_version": "0.0.0+g63c229f7c217",
+    "included_prefixes": {
+      "plugin/SKILL.md": "skills/blender-kiln/SKILL.md",
+      "LICENSE": "LICENSE"
+    }
+  },
+  "custody": {
+    "byte_copies": [
+      "LICENSE"
+    ],
+    "entrypoint_transforms": [
+      {
+        "path": "plugin/SKILL.md",
+        "rule": "normalize-vendor-skill"
+      }
+    ],
+    "client_byte_copies": [],
+    "superseded_by_target_owned": [],
+    "dropped_from_source": []
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [],
+    "mutating_operations": [],
+    "entrypoints": [],
+    "skill_units": [
+      "skills/blender-kiln"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "package_scripts",
+      "mutating_operations",
+      "entrypoints"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Derived from elithril/blender-kiln at the commit recorded in PROVENANCE.json, under the MIT license. Issue #416.",
+      "The upstream skill document is longer than this catalog's 400-line limit, so it is cut at a heading and ends with a footer naming the upstream file that holds the rest.",
+      "The skill is read from plugin/SKILL.md, the file the upstream root SKILL.md links to. Only the skill document and LICENSE are carried: the upstream references, tools and studio directories sit outside source.included_prefixes, so a reference the skill names is read from the upstream repository."
+    ]
+  }
+}

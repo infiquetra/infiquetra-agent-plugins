@@ -1,0 +1,13 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "vendor-bevy",
+  "version": "0.1.0",
+  "description": "Chris Gliddon's Bevy engine skills for core concepts, entity component system design, assets, and profiling, pinned from chrisgliddon/bevy-skills.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+  "license": "MIT",
+  "keywords": ["bevy", "rust", "ecs", "gamedev", "vendor"]
+}

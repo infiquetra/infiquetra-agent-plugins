@@ -226,6 +226,138 @@
       }
     },
     {
+      "name": "vendor-aws-iam",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vendor-aws-iam"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "vendor-bevy",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vendor-bevy"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "vendor-blender-kiln",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vendor-blender-kiln"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "vendor-deepmind-mujoco",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vendor-deepmind-mujoco"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "vendor-gamedev-skills",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vendor-gamedev-skills"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "vendor-grafana",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vendor-grafana"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "vendor-hf-ml",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vendor-hf-ml"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "vendor-impeccable",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vendor-impeccable"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "vendor-playwright-cli",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vendor-playwright-cli"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "vendor-stripe",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vendor-stripe"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "vendor-trailofbits",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vendor-trailofbits"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "vendor-vercel-react",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vendor-vercel-react"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
       "name": "web-and-prototype",
       "source": {
         "source": "local",

@@ -1,0 +1,10 @@
+{
+  "name": "vendor-aws-iam",
+  "version": "0.1.0",
+  "description": "AWS's corrections for IAM policy evaluation, trust policies, and STS session limits, pinned from aws/agent-toolkit-for-aws.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

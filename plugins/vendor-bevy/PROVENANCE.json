@@ -1,0 +1,179 @@
+{
+  "source_repository": "https://github.com/chrisgliddon/bevy-skills",
+  "source_commit": "475ed421de043b0a8c1d248243f1e937962dfd02",
+  "source_version": "0.0.0+g475ed421de04",
+  "source_package_path": ".",
+  "generated_by": "scripts/sync_vendor_source.py",
+  "notes": [
+    "Derived from chrisgliddon/bevy-skills at the commit recorded in PROVENANCE.json, under the MIT license. Issue #416."
+  ],
+  "removed_from_source": [],
+  "files": [
+    {
+      "path": "LICENSE",
+      "classification": "upstream-byte-copy",
+      "source_path": "LICENSE",
+      "sha256": "d28e11b943fd3cddc396f77571109502938636b2a792e6055e585d38499d4cfb"
+    },
+    {
+      "path": "skills/bevy-assets/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "skills/bevy-assets/SKILL.md",
+      "source_sha256": "c65f071334436e720bbf681f33051b5b602e7d765519b31ce93c70089698eba1",
+      "sha256": "f9863b69203000302d8e57e32381c1b52a3288bf5078efd25c7c49e6d78788fe",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/bevy-assets/references/gltf-scenes.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/bevy-assets/references/gltf-scenes.md",
+      "sha256": "2a1e64d61ab79a6639c06625414fcc092f68a2aaf5e08fd26e11e23bf28c0d2c"
+    },
+    {
+      "path": "skills/bevy-core-concepts/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "skills/bevy-core-concepts/SKILL.md",
+      "source_sha256": "5df6afe5b5de2a73e5f4ae5784a7a017610f1fcae1ac65b3eb7c1e68c57be370",
+      "sha256": "9599e90463a05fc322c456a7e759a4f02379fc76367159aa23c2a44de83b6a02",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/bevy-diagnostics-profiling/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "skills/bevy-diagnostics-profiling/SKILL.md",
+      "source_sha256": "2ccd07473c7d30fa8cca2f209baf6370f20146ff017294117907a527e09f8ac8",
+      "sha256": "bcfd9a9ae4c93b53a9843029b5bce20d5b9699e00e0cd27b2bc6beb800992e51",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/bevy-diagnostics-profiling/references/budgets-and-telemetry.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/bevy-diagnostics-profiling/references/budgets-and-telemetry.md",
+      "sha256": "9040901b4e9ddd79ac21c7a07645f7e12d4d4312313ab6eff66cb8324b3cc03f"
+    },
+    {
+      "path": "skills/bevy-diagnostics-profiling/references/diagnostics-and-tracing.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/bevy-diagnostics-profiling/references/diagnostics-and-tracing.md",
+      "sha256": "2744f24deb842a76f54d34ed9557a2b1613d8dee85ad669699d3d1800361ed60"
+    },
+    {
+      "path": "skills/bevy-diagnostics-profiling/references/render-and-platform-profiling.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/bevy-diagnostics-profiling/references/render-and-platform-profiling.md",
+      "sha256": "3931df53efc31626c3ac64d90273acbcf697a24b306ec589335cb423c300719a"
+    },
+    {
+      "path": "skills/bevy-ecs-components/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "skills/bevy-ecs-components/SKILL.md",
+      "source_sha256": "0eb6bbd3da213de164b76b92cca5313c7f4da1cebdffb437819334ab2ffb9851",
+      "sha256": "39038247d641ac2e8bb991367f94dec6b4dfc730fa8c257c05c23e65cb3301a7",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/bevy-ecs-queries/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "skills/bevy-ecs-queries/SKILL.md",
+      "source_sha256": "2889887dfbff524c893875a5598498df67957f42575d5f008ff666eecfb9cf3f",
+      "sha256": "09952411667bf19b3557b6385486d1be4fbdf32eda1b4d9ee1e877c6eb2bd51d",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/bevy-ecs-systems/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "skills/bevy-ecs-systems/SKILL.md",
+      "source_sha256": "7166e2943ca6b9eed49a9505c6b1d901d1ca1922b637a4d5ebf66eee0898685c",
+      "sha256": "f9f36eb6639d0ae66b1106317aebcb49c0c33e8a5a6cad862eb0e5be3c7c9acc",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/bevy-ecs-systems/references/ordering.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/bevy-ecs-systems/references/ordering.md",
+      "sha256": "02d56092e889e37c40ba79264b02af9d621bc03943c15ca771bb15feedbd64cf"
+    },
+    {
+      "path": "skills/bevy-ecs-systems/references/run-conditions.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/bevy-ecs-systems/references/run-conditions.md",
+      "sha256": "45a6b6971b558d167440ad757ff48a7e737c22ff9f37973e48ca37277e4c4e87"
+    },
+    {
+      "path": "skills/bevy-ecs-systems/references/runtime-removal.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/bevy-ecs-systems/references/runtime-removal.md",
+      "sha256": "e3446d0b251b8d9d4c1f84c0294070d1777f0a9153988791509879d4363cb8fc"
+    },
+    {
+      "path": "skills/bevy-ecs-systems/references/state-schedules.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/bevy-ecs-systems/references/state-schedules.md",
+      "sha256": "eae333b1f1c993d521c041fc4d6e1678db69e4ba4da5bcada750b7f851ce4fd6"
+    },
+    {
+      "path": "skills/bevy-ecs-systems/references/system-params.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/bevy-ecs-systems/references/system-params.md",
+      "sha256": "4eb483ea9809607a30583b98573ca2ae323cbf25545e5396622c0a7b8451176b"
+    },
+    {
+      "path": "skills/bevy-ecs-systems/references/system-sets.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/bevy-ecs-systems/references/system-sets.md",
+      "sha256": "82e46874e5c9a9d11adb98534fb3daa94be84c5d78442c712f6bca46dcd92cc0"
+    },
+    {
+      "path": ".claude-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": ".codex-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "README.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/bevy-assets/agents/openai.yaml",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/bevy-diagnostics-profiling/agents/openai.yaml",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/bevy-ecs-components/agents/openai.yaml",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/bevy-ecs-queries/agents/openai.yaml",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/bevy-ecs-systems/agents/openai.yaml",
+      "classification": "target-owned"
+    }
+  ]
+}

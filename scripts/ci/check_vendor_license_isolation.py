@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Vendor license isolation and pin-to-provenance parity (standard library only).
+"""Vendor license isolation, pin parity and scanner waivers (standard library only).
 
-Two closed checks over the derived ``vendor-*`` packages:
+Three closed checks over the derived ``vendor-*`` packages:
 
 A. License isolation. The CC-BY-SA marker may appear only inside
    ``plugins/vendor-trailofbits/``. Any other file under ``plugins/`` that
@@ -16,18 +16,29 @@ B. Pin parity. ``schemas/vendor-pins.json``, the derived ``ports/vendor-*.json``
    fails until ``scripts/sync_vendor_source.py`` has resynchronized the package
    tree to that commit.
 
-Exit status is 0 when both checks pass and 1 when either reports a violation.
-With no ``vendor-*`` packages and an empty ``packages`` object both pass.
+C. Scanner waivers. ``schemas/vendor-scanner-waivers.json`` lists the reviewed
+   exceptions the vendor security scan honours. Each entry excuses one finding
+   in one upstream-derived file, and is bound to the package's upstream commit
+   and to the file's SHA-256 digest. An entry whose commit differs from
+   ``PROVENANCE.json``, whose digest differs from the manifest or from the file
+   on disk, or which names a file this repository authored, is refused. A
+   waiver therefore stops applying the moment the bytes it was reviewed
+   against change, by one byte or by one commit.
+
+Exit status is 0 when every check passes and 1 when any reports a violation.
+With no ``vendor-*`` packages, an empty ``packages`` object and no waiver
+entries all three pass.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 DEFAULT_PINS = Path("schemas") / "vendor-pins.json"
 PINS_SCHEMA_VERSION = "1"
@@ -39,6 +50,17 @@ SHARE_ALIKE_PACKAGE = "vendor-trailofbits"
 SHARE_ALIKE_MARKER = re.compile(rb"cc-by-sa", re.IGNORECASE)
 PROVENANCE_FILENAME = "PROVENANCE.json"
 SKIPPED_DIRECTORY_NAMES = frozenset({"__pycache__"})
+
+DEFAULT_WAIVERS = Path("schemas") / "vendor-scanner-waivers.json"
+WAIVERS_SCHEMA_VERSION = "1"
+WAIVER_FIELDS = (
+    "package", "source_commit", "file_path", "file_sha256", "rule_id", "line_number", "rationale",
+)
+# The classifications scripts/sync_vendor_source.py records for bytes that came
+# from upstream. A waiver may cover those and nothing this repository authored.
+UPSTREAM_CLASSIFICATIONS = frozenset({"upstream-byte-copy", "deterministic-transform"})
+SHA256 = re.compile(r"[0-9a-f]{64}")
+RULE_ID = re.compile(r"[A-Z][A-Z0-9_]*")
 
 COMMIT = re.compile(r"[0-9a-f]{40}")
 REPOSITORY_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")
@@ -290,12 +312,162 @@ def check_pin_parity(root: Path, pins_path: Path) -> tuple[list[str], int, int]:
     return errors, len(derived), len(pins)
 
 
+def _waiver_shape_errors(entry: object, where: str) -> list[str]:
+    """Shape errors for one waiver entry. Every field is required and nothing else is allowed."""
+    if not isinstance(entry, dict):
+        return [f"{where}: must be an object"]
+    errors: list[str] = []
+    if sorted(entry) != sorted(WAIVER_FIELDS):
+        errors.append(f"{where}: must carry exactly the fields {', '.join(WAIVER_FIELDS)}")
+    package = entry.get("package")
+    if not isinstance(package, str) or not re.fullmatch(r"vendor-[A-Za-z0-9._-]+", package):
+        errors.append(f"{where}: package must name a {VENDOR_PREFIX}* package")
+    commit = entry.get("source_commit")
+    if not isinstance(commit, str) or not COMMIT.fullmatch(commit):
+        errors.append(
+            f"{where}: source_commit must be a 40-character lowercase hexadecimal commit"
+        )
+    file_path = entry.get("file_path")
+    if (
+        not isinstance(file_path, str)
+        or not file_path
+        or "\\" in file_path
+        or file_path.startswith("/")
+        or PurePosixPath(file_path).as_posix() != file_path
+        or any(part in ("", ".", "..") for part in file_path.split("/"))
+    ):
+        errors.append(
+            f"{where}: file_path must be a plain relative path inside the package, "
+            "written with forward slashes"
+        )
+    digest = entry.get("file_sha256")
+    if not isinstance(digest, str) or not SHA256.fullmatch(digest):
+        errors.append(
+            f"{where}: file_sha256 must be a 64-character lowercase hexadecimal SHA-256 digest"
+        )
+    rule_id = entry.get("rule_id")
+    if not isinstance(rule_id, str) or not RULE_ID.fullmatch(rule_id):
+        errors.append(
+            f"{where}: rule_id must be a scanner rule identifier such as FIND_EXEC_PATTERN"
+        )
+    line_number = entry.get("line_number")
+    if isinstance(line_number, bool) or not isinstance(line_number, int) or line_number < 1:
+        errors.append(f"{where}: line_number must be a positive integer")
+    rationale = entry.get("rationale")
+    if not isinstance(rationale, str) or len(rationale.strip()) < 40:
+        errors.append(
+            f"{where}: rationale must say, in at least 40 characters, why the finding is benign"
+        )
+    return errors
+
+
+def _waiver_binding_errors(
+    root: Path, entry: dict[str, object], manifest: dict[str, object] | None, where: str
+) -> list[str]:
+    """Why a well-formed waiver no longer matches the bytes it was reviewed against."""
+    package, file_path = str(entry["package"]), str(entry["file_path"])
+    display = f"plugins/{package}/{file_path}"
+    if manifest is None:
+        return [
+            f"{where}: names {package}, which has no plugins/{package}/{PROVENANCE_FILENAME}"
+        ]
+    errors: list[str] = []
+    renew = "audit the finding again, then renew the entry or remove it"
+    if entry["source_commit"] != manifest.get("source_commit"):
+        errors.append(
+            f"{where}: source_commit {entry['source_commit']!r} does not match "
+            f"{PROVENANCE_FILENAME} source_commit {manifest.get('source_commit')!r} for "
+            f"{package}; {renew}"
+        )
+    files = manifest.get("files")
+    records = [
+        record for record in (files if isinstance(files, list) else [])
+        if isinstance(record, dict) and record.get("path") == file_path
+    ]
+    if len(records) != 1:
+        errors.append(
+            f"{where}: {display} is not a file {PROVENANCE_FILENAME} records for {package}"
+        )
+    elif records[0].get("classification") not in UPSTREAM_CLASSIFICATIONS:
+        errors.append(
+            f"{where}: {display} is not upstream-derived; a waiver may cover only a file "
+            f"{PROVENANCE_FILENAME} classifies as an upstream copy or a deterministic transform"
+        )
+    elif records[0].get("sha256") != entry["file_sha256"]:
+        errors.append(
+            f"{where}: file_sha256 does not match the digest {PROVENANCE_FILENAME} records "
+            f"for {display}; {renew}"
+        )
+    path = root / "plugins" / package / file_path
+    if path.is_symlink() or not path.is_file():
+        errors.append(f"{where}: {display} is not a regular file in this checkout")
+        return errors
+    try:
+        actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError as error:
+        errors.append(f"{where}: {display} could not be read: {error}")
+        return errors
+    if actual != entry["file_sha256"]:
+        errors.append(
+            f"{where}: file_sha256 does not match the bytes of {display} on disk; {renew}"
+        )
+    return errors
+
+
+def check_scanner_waivers(root: Path, waivers_path: Path) -> tuple[list[str], int]:
+    """Check C. Returns the errors and the number of waiver entries.
+
+    A missing waiver file is the strictest state there is, no exceptions at
+    all, so it passes.
+    """
+    errors: list[str] = []
+    where = _display(waivers_path, root)
+    if waivers_path.is_symlink() or not waivers_path.is_file():
+        if waivers_path.is_symlink() or waivers_path.exists():
+            errors.append(f"{where}: must be a regular file")
+        return errors, 0
+    document = _load_json(waivers_path, root, errors)
+    if document is _UNREADABLE:
+        return errors, 0
+    if not isinstance(document, dict):
+        errors.append(f"{where}: must be a JSON object")
+        return errors, 0
+    if document.get("schema_version") != WAIVERS_SCHEMA_VERSION:
+        errors.append(f'{where}: schema_version must be "{WAIVERS_SCHEMA_VERSION}"')
+    waivers = document.get("waivers")
+    if not isinstance(waivers, list):
+        errors.append(f"{where}: waivers must be a list")
+        return errors, 0
+    # Unreadable manifests are already reported by the pin parity check.
+    provenance = _load_provenance(root, [])
+    seen: set[tuple[object, ...]] = set()
+    for index, entry in enumerate(waivers):
+        entry_where = f"{where}: waivers[{index}]"
+        shape_errors = _waiver_shape_errors(entry, entry_where)
+        if shape_errors:
+            errors.extend(shape_errors)
+            continue
+        key = (entry["package"], entry["file_path"], entry["rule_id"], entry["line_number"])
+        if key in seen:
+            errors.append(
+                f"{entry_where}: repeats an earlier entry for the same package, file, rule and line"
+            )
+            continue
+        seen.add(key)
+        errors.extend(
+            _waiver_binding_errors(root, entry, provenance.get(entry["package"]), entry_where)
+        )
+    return errors, len(waivers)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Check that CC-BY-SA material stays inside plugins/vendor-trailofbits/ and that "
+            "Check that CC-BY-SA material stays inside plugins/vendor-trailofbits/, that "
             "schemas/vendor-pins.json, the derived vendor port descriptors and the vendor "
-            "PROVENANCE.json manifests agree on every package, repository and commit."
+            "PROVENANCE.json manifests agree on every package, repository and commit, and "
+            "that every entry in schemas/vendor-scanner-waivers.json still matches the "
+            "upstream commit and the file bytes it was reviewed against."
         )
     )
     parser.add_argument(
@@ -310,24 +482,36 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help=f"vendor pin file (default: <root>/{DEFAULT_PINS.as_posix()})",
     )
+    parser.add_argument(
+        "--waivers",
+        type=Path,
+        default=None,
+        help=f"scanner waiver file (default: <root>/{DEFAULT_WAIVERS.as_posix()})",
+    )
     args = parser.parse_args(argv)
     root = args.root.resolve()
     pins_path = (args.pins if args.pins is not None else root / DEFAULT_PINS).resolve()
+    # Not resolved: a waiver file that is a symbolic link is refused, not followed.
+    waivers_path = args.waivers if args.waivers is not None else root / DEFAULT_WAIVERS
+    waivers_path = waivers_path.absolute()
 
     license_errors = check_license_isolation(root)
     parity_errors, derived_count, pin_count = check_pin_parity(root, pins_path)
-    errors = license_errors + parity_errors
+    waiver_errors, waiver_count = check_scanner_waivers(root, waivers_path)
+    errors = license_errors + parity_errors + waiver_errors
     if errors:
         for error in errors:
             print(f"error: {error}", file=sys.stderr)
         print(
-            f"vendor license isolation and pin parity: {len(errors)} violation(s)",
+            "vendor license isolation, pin parity and scanner waivers: "
+            f"{len(errors)} violation(s)",
             file=sys.stderr,
         )
         return 1
     print(
-        "vendor license isolation and pin parity: OK "
-        f"({derived_count} derived vendor package(s), {pin_count} pin(s))"
+        "vendor license isolation, pin parity and scanner waivers: OK "
+        f"({derived_count} derived vendor package(s), {pin_count} pin(s), "
+        f"{waiver_count} scanner waiver(s))"
     )
     return 0
 
