@@ -1,5 +1,84 @@
 # Learnings - infiquetra-agent-plugins
 
+## 2026-12-06
+
+### A count quoted in an issue is a summary; the audit file is the source
+
+**Evidence.** Issue #417 and its plan gave 19 purges, 29 adoptions, and 16
+first-party skills. The 2026-12-05 census of twelve checkouts holds 110
+repository and skill pairs, and classifying each one gave 20, 43, and 17.
+`schemas/shadow-skill-migrations.json` follows the census.
+`test_manifest_accounts_for_all_110_census_pairs_in_twelve_repositories` in
+`tests/test_reconcile_workspace_skills.py` restates the per-repository counts and
+a digest of the pair names.
+
+**Mechanism.** Whether a copy is an adoption depends on the merged catalog: it
+is one exactly when the installer would place that skill name in that
+repository. The issue was written before the packages from #415 and #416
+merged, so its number could not be checked against them. A second test,
+`test_a_copy_is_adopted_exactly_when_the_installer_would_place_that_name`, now
+derives the adoption set from the port descriptors.
+
+**Generalizable rule.** Build an allowlist from the audit file itself, state in
+a test how each count is derived, and report any difference from the issue's
+numbers instead of fitting the data to them.
+
+### Check the next tool's whole precondition before removing what it will replace
+
+**Evidence.** Pull request #426, review finding 6, fixed in commit `e7d5d34`.
+The reconciler staged one hand-made skill for adoption while another catalog
+skill's destination in the same checkout was still occupied.
+`installer_blocks` in `scripts/reconcile_workspace_skills.py` and
+`test_no_adoption_is_staged_while_any_installer_destination_is_occupied` cover it.
+
+**Mechanism.** `scripts/install_client.py` validates every destination in a
+checkout before it changes any, so one occupied destination refuses the whole
+checkout. The reconciler had planned each skill separately. After such a run the
+checkout held neither the hand-made copy nor the catalog copy of the skill that
+had been staged.
+
+**Generalizable rule.** When one tool removes what a second tool replaces, the
+first must evaluate the second's all-or-nothing check over the whole unit before
+it removes anything.
+
+### A restore journal is input to validate, and it must record which steps ran
+
+**Evidence.** Pull request #426, review findings 7, 8, 9, and 11, fixed in
+commit `e7d5d34`. `--restore` replayed whatever the backup journal listed. The
+journal sits inside the checkout, and it is written before the first step runs.
+`_declared_step` and the `pending`, `started`, and `applied` step states in
+`scripts/reconcile_workspace_skills.py` are the repair, with
+`test_restore_does_not_reverse_steps_that_never_ran` and
+`test_restore_moves_a_relocated_skill_back_only_when_it_is_still_that_skill`.
+
+**Mechanism.** A journal on disk can be edited, and anything it names would be
+moved or deleted on replay. A journal written up front also lists steps an
+interrupted run never reached, so reversing every listed step fails on the first
+one that did not happen.
+
+**Generalizable rule.** Before replaying a journal, check each operation against
+the current allowlist and the digests it recorded, and persist each step's
+progress as it happens.
+
+### An assembled test that names the whole catalog breaks when the catalog grows
+
+**Evidence.** The Agent Plugins 3.2 combine case in
+`tests/test_install_client_repo_scope.py` asserted the exact skills in five
+checkouts after an unfiltered workspace install. Issue #415 added two packages
+that target one of those checkouts, and #416 added six more across two others.
+The case was narrowed to five `--package` flags in #415 to stay green.
+`tests/test_agent_plugins_3_3_combine.py` runs
+the unfiltered install and computes each checkout's expected skills from the
+port descriptors.
+
+**Mechanism.** A fixed list of expected skills encodes the catalog as it stood
+when the test was written. An unfiltered install follows the catalog as it is
+now. The two drift apart with every new package, although nothing has regressed.
+
+**Generalizable rule.** In a test over the whole catalog, derive the expectation
+from the same descriptors the tool reads, and keep fixed lists for what the
+change itself added.
+
 ## 2026-12-05
 
 ### An origin can look exactly like a target name and still be a local path
