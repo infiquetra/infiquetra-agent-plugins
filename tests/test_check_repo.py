@@ -1565,6 +1565,35 @@ def upstream_entry(
     return {key: value for key, value in entry.items() if value is not None}
 
 
+def write_descriptor(root: Path, name: str = "example", *, derived: bool = True) -> Path:
+    """Write the smallest port descriptor that validates for package `name`.
+
+    A derived descriptor states where the package comes from; an authored one
+    leaves the derivation fields out, which is how the loader tells them apart.
+    """
+    import port_config  # noqa: PLC0415
+
+    document: dict[str, object] = {
+        "schema_version": port_config.SCHEMA_VERSION,
+        "package": name,
+        "package_root": f"plugins/{name}",
+        "assessment": {
+            "credential_prefixes": ["EXAMPLE_"],
+            "package_scripts": ["example.py"],
+            "mutating_operations": ["delete"],
+            "entrypoints": ["scripts/example.py"],
+            "declared_none": [],
+        },
+    }
+    if derived:
+        document["source"] = {
+            "repository": "https://example.com/upstream",
+            "package_path": f"plugins/{name}",
+        }
+        document["custody"] = {}
+    return write(root / "ports" / f"{name}.json", json.dumps(document))
+
+
 def upstream_checks(root: Path) -> list[str]:
     """The three checks a verified upstream file is exempt from."""
     return [
@@ -1583,6 +1612,7 @@ class VerifiedUpstreamFileTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.plugin = make_plugin(self.root)
+        write_descriptor(self.root)
         write(self.plugin / self.GUIDE, upstream_prose())
         write(self.plugin / self.SKILL, upstream_prose())
 
@@ -1727,10 +1757,90 @@ class VerifiedUpstreamFileTests(unittest.TestCase):
                 self.assertEqual(self.exempt(), frozenset())
                 self.assertEqual(len(upstream_checks(self.root)), 12)
 
-        linked = self.plugin / "skills/example/references/linked.md"
-        linked.symlink_to(other)
-        self.manifest(upstream_entry(self.plugin, "skills/example/references/linked.md"))
+    def test_a_file_reached_through_a_symbolic_link_is_never_exempt(self) -> None:
+        proven = f"plugins/example/{self.GUIDE}"
+        self.manifest(upstream_entry(self.plugin, self.GUIDE))
+        self.assertEqual(self.exempt(), frozenset({proven}))
+        elsewhere = self.root / "elsewhere"
+
+        # The file itself is a link to another file with the recorded bytes.
+        linked = "skills/example/references/linked.md"
+        outside = write(elsewhere / "notes.md", upstream_prose())
+        (self.plugin / linked).symlink_to(outside)
+        self.manifest(upstream_entry(self.plugin, self.GUIDE), upstream_entry(self.plugin, linked))
+        self.assertEqual(self.exempt(), frozenset({proven}))
+        (self.plugin / linked).unlink()
+
+        # A directory on the way to the file is a link, at either depth.
+        for depth, directory in enumerate(("skills/example/references", "skills"), start=1):
+            with self.subTest(linked_directory=directory):
+                real = self.plugin / directory
+                moved = elsewhere / f"moved-{depth}"
+                real.rename(moved)
+                real.symlink_to(moved, target_is_directory=True)
+                self.assertTrue((self.plugin / self.GUIDE).is_file())
+                self.manifest(upstream_entry(self.plugin, self.GUIDE))
+                self.assertEqual(self.exempt(), frozenset())
+                real.unlink()
+                moved.rename(real)
+                self.assertEqual(self.exempt(), frozenset({proven}))
+
+        # The manifest is a link to a manifest kept somewhere else.
+        manifest = self.plugin / check_repo.PROVENANCE_FILENAME
+        kept = elsewhere / "PROVENANCE.json"
+        manifest.rename(kept)
+        manifest.symlink_to(kept)
         self.assertEqual(self.exempt(), frozenset())
+        manifest.unlink()
+        kept.rename(manifest)
+        self.assertEqual(self.exempt(), frozenset({proven}))
+
+        # The package directory is a link to a package kept somewhere else.
+        moved = elsewhere / "example"
+        self.plugin.rename(moved)
+        self.plugin.symlink_to(moved, target_is_directory=True)
+        self.assertTrue((self.plugin / self.GUIDE).is_file())
+        self.assertEqual(self.exempt(), frozenset())
+        self.plugin.unlink()
+        moved.rename(self.plugin)
+
+        # The plugins directory is a link.
+        plugins = self.root / "plugins"
+        moved = elsewhere / "plugins"
+        plugins.rename(moved)
+        plugins.symlink_to(moved, target_is_directory=True)
+        self.assertEqual(self.exempt(), frozenset())
+        plugins.unlink()
+        moved.rename(plugins)
+        self.assertEqual(self.exempt(), frozenset({proven}))
+
+    def test_only_a_package_with_a_derived_descriptor_is_exempt(self) -> None:
+        proven = frozenset({f"plugins/example/{self.GUIDE}"})
+        self.manifest(upstream_entry(self.plugin, self.GUIDE))
+        self.assertEqual(self.exempt(), proven)
+        descriptor = self.root / "ports" / "example.json"
+
+        # Authored here, with a provenance manifest left over from an earlier life.
+        write_descriptor(self.root, derived=False)
+        self.assertEqual(self.exempt(), frozenset())
+        self.assertEqual(len(upstream_checks(self.root)), 8)
+
+        for label, text in (
+            ("not JSON", "{not json"),
+            ("does not validate", json.dumps({"schema_version": "2", "package": "example"})),
+        ):
+            with self.subTest(descriptor=label):
+                write(descriptor, text)
+                self.assertEqual(self.exempt(), frozenset())
+        descriptor.unlink()
+        self.assertEqual(self.exempt(), frozenset())
+        # A derived descriptor for another package says nothing about this one.
+        write_descriptor(self.root, "other")
+        self.assertEqual(self.exempt(), frozenset())
+
+        write_descriptor(self.root)
+        self.assertEqual(self.exempt(), proven)
+        self.assertEqual(len(upstream_checks(self.root)), 4)
 
     def test_a_manifest_that_is_not_a_provenance_manifest_exempts_nothing(self) -> None:
         proven = upstream_entry(self.plugin, self.GUIDE)

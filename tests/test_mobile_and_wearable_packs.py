@@ -540,10 +540,127 @@ class ConnectIqCheckerTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(checker.main(["--project", str(self.project)]), 2)
         self.assertIn("manifest.xml", err.getvalue())
-        (self.project / "monkey.jungle").write_text("project.manifest = other.xml\n")
-        code, report, _ = self.check(manifest(), "--manifest-only")
-        self.assertEqual(code, 0)
-        self.assertIn("other.xml", report["warnings"][0])
+
+    def test_child_elements_must_be_the_exact_connect_iq_elements(self):
+        # A misnamed entry is one the build ignores, so it is never counted.
+        report = self.assert_error(
+            manifest(products='<iq:product id="fenix7"/><iq:device id="venu3"/>'),
+            "iq:products contains iq:device; only iq:product elements belong there",
+        )
+        self.assertEqual(report["application"]["products"], ["fenix7"])
+        report = self.assert_error(
+            manifest(products='<iq:products id="fenix7"/>'), "iq:products contains iq:products"
+        )
+        self.assertEqual(report["application"]["products"], [])
+        self.assertTrue(any("lists no iq:product" in error for error in report["errors"]))
+        # The right name outside the Connect IQ namespace is still the wrong element.
+        unqualified = manifest(products='<product id="fenix7"/>')
+        self.assert_error(unqualified, "product (outside the Connect IQ namespace)")
+        foreign = manifest(products='<x:product xmlns:x="http://example.invalid/iq" id="fenix7"/>')
+        self.assert_error(foreign, "lists no iq:product")
+
+        report = self.assert_error(
+            manifest(permissions='<iq:permission id="Sensor"/><iq:uses-permission id="Fit"/>'),
+            "iq:permissions contains iq:permission; only iq:uses-permission elements belong there",
+        )
+        self.assertEqual(report["application"]["permissions"], ["Fit"])
+        self.assert_error(
+            manifest(permissions='<uses-permission id="Sensor"/>'),
+            "uses-permission (outside the Connect IQ namespace)",
+        )
+        # Comments between entries are not elements and change nothing.
+        commented = manifest(
+            products='<!-- round --><iq:product id="fenix7"/>',
+            permissions='<!-- none needed -->',
+        )
+        code, report, _ = self.check(commented, "--manifest-only")
+        self.assertEqual((code, report["errors"]), (0, []))
+        self.assertEqual(report["application"]["products"], ["fenix7"])
+
+    def jungle(self, text):
+        (self.project / "monkey.jungle").write_text(text, encoding="utf-8")
+
+    def test_the_jungle_must_build_the_manifest_that_was_checked(self):
+        (self.project / "other.xml").write_text(manifest(), encoding="utf-8")
+        key = self.project / "developer_key.der"
+        mismatches = {
+            "another file": "project.manifest = other.xml\n",
+            "a later line names another file": (
+                "project.manifest = manifest.xml\nproject.manifest = other.xml\n"
+            ),
+            "an earlier line names another file": (
+                "project.manifest = other.xml\nproject.manifest = manifest.xml\n"
+            ),
+            "another letter case": "Project.Manifest=other.xml\n",
+            "indented, with Windows line endings": "base.sourcePath = source\r\n  project.manifest = other.xml\r\n",
+            "a missing file": "project.manifest = gone/manifest.xml\n",
+            "a variable reference": "project.manifest = $(base.dir)/manifest.xml\n",
+            "no value": "project.manifest =\n",
+            "an absolute path": f"project.manifest = {self.project / 'other.xml'}\n",
+        }
+        for label, text in mismatches.items():
+            with self.subTest(jungle=label):
+                self.jungle(text)
+                report = self.assert_error(manifest(), "project.manifest")
+                self.assertEqual(len(report["errors"]), 1, report["errors"])
+                # The compiler is never started for a manifest that was not validated.
+                compiler = "/opt/connectiq/bin/monkeyc"
+                with patch.object(checker.shutil, "which", return_value=compiler):
+                    with patch.object(checker.subprocess, "run") as run:
+                        code, report, _ = self.check(manifest(), "--developer-key", str(key))
+                run.assert_not_called()
+                self.assertEqual((code, report["compiler"]["status"]), (1, "skipped"))
+                self.assertIn("jungle file has errors", report["compiler"]["reason"])
+
+        matches = {
+            "the default name": "base.sourcePath = source\n",
+            "stated": "project.manifest = manifest.xml\n",
+            "stated twice, the same": "project.manifest = manifest.xml\nproject.manifest=./manifest.xml\n",
+            "an absolute path": f"project.manifest = {self.project / 'manifest.xml'}\n",
+            "a commented line names another": "# project.manifest = other.xml\nproject.manifest = manifest.xml\n",
+        }
+        for label, text in matches.items():
+            with self.subTest(jungle=label):
+                self.jungle(text)
+                code, report, _ = self.check(manifest(), "--manifest-only")
+                self.assertEqual((code, report["errors"], report["warnings"]), (0, [], []))
+
+    def test_a_manifest_named_on_the_command_line_must_be_the_one_the_project_builds(self):
+        # The project's jungle names no manifest, so it builds its own manifest.xml.
+        self.jungle("base.sourcePath = source\n")
+        (self.project / "manifest.xml").write_text(manifest('minApiLevel="3"'), encoding="utf-8")
+        elsewhere = self.project / "variant"
+        elsewhere.mkdir()
+        other = elsewhere / "manifest.xml"
+        other.write_text(manifest(), encoding="utf-8")
+
+        def run(*arguments):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                code = checker.main(["--json", *arguments])
+            return code, json.loads(out.getvalue())
+
+        # Valid on its own, with no jungle beside it: nothing to compare against.
+        code, report = run("--manifest", str(other), "--manifest-only")
+        self.assertEqual((code, report["errors"]), (0, []))
+        self.assertIn("monkey.jungle was not found", report["warnings"][0])
+        # Named together with the project, it is not what the project builds.
+        with patch.object(checker.shutil, "which", return_value="/opt/connectiq/bin/monkeyc"):
+            with patch.object(checker.subprocess, "run") as compiler:
+                code, report = run(
+                    "--project", str(self.project), "--manifest", str(other),
+                    "--developer-key", str(self.project / "developer_key.der"),
+                )  # fmt: skip
+        compiler.assert_not_called()
+        self.assertEqual(code, 1)
+        self.assertIn("does not state project.manifest, so it builds", report["errors"][0])
+        self.assertIn(str(other.resolve()), report["errors"][0])
+        # A jungle that cannot be read cannot be shown to build this manifest.
+        (self.project / "monkey.jungle").write_bytes(b"\xff\xfeproject.manifest")
+        (self.project / "manifest.xml").write_text(manifest(), encoding="utf-8")
+        code, report = run("--project", str(self.project), "--manifest-only")
+        self.assertEqual(code, 1)
+        self.assertIn("monkey.jungle could not be read", report["errors"][0])
 
     def test_a_missing_sdk_fails_only_when_the_sdk_is_required(self):
         with patch.object(checker.shutil, "which", return_value=None):
@@ -679,6 +796,122 @@ class XcodeAgentDocsTests(unittest.TestCase):
         # Nothing of the bundle reached the repository.
         for name in (*self.GUIDES, "Linked-415.md", "Inner-415.md"):
             self.assertEqual(list(ROOT.rglob(name)), [])
+
+    def test_a_link_planted_in_the_cache_cannot_redirect_a_write(self):
+        outside = self.scratch / "outside-the-cache.txt"
+        outside.write_text("untouched\n")
+        self.out.mkdir(parents=True)
+        # Every name an earlier version used for its temporary file, and the
+        # index's own, each planted as a link out of the cache.
+        planted = [self.out / f".{name}.tmp" for name in (*self.GUIDES, "index.json")]
+        for link in planted:
+            link.symlink_to(outside)
+        result = self.run_sync()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(outside.read_text(), "untouched\n")
+        for link in planted:
+            self.assertTrue(link.is_symlink())
+        for name, text in self.GUIDES.items():
+            written = self.out / name
+            self.assertFalse(written.is_symlink())
+            self.assertEqual(written.read_text(encoding="utf-8"), text)
+            self.assertEqual(written.stat().st_mode & 0o777, 0o644)
+        # No temporary file is left behind.
+        self.assertEqual([p.name for p in self.out.iterdir() if p.name.startswith(".sync-")], [])
+
+    def test_a_file_this_script_did_not_write_is_never_overwritten(self):
+        name = "SwiftConcurrency-415.md"
+        self.out.mkdir(parents=True)
+        mine = self.out / name
+        mine.write_text("my own notes, not Apple's guide\n")
+        for mode in ((), ("--dry-run",), ("--check",)):
+            with self.subTest(mode=mode):
+                result = self.run_sync(*mode)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(f"already holds {name}, which this script did not write", result.stderr)
+                # Refused before the first write: no other guide, no record.
+                self.assertEqual(self.cached(), [name])
+                self.assertEqual(mine.read_text(), "my own notes, not Apple's guide\n")
+
+        # A link or a directory standing at a guide's name is refused as well.
+        outside = self.scratch / "outside-the-cache.txt"
+        outside.write_text("untouched\n")
+        for label, place in (
+            ("link", lambda: mine.symlink_to(outside)),
+            ("directory", lambda: mine.mkdir()),
+        ):
+            with self.subTest(colliding=label):
+                if mine.is_dir() and not mine.is_symlink():
+                    mine.rmdir()
+                else:
+                    mine.unlink()
+                place()
+                result = self.run_sync()
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("not a regular file", result.stderr)
+                self.assertEqual(self.cached(), [name])
+                self.assertEqual(outside.read_text(), "untouched\n")
+        mine.rmdir()
+
+        # The same bytes as the guide are nothing to overwrite: adopted and recorded.
+        mine.write_text(self.GUIDES[name], encoding="utf-8")
+        result = self.run_sync()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        index = json.loads((self.out / "index.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(index["files"]), sorted(self.GUIDES))
+        # Recorded now, so a later change to it is this script's to repair.
+        mine.write_text("edited after the sync\n")
+        self.assertEqual(self.run_sync("--check").returncode, 1)
+        self.assertEqual(self.run_sync().returncode, 0)
+        self.assertEqual(mine.read_text(encoding="utf-8"), self.GUIDES[name])
+
+    def test_an_index_this_script_did_not_write_is_refused(self):
+        self.out.mkdir(parents=True)
+        index = self.out / "index.json"
+        ours = {
+            "schema_version": "1",
+            "source": (
+                "Contents/PlugIns/IDEIntelligenceChat.framework/Versions/A/Resources"
+                "/AdditionalDocumentation"
+            ),
+            "files": {},
+        }
+        foreign = {
+            "another tool's index": json.dumps({"pages": ["a.md"]}),
+            "not JSON": "{not json",
+            "a list": "[]",
+            "another schema version": json.dumps({**ours, "schema_version": "2"}),
+            "another source": json.dumps({**ours, "source": "elsewhere"}),
+            "files is a list": json.dumps({**ours, "files": ["SwiftConcurrency-415.md"]}),
+            "a name with a directory": json.dumps({**ours, "files": {"../x.md": "0" * 64}}),
+            "a name that is not a guide": json.dumps({**ours, "files": {"notes.txt": "0" * 64}}),
+            "a digest that is not text": json.dumps({**ours, "files": {"a.md": 1}}),
+        }
+        for label, text in foreign.items():
+            with self.subTest(index=label):
+                index.write_text(text, encoding="utf-8")
+                for mode in ((), ("--dry-run",), ("--check",)):
+                    result = self.run_sync(*mode)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("not an ownership record this script wrote", result.stderr)
+                self.assertEqual(index.read_text(encoding="utf-8"), text)
+                self.assertEqual(self.cached(), ["index.json"])
+        index.unlink()
+        outside = self.scratch / "outside-index.json"
+        outside.write_text(json.dumps(ours), encoding="utf-8")
+        index.symlink_to(outside)
+        self.assertEqual(self.run_sync().returncode, 2)
+        self.assertEqual(json.loads(outside.read_text(encoding="utf-8")), ours)
+        index.unlink()
+
+        # A record of ours that names a file the bundle no longer ships removes
+        # that file only; a record cannot make the script remove anything else.
+        (self.out / "Retired-415.md").write_text("an old guide\n")
+        (self.out / "keep.md").write_text("mine\n")
+        index.write_text(json.dumps({**ours, "files": {"Retired-415.md": "0" * 64}}))
+        result = self.run_sync()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.cached(), [*sorted(self.GUIDES), "index.json", "keep.md"])
 
     def test_an_output_path_inside_a_checkout_is_refused_and_writes_nothing(self):
         inside = ROOT / "build-415-xcode-agent-docs"

@@ -285,11 +285,15 @@ checks for reasons nobody here can repair, because the bytes may not be edited:
   as `password=...` as a credential;
 - the home directory check, which reports an example path.
 
-Those three skip a file only when its package's `PROVENANCE.json` classifies it
-`upstream-byte-copy` or `deterministic-transform`, exactly one entry names it,
-and the file still has the digest that entry records. Edit the file and it is
-checked like any other. A `target-owned` file, such as the package's `README.md`,
-is always checked in full.
+Those three skip a file only when all of this holds: the package's port
+descriptor is a derived one; its `PROVENANCE.json` classifies the file
+`upstream-byte-copy` or `deterministic-transform`; exactly one entry names it;
+the file still has the digest that entry records; and neither the file, the
+manifest, nor any directory above them inside the repository is a symbolic link.
+Edit the file and it is checked like any other. A `target-owned` file, such as
+the package's `README.md`, is always checked in full, and so is every file of an
+authored package, even one that still carries a provenance manifest from before
+its custody moved here.
 
 Every file, upstream or not, is still refused when it carries a literal
 credential format (a provider key, a token, a private key block), and still

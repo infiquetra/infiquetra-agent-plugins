@@ -450,6 +450,39 @@ def _link_target(raw_target: str) -> str:
     return unquote(target.split("#", 1)[0])
 
 
+def _crosses_symlink(base: Path, relative: Path) -> bool:
+    """True when `relative`, or any directory on the way to it from `base`, is a symbolic link.
+
+    `base` itself is not inspected. Testing only the last component is not
+    enough: a real file reached through a linked directory is as much another
+    file's bytes as a linked file is.
+    """
+    current = base
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
+
+
+def _is_derived_package(root: Path, name: str) -> bool:
+    """True when the package's port descriptor says its files come from an upstream.
+
+    An authored package has no upstream, so a ``PROVENANCE.json`` found in one is
+    a leftover and proves nothing. A package with no descriptor, or one that does
+    not validate, is not derived as far as this check can tell.
+    """
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import port_config  # noqa: PLC0415  (local by design; port_config imports nothing from here)
+
+    try:
+        return not port_config.load(name, root).is_authored
+    except port_config.PortConfigError:
+        return False
+
+
 def _verified_upstream_entries(plugin_dir: Path, payload: object) -> set[str]:
     """Package-relative paths one provenance manifest proves are upstream text."""
     if not isinstance(payload, dict):
@@ -485,7 +518,7 @@ def _verified_upstream_entries(plugin_dir: Path, payload: object) -> set[str]:
         if listed[normalized] != 1:
             continue
         target = plugin_dir / normalized
-        if target.is_symlink() or not target.is_file():
+        if _crosses_symlink(plugin_dir, Path(normalized)) or not target.is_file():
             continue
         if sha256_path(target) == recorded:
             verified.add(normalized)
@@ -504,13 +537,17 @@ def verified_upstream_files(root: Path) -> frozenset[str]:
     and ``check_machine_specific_paths`` (examples name a home directory). Those
     three skip the files returned here.
 
-    A file is returned only when all of this holds: its package has a readable
-    ``PROVENANCE.json`` naming a source repository and commit; exactly one entry
-    names the file; that entry classifies it ``upstream-byte-copy`` or
-    ``deterministic-transform``; and the file on disk is a regular file whose
-    SHA-256 is the digest the entry records. An edited file therefore loses the
-    exemption at once, and so does a ``target-owned`` file, a file in a package
-    without a manifest, and everything outside ``plugins/``.
+    A file is returned only when all of this holds: its package's port
+    descriptor is a derived one; the package has a readable ``PROVENANCE.json``
+    naming a source repository and commit; exactly one entry names the file;
+    that entry classifies it ``upstream-byte-copy`` or
+    ``deterministic-transform``; the file on disk is a regular file whose
+    SHA-256 is the digest the entry records; and no component of the path from
+    the repository root to the file, or to the manifest, is a symbolic link. An
+    edited file therefore loses the exemption at once, and so does a
+    ``target-owned`` file, a file in a package without a manifest, a file in an
+    authored package that still carries an old manifest, and everything outside
+    ``plugins/``.
 
     What stays enforced on every file, upstream or not: the literal credential
     formats in ``CREDENTIAL_FORMATS`` (provider keys, tokens, private key
@@ -526,13 +563,15 @@ def verified_upstream_files(root: Path) -> frozenset[str]:
     verified: set[str] = set()
     for plugin_dir in plugin_directories(root):
         manifest = plugin_dir / PROVENANCE_FILENAME
-        if not manifest.is_file():
+        package = plugin_dir.relative_to(root)
+        if _crosses_symlink(root, package / PROVENANCE_FILENAME) or not manifest.is_file():
+            continue
+        if not _is_derived_package(root, plugin_dir.name):
             continue
         try:
             payload = json.loads(manifest.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        package = plugin_dir.relative_to(root)
         verified.update(
             (package / relative).as_posix()
             for relative in _verified_upstream_entries(plugin_dir, payload)

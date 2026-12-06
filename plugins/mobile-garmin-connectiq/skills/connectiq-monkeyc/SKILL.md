@@ -20,6 +20,7 @@ python3 "$C" --project . --device fenix7 --developer-key "$KEY_PATH" --require-s
 
 - The manifest step is offline and uses only the Python standard library.
 - The compile step runs `monkeyc -f monkey.jungle -d <device> -o <scratch>.prg -y <key> -l 3`. Level 3 is the strict type check. The build output goes to a temporary directory and is deleted.
+- The compiler builds the manifest `monkey.jungle` names, so the checker fails when a `project.manifest` line names any file other than the manifest it validated. Keep `project.manifest` a plain path, with no `$(...)` reference.
 - Without `monkeyc` on `PATH`, a device, or a developer key, the compile is reported as `skipped` and the exit status follows the manifest. Add `--require-sdk` where a skipped compile must fail, such as a release gate.
 - The key is passed by path, with `--developer-key` or the `CONNECTIQ_DEVELOPER_KEY_PATH` variable. Never commit the key or paste its contents.
 - Exit status: `0` passed, `1` a check failed, `2` the manifest could not be read.

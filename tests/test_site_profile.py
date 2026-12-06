@@ -1105,8 +1105,11 @@ class MutationProofBindingTest(unittest.TestCase):
         added to scripts/check_repo.py: a file a provenance manifest classifies
         as upstream text, and whose digest still matches, skips the Markdown
         link check, the credential assignment heuristic, and the home directory
-        check. Nineteen mutations were killed. The other four files retain
-        their cycle-39 digests.
+        check. The review of pull request 422 added two conditions, a derived
+        port descriptor and no symbolic link on the way to the file or its
+        manifest, and the proof was re-run on the repaired source: twenty-six
+        mutations were killed. The other four files retain their cycle-39
+        digests.
 
         Cycle 39 grades the bare Agent Skills source fields that issue #412
         added to scripts/port_config.py: layout, the root package path,

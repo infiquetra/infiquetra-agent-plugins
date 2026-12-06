@@ -8,6 +8,11 @@ when ``monkeyc`` is on ``PATH`` and a device and developer key are known.
 Without them the step is reported as skipped and the exit status is decided by
 the manifest alone, unless ``--require-sdk`` says a skipped compile is a failure.
 
+The compiler is given ``monkey.jungle`` and builds the manifest that file names.
+The manifest validated here therefore has to be that same file: a jungle whose
+``project.manifest`` names another manifest is an error, and so is one that
+cannot be resolved to a plain path.
+
 Exit status: 0 when every step that ran passed, 1 when a check failed or a
 required step could not run, 2 when the arguments or the manifest file could not
 be read at all.
@@ -78,7 +83,10 @@ PRODUCT_ID = re.compile(r"[a-z0-9][a-z0-9_]*")
 PERMISSION_ID = re.compile(r"[A-Z][A-Za-z0-9]*")
 ENCODING_DECLARATION = re.compile(r"""<\?xml[^>]*?encoding\s*=\s*["']([^"']+)["']""")
 FORBIDDEN_DECLARATION = re.compile(r"<!\s*(DOCTYPE|ENTITY)", re.IGNORECASE)
-JUNGLE_MANIFEST = re.compile(r"^\s*project\.manifest\s*=\s*(\S.*?)\s*$", re.MULTILINE)
+#: One ``project.manifest = <path>`` line of a jungle file. The key is matched
+#: in any letter case so that a line the compiler might honour is never missed.
+JUNGLE_MANIFEST = re.compile(r"\s*project\.manifest\s*=\s*(.*?)\s*", re.IGNORECASE)
+JUNGLE_REFERENCE = "$("
 
 UNICODE_BOMS = (
     codecs.BOM_UTF32_BE,
@@ -124,6 +132,39 @@ def read_manifest_text(path: Path) -> str:
             f"{path}: declares encoding {declared.group(1)!r}; only UTF-8 manifests are accepted"
         )
     return text
+
+
+def _display(tag: object) -> str:
+    """An element tag as a reader would write it: iq:name inside the namespace."""
+    if not isinstance(tag, str):
+        return "a comment or processing instruction"
+    prefix = f"{{{NAMESPACE}}}"
+    if tag.startswith(prefix):
+        return f"iq:{tag[len(prefix):]}"
+    return f"{tag.rsplit('}', 1)[-1]} (outside the Connect IQ namespace)"
+
+
+def _listed_ids(
+    application: ElementTree.Element, container: str, item: str, errors: list[str]
+) -> list[str]:
+    """The id of every iq:<item> directly inside iq:<container>.
+
+    Only the exact element counts. A child spelled another way, or left out of
+    the Connect IQ namespace, is an error and contributes no id: the SDK reads
+    iq:product and iq:uses-permission, so a misnamed entry is one the build
+    silently ignores.
+    """
+    found: list[str] = []
+    for parent in application.iterfind(_tag(container)):
+        for child in parent:
+            if child.tag == _tag(item):
+                found.append(child.get("id") or "")
+            else:
+                errors.append(
+                    f"iq:{container} contains {_display(child.tag)}; only iq:{item} "
+                    "elements belong there"
+                )
+    return found
 
 
 def _unique(values: list[str], what: str, errors: list[str]) -> None:
@@ -174,9 +215,7 @@ def _check_application(
 
     if application.find(_tag("devices")) is not None:
         errors.append("iq:devices is not a manifest element; list target devices in iq:products")
-    products = [
-        product.get("id") or "" for product in application.iterfind(f"{_tag('products')}/*")
-    ]
+    products = _listed_ids(application, "products", "product", errors)
     if not products:
         errors.append("iq:products lists no iq:product; name at least one target device")
     for product in products:
@@ -188,10 +227,7 @@ def _check_application(
     _unique(products, "iq:product id", errors)
     summary["products"] = products
 
-    permissions = [
-        permission.get("id") or ""
-        for permission in application.iterfind(f"{_tag('permissions')}/*")
-    ]
+    permissions = _listed_ids(application, "permissions", "uses-permission", errors)
     for permission in permissions:
         if PERMISSION_ID.fullmatch(permission) is None:
             errors.append(
@@ -242,24 +278,58 @@ def check_manifest_text(text: str) -> tuple[list[str], list[str], dict[str, obje
     return errors, warnings, _check_application(applications[0], errors, warnings)
 
 
-def check_jungle(project: Path, manifest: Path, warnings: list[str]) -> Path | None:
-    """Return the project's jungle file when it exists, noting what looks wrong with it."""
+def jungle_manifests(text: str) -> list[str]:
+    """Every value a jungle file assigns to project.manifest, in file order."""
+    found: list[str] = []
+    for line in text.splitlines():
+        match = JUNGLE_MANIFEST.fullmatch(line)
+        if match is not None:
+            found.append(match.group(1))
+    return found
+
+
+def check_jungle(
+    project: Path, manifest: Path, errors: list[str], warnings: list[str]
+) -> Path | None:
+    """Return the project's jungle file once it is known to build the manifest checked.
+
+    The compiler is handed the jungle file, not the manifest, and builds
+    whichever manifest the jungle names. So every ``project.manifest`` line has
+    to name the manifest this run validated, and a jungle with no such line has
+    to sit beside it, because the manifest it then builds is ``manifest.xml`` in
+    its own directory. Anything else is an error, and an error stops the compile:
+    a clean result must never describe one manifest while the build uses another.
+    """
     jungle = project / JUNGLE_NAME
     if not jungle.is_file():
-        warnings.append(f"{JUNGLE_NAME} was not found beside the manifest")
+        warnings.append(f"{JUNGLE_NAME} was not found in {project}")
         return None
     try:
         text = jungle.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
-        warnings.append(f"{JUNGLE_NAME} could not be read: {error}")
+        errors.append(f"{JUNGLE_NAME} could not be read: {error}")
         return None
-    declared = JUNGLE_MANIFEST.search(text)
-    if declared is None:
-        warnings.append(f"{JUNGLE_NAME} does not state project.manifest")
-    elif (project / declared.group(1)).resolve() != manifest.resolve():
-        warnings.append(
-            f"{JUNGLE_NAME} names {declared.group(1)} as project.manifest, not the manifest checked"
-        )
+    checked = manifest.resolve()
+    declared = jungle_manifests(text)
+    if not declared:
+        default = (jungle.parent / MANIFEST_NAME).resolve()
+        if default != checked:
+            errors.append(
+                f"{JUNGLE_NAME} does not state project.manifest, so it builds {default}, "
+                f"not the manifest checked ({checked})"
+            )
+        return jungle
+    for value in declared:
+        if not value or JUNGLE_REFERENCE in value:
+            errors.append(
+                f"{JUNGLE_NAME} states project.manifest as {value!r}, which this checker "
+                "cannot resolve to a file; name the manifest by a plain path"
+            )
+        elif (jungle.parent / value).resolve() != checked:
+            errors.append(
+                f"{JUNGLE_NAME} names {value} as project.manifest, not the manifest "
+                f"checked ({checked})"
+            )
     return jungle
 
 
@@ -323,13 +393,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--project",
         type=Path,
-        default=Path("."),
-        help="the Connect IQ project directory (default: the current directory)",
+        help=(
+            f"the Connect IQ project directory, where {JUNGLE_NAME} is read (default: the "
+            "directory of --manifest when that is given, otherwise the current directory)"
+        ),
     )
     parser.add_argument(
         "--manifest",
         type=Path,
-        help=f"the manifest to check (default: {MANIFEST_NAME} in the project directory)",
+        help=(
+            f"the manifest to check (default: {MANIFEST_NAME} in the project directory); it "
+            f"must be the manifest {JUNGLE_NAME} builds"
+        ),
     )
     parser.add_argument(
         "--manifest-only",
@@ -366,7 +441,10 @@ def main(argv: list[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     if arguments.manifest_only and arguments.require_sdk:
         parser.error("--manifest-only and --require-sdk cannot be combined")
-    project = arguments.project
+    if arguments.project is not None:
+        project = arguments.project
+    else:
+        project = arguments.manifest.parent if arguments.manifest is not None else Path(".")
     manifest = arguments.manifest or project / MANIFEST_NAME
     try:
         text = read_manifest_text(manifest)
@@ -375,11 +453,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     errors, warnings, summary = check_manifest_text(text)
-    jungle = check_jungle(manifest.parent, manifest, warnings)
+    jungle = check_jungle(project, manifest, errors, warnings)
     if arguments.manifest_only:
         compiler = {"status": "not-requested"}
     elif errors:
-        compiler = {"status": "skipped", "reason": "the manifest has errors"}
+        compiler = {"status": "skipped", "reason": "the manifest or jungle file has errors"}
     else:
         compiler = run_compiler(arguments, jungle, list(summary.get("products", [])))
     if compiler["status"] == "failed":

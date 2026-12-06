@@ -12,8 +12,9 @@ Swift's grammar-agreement syntax, which is shaped like a Markdown link, and
 eight packs in issue #416 produced 97 such errors. The bytes cannot be edited without ceasing to be upstream's.
 
 `verified_upstream_files` exempts a file from those three checks only when its
-`PROVENANCE.json` classifies it `upstream-byte-copy` or `deterministic-transform`
-and its digest still matches. Literal credential formats stay refused in every
+package's port descriptor is derived, its `PROVENANCE.json` classifies it
+`upstream-byte-copy` or `deterministic-transform`, its digest still matches, and
+no symbolic link stands between the repository root and the file or manifest. Literal credential formats stay refused in every
 file, and target-owned files and authored packages stay fully checked. Rejected:
 teaching the link pattern one Swift idiom at a time, which would not cover the
 next upstream; rewriting upstream prose with a transform, which alters

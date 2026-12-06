@@ -16,8 +16,15 @@ Modes: the default copies new and changed guides and removes ones Xcode no
 longer ships; ``--dry-run`` prints that plan and writes nothing; ``--check``
 writes nothing and exits 1 when the cache differs from the bundle.
 
+The cache directory keeps ``index.json``, a record of every guide this script
+wrote there and its SHA-256. That record is what the script owns. A file in the
+output directory that has a guide's name, is not in the record, and has other
+content is somebody else's file: the run is refused with exit status 2 and
+nothing is written. So is an ``index.json`` this script did not write.
+
 Exit status: 0 done or current, 1 the cache is stale (``--check``) or the Xcode
-bundle has no guides to read, 2 the arguments or the output path were refused.
+bundle has no guides to read, 2 the arguments, the output path, or a file
+already in the output directory were refused.
 
 Standard library only, and no network access.
 """
@@ -29,6 +36,7 @@ import hashlib
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 DEFAULT_XCODE_APP = Path("/Applications/Xcode.app")
@@ -39,6 +47,7 @@ DOCUMENTATION_RELATIVE = Path(
 GUIDE_SUFFIX = ".md"
 INDEX_NAME = "index.json"
 INDEX_SCHEMA_VERSION = "1"
+TEMPORARY_PREFIX = ".sync-"
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
 EXIT_OK, EXIT_STALE, EXIT_REFUSED = 0, 1, 2
@@ -90,20 +99,45 @@ def bundled_guides(xcode_app: Path) -> dict[str, Path]:
     }
 
 
-def previously_written(out: Path) -> set[str]:
-    """Guide names an earlier run recorded, so only files this script wrote are ever removed."""
+def owned_guides(out: Path) -> set[str]:
+    """Guide names the ownership record in `out` says this script wrote.
+
+    No record means nothing is owned yet. A record that is present but is not
+    one this script writes raises Refused: overwriting it would destroy a file
+    that belongs to someone else, and trusting it would let it name files for
+    this script to replace or remove.
+    """
+    index = out / INDEX_NAME
+    if not os.path.lexists(index):
+        return set()
+    refusal = Refused(
+        f"{index} exists and is not an ownership record this script wrote; choose an empty "
+        "directory for --out, or remove the file"
+    )
+    if index.is_symlink() or not index.is_file():
+        raise refusal
     try:
-        document = json.loads((out / INDEX_NAME).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return set()
-    files = document.get("files") if isinstance(document, dict) else None
-    if not isinstance(files, dict):
-        return set()
-    return {
-        name
-        for name in files
-        if isinstance(name, str) and name.endswith(GUIDE_SUFFIX) and Path(name).name == name
-    }
+        document = json.loads(index.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise refusal from error
+    if (
+        not isinstance(document, dict)
+        or document.get("schema_version") != INDEX_SCHEMA_VERSION
+        or document.get("source") != DOCUMENTATION_RELATIVE.as_posix()
+        or not isinstance(document.get("files"), dict)
+    ):
+        raise refusal
+    names = set()
+    for name, digest in document["files"].items():
+        if (
+            not isinstance(name, str)
+            or not isinstance(digest, str)
+            or not name.endswith(GUIDE_SUFFIX)
+            or Path(name).name != name
+        ):
+            raise refusal
+        names.add(name)
+    return names
 
 
 def render_index(digests: dict[str, str]) -> str:
@@ -116,21 +150,61 @@ def render_index(digests: dict[str, str]) -> str:
 
 
 def _write(path: Path, payload: bytes) -> None:
-    temporary = path.with_name(f".{path.name}.tmp")
-    temporary.write_bytes(payload)
-    os.replace(temporary, path)
+    """Replace `path` with `payload` through a temporary file nobody could have prepared.
+
+    The temporary file is created exclusively under a random name, so a link
+    planted in the cache directory cannot send the bytes somewhere else, and
+    ``os.replace`` swaps the directory entry without following a link at `path`.
+    """
+    handle = tempfile.NamedTemporaryFile(dir=path.parent, prefix=TEMPORARY_PREFIX, delete=False)
+    temporary = Path(handle.name)
+    try:
+        with handle:
+            handle.write(payload)
+        # The temporary file is created owner-only; a guide is documentation.
+        umask = os.umask(0)
+        os.umask(umask)
+        os.chmod(temporary, 0o666 & ~umask)
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
-def plan(guides: dict[str, Path], out: Path) -> tuple[dict[str, bytes], list[str], list[str]]:
-    """Return (payload by name, names to write, stale names to remove)."""
+def plan(
+    guides: dict[str, Path], out: Path, owned: set[str]
+) -> tuple[dict[str, bytes], list[str], list[str]]:
+    """Return (payload by name, names to write, stale names to remove), or raise Refused.
+
+    Only a file the ownership record names is ever replaced or removed. A file
+    with a guide's name and the guide's exact bytes is left as it is and joins
+    the record. Anything else standing at a guide's name stops the run before
+    the first write.
+    """
     payloads = {name: path.read_bytes() for name, path in guides.items()}
-    to_write = [
-        name
-        for name, payload in payloads.items()
-        if not (out / name).is_file() or (out / name).read_bytes() != payload
-    ]
+    to_write: list[str] = []
+    collisions: list[str] = []
+    for name, payload in payloads.items():
+        target = out / name
+        if not os.path.lexists(target):
+            to_write.append(name)
+        elif target.is_symlink() or not target.is_file():
+            collisions.append(f"{name} (not a regular file)")
+        elif target.read_bytes() == payload:
+            continue
+        elif name in owned:
+            to_write.append(name)
+        else:
+            collisions.append(name)
+    if collisions:
+        raise Refused(
+            f"{out} already holds {', '.join(collisions)}, which this script did not write; "
+            "nothing was changed. Move the file, or choose another directory for --out"
+        )
     stale = sorted(
-        name for name in previously_written(out) - set(guides) if (out / name).is_file()
+        name
+        for name in owned - set(guides)
+        if (out / name).is_file() and not (out / name).is_symlink()
     )
     return payloads, to_write, stale
 
@@ -144,7 +218,8 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         epilog=(
             "Exit status: 0 done or current; 1 the cache is stale (--check) or the Xcode bundle "
-            "has no guides; 2 the arguments or the output path were refused."
+            "has no guides; 2 the arguments, the output path, or a file already in the output "
+            "directory that this script did not write were refused."
         ),
     )
     parser.add_argument(
@@ -188,7 +263,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         return EXIT_STALE
 
-    payloads, to_write, stale = plan(guides, out)
+    try:
+        payloads, to_write, stale = plan(guides, out, owned_guides(out))
+    except Refused as error:
+        print(f"error: {error}", file=sys.stderr)
+        return EXIT_REFUSED
     index = render_index(
         {name: hashlib.sha256(payload).hexdigest() for name, payload in payloads.items()}
     )
