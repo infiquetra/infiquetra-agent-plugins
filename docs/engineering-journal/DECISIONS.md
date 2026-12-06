@@ -166,6 +166,91 @@ skill document is also unchanged: the upstream document is 406 lines and
 stays cut at a heading. Revisit if the sync tool gains a way to install a
 derived skill under its upstream plugin name.
 
+### Compile Gemini Desktop skills from a profile into untracked build output
+
+Gemini for Mac Desktop is the ninth harness in daily use, and
+`scripts/install_client.py` does not serve it: Gemini Desktop keeps each
+skill as one flat `SKILL.md` string, with no package directory beside it.
+Its copy of the `plan` skill fell behind the catalog until it was patched by
+hand on 2026-12-05. Issue #418 adds `schemas/gemini-desktop-profile.json`,
+which names the 19 enabled and 12 standby skills and the catalog skill each
+comes from, and `scripts/build_gemini_desktop_skills.py`, which compiles
+them into `build/gemini-desktop/` with a manifest of SHA-256 digests.
+`--check` compares that directory with a fresh compilation byte for byte.
+
+The compiler changes as little as it can. It sets the skill name, turns em
+and en dashes into hyphens, and rewrites the Claude plugin root variable,
+relative `plugins/<package>` and `./plugins/<package>` paths, and
+`.agents/skills/<skill>/` paths (where a client installer would have put the
+skill inside a project) to paths under `${GEMINI_CONNECTED_FOLDER}`. Inside a
+shell code fence it puts each rewritten path in double quotes, unless the
+path is already in a quoted string or a comment, so a Connected Folder whose
+path holds a space stays one argument. Every compiled document ends with a
+short note that says what that name means and where the skill's own
+directory is, because the rewritten paths mean nothing without it. A
+document may not pass 350 lines. One that would must declare a projection in
+the profile; without that the build fails.
+
+Rejected: adding `gemini` back to the client installer, which is the retired
+Gemini CLI target and writes a package tree Gemini Desktop cannot read;
+committing the compiled output, which would let it drift from its sources
+unnoticed; and shortening a long skill by summarizing it, which is not
+repeatable and cannot be checked byte for byte. Revisit when Gemini Desktop
+can read a package directory, or when a second flat-file harness appears and
+the profile needs to name its target.
+
+### A long Gemini Desktop skill can leave out named sections instead of its tail
+
+The first projection for a skill over 350 lines, `heading-trim`, cuts the
+document at the last heading at or before line 340. For `wear-compose-m3`
+that kept 188 of 391 lines and dropped "Capability 3" and "Capability 4",
+which the kept text tells every reader to follow. The review of pull request
+#425 refused that. A second projection, `omit-sections`, takes a list of
+heading titles in the profile entry (`omit_sections`). Each named section
+keeps its heading and has its body replaced by one line that says where to
+read it in the Connected Folder, and the closing note names the sections.
+`wear-compose-m3` now leaves out one 70-row lookup table and compiles to 326
+lines with all four capabilities. A title has to match exactly one heading,
+a named section may not sit inside another, and a result that is still too
+long fails the build. `investigate` and `playwright-cli` keep `heading-trim`.
+
+Rejected: making `heading-trim` cut inside a section, which has no boundary
+a reviewer can predict; dropping table rows or code blocks by a size rule,
+which picks what to lose without anyone choosing it; and editing the vendor
+skill, which is an upstream byte copy. Revisit when an upstream change
+renames the omitted heading (the build then fails and names it), or when a
+third skill needs a projection and neither rule fits.
+
+### The Gemini Desktop build touches only what its own manifest records
+
+The first version of `scripts/build_gemini_desktop_skills.py` removed any
+extra directory in the output that held only a `SKILL.md`, wrote files in
+place, and wrote the manifest last with nothing to recover from. The review
+of pull request #425 found three faults in that: a locally written skill was
+deleted, a hard-linked copy outside the output directory was overwritten,
+and a first build stopped before its manifest left a directory every retry
+refused.
+
+Now a directory is removed only when the manifest already in the output
+records it as `<name>/SKILL.md` for that name. Anything else found there
+that is neither recorded nor byte for byte what the build would write stops
+the build before it changes anything. Every file is written under a
+temporary name and renamed into place. A first build is staged in a
+temporary directory beside the output and renamed onto it whole. A rebuild
+replaces documents, removes recorded stale directories and writes the
+manifest last, so a rebuild that is stopped still holds a manifest and can
+be run again. Catalog files are read only when no component of their path
+below the repository root is a symbolic link and the resolved file is still
+inside the skill directory.
+
+Rejected: leaving an unrecorded directory in place and building around it,
+because `--check` would then fail straight after a successful build; and
+deleting leftover temporary files by their name pattern, because a name is
+not proof of who wrote a file. Known limit: a rebuild killed without any
+chance to clean up can leave one `.SKILL.md.*.tmp` file, which the next build
+names and refuses until it is removed. Revisit if the output directory ever
+has to be shared with skills written by hand.
+
 ## 2026-12-02
 
 ### Claude Code and Codex run the same safety checks before tool use
