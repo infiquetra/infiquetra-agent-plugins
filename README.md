@@ -75,6 +75,16 @@ packages matching each direct child's GitHub origin. Add `--execute` to sync or
 project settings. To preview cleanup of earlier global
 installs, run `python3 scripts/install_client.py --client all --prune-repo-scoped`.
 
+A checkout that already holds hand-made copies of these skills blocks that sync.
+Run `python3 scripts/reconcile_workspace_skills.py --workspace /path/to/checkouts`
+first. It prints what [`schemas/shadow-skill-migrations.json`](schemas/shadow-skill-migrations.json)
+declares for each copy and changes nothing. With `--execute` it moves the declared
+copies into a backup directory inside the checkout, and `--restore <run-id>` puts
+them back. Gemini Desktop has no installer, so
+`python3 scripts/build_gemini_desktop_skills.py` compiles the skills named in
+[`schemas/gemini-desktop-profile.json`](schemas/gemini-desktop-profile.json) into
+`build/gemini-desktop/`, which is never committed.
+
 The global implicit skill listing must stay under 6,000 characters. Package port
 descriptors identify skills that Claude Code and Codex expose by explicit invocation.
 Repository-scoped skills are counted separately. In Mission Control, use `issues` to

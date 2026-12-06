@@ -22,6 +22,8 @@ The catalog holds 33 packages in `infiquetra/infiquetra-agent-plugins`, the sole
 
 - [Port descriptors](ports/README.md) declare each installable package's identity, scope, explicit-only skills, and assessment settings.
 - [Porting runbook](docs/runbooks/portable-plugin-port.md): The checklist for porting a plugin into the catalog, derived from the UniFi pilot.
+- [Shadow-skill migrations](schemas/shadow-skill-migrations.json) list the hand-made skill copies `scripts/reconcile_workspace_skills.py` may move out of a checkout before a workspace install.
+- [Gemini Desktop profile](schemas/gemini-desktop-profile.json) names the skills `scripts/build_gemini_desktop_skills.py` compiles into single-file bundles.
 
 ## Packages
 

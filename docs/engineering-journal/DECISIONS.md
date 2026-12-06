@@ -1,5 +1,67 @@
 # Decisions - infiquetra-agent-plugins
 
+## 2026-12-06
+
+### Agent Plugins 3.3 closes with one custody model for nine harnesses and no per-repository skill cap
+
+Agent Plugins 3.3 is issue #419 and its six parts: #412, #413, #415, #416, #417,
+and #418. It brings third-party skills into this catalog and places catalog
+skills on nine harnesses. This entry records the two decisions that span those
+issues. Each part's own decisions are under 2026-12-05.
+
+**No cap on the implicit skills one repository receives.** Issue #419 proposed
+`MAX_REPO_AUTO_SKILLS = 4` as a hard continuous integration gate. The operator
+dropped it on 2026-12-05, before any code enforced it; the ruling is on issue
+#412. Twelve repositories already carried five to seven implicit skills from the
+Agent Plugins 3.2 domain packs, and five test files assert that those packs have
+no explicit-only skills. Rejected: rewriting the shipped packs to fit the cap,
+and exempting them from it.
+
+The global limit is unchanged. `MAX_GLOBAL_LISTING_CHARS = 6000` in
+`scripts/check_repo.py` still fails the build, and the global listing is still
+1,800 characters, because all sixteen packages added in 3.3 are
+repository-scoped. `tests/test_agent_plugins_3_3_combine.py` prints each target
+repository's implicit skill count and combined listing size, and no row can fail
+the build. At closeout 56 repositories are targets and 15 of them carry more
+than four implicit skills. The most is 10 in `infiquetra/sovereign-circuit`, and
+the largest combined listing is 4,440 characters in `infiquetra/ai-research-lab`.
+
+**One custody model from upstream commit to nine harnesses.**
+
+- A third-party skill enters as a derived `vendor-*` package, never as a copy
+  in a product checkout. `"layout": "agent-skills"` in the port descriptor lets
+  `scripts/sync_vendor_source.py` read an upstream repository that ships bare
+  skill directories. There are fifteen such packages.
+- Each package is pinned to an upstream commit in `schemas/vendor-pins.json`,
+  and its `PROVENANCE.json` records a digest for every file.
+  `scripts/ci/check_vendor_license_isolation.py` fails when the descriptor, the
+  pin, and the provenance manifest disagree, and when CC-BY-SA-4.0 material sits
+  outside `plugins/vendor-trailofbits/`.
+- A vendor scanner finding is excused only by an entry in
+  `schemas/vendor-scanner-waivers.json` that names the commit, the file digest,
+  and the line. There are eight.
+- `scripts/install_client.py` serves eight harnesses: `claude`, `codex`,
+  `cursor`, `grok`, `opencode`, `muse`, `agy`, and `hermes`. A
+  repository-scoped package reaches only a checkout whose GitHub origin its
+  descriptor names. It is one copy under `.agents/skills`, with relative links
+  from `.claude/skills` and `.cursor/skills`.
+- Gemini Desktop is the ninth harness and has no installer.
+  `scripts/build_gemini_desktop_skills.py` compiles the skills named in
+  `schemas/gemini-desktop-profile.json` into untracked build output.
+- `scripts/reconcile_workspace_skills.py` runs before the workspace installer.
+  It acts only on the 110 repository and skill pairs that the 2026-12-05 census
+  of twelve checkouts recorded, as declared in
+  `schemas/shadow-skill-migrations.json`. It moves a copy into a backup inside
+  the checkout and deletes nothing.
+
+Rejected: letting a workstation pull skills with `npx skills update`, and
+letting Renovate merge a pin bump on its own. Either would place third-party
+text in front of an agent before the scan and the license check had run on it.
+
+Revisit the missing cap when a client truncates a repository's listing, or when
+skill selection in one of the fifteen repositories measurably degrades. Revisit
+the Gemini Desktop compiler when that client gains an install interface.
+
 ## 2026-12-05
 
 ### Verified upstream text skips three authoring checks and no safety check
