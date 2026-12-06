@@ -1,0 +1,235 @@
+{
+  "schema_version": "1",
+  "description": "The skills Gemini for Mac Desktop carries, compiled from this catalog by scripts/build_gemini_desktop_skills.py. An enabled skill counts toward the 8,000-character listing budget; a standby skill is compiled but left switched off. A skill whose compiled document would pass 350 lines declares the heading-trim projection.",
+  "skills": [
+    {
+      "name": "strategy",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "strategy",
+      "source_skill": "strategy",
+      "inline_references": [
+        "references/strategy-template.md"
+      ]
+    },
+    {
+      "name": "ideate",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "ideate",
+      "source_skill": "ideate"
+    },
+    {
+      "name": "brainstorm",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "brainstorm",
+      "source_skill": "brainstorm"
+    },
+    {
+      "name": "plan",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "plan",
+      "source_skill": "plan",
+      "inline_references": [
+        "references/plan-template.md"
+      ]
+    },
+    {
+      "name": "doc-review",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "reviews",
+      "source_skill": "doc-review"
+    },
+    {
+      "name": "investigate",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "investigate",
+      "source_skill": "investigate",
+      "projection": "heading-trim"
+    },
+    {
+      "name": "infiquetra-board-ops",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "mission-control",
+      "source_skill": "board-ops"
+    },
+    {
+      "name": "infiquetra-issue-authoring",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "mission-control",
+      "source_skill": "issues"
+    },
+    {
+      "name": "infiquetra-role-dispatch",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "agent-launcher",
+      "source_skill": "agent-launcher"
+    },
+    {
+      "name": "deep-research",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "ideate",
+      "source_skill": "deep-research"
+    },
+    {
+      "name": "gemini-frontend-design",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "web-and-prototype",
+      "source_skill": "frontend-design"
+    },
+    {
+      "name": "modern-web-guidance",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "web-and-prototype",
+      "source_skill": "modern-web-guidance"
+    },
+    {
+      "name": "prototype-fast",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "vendor-gamedev-skills",
+      "source_skill": "prototype-fast"
+    },
+    {
+      "name": "game-docs",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "vendor-gamedev-skills",
+      "source_skill": "game-docs"
+    },
+    {
+      "name": "aws-iam-guardrails",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "vendor-aws-iam",
+      "source_skill": "aws-iam"
+    },
+    {
+      "name": "sharp-edges",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "vendor-trailofbits",
+      "source_skill": "sharp-edges"
+    },
+    {
+      "name": "swift-apple-priors",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "vendor-apple-swift",
+      "source_skill": "swiftui-expert-skill"
+    },
+    {
+      "name": "react-composition-priors",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "vendor-vercel-react",
+      "source_skill": "composition-patterns"
+    },
+    {
+      "name": "wear-compose-m3",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "vendor-android",
+      "source_skill": "wear-compose-m3",
+      "projection": "omit-sections",
+      "omit_sections": [
+        "Material 3 components in `androidx.wear.compose.material3.*`"
+      ]
+    },
+    {
+      "name": "code-review",
+      "enabled": false,
+      "custody": "catalog",
+      "source_package": "reviews",
+      "source_skill": "code-review"
+    },
+    {
+      "name": "security-review",
+      "enabled": false,
+      "custody": "catalog",
+      "source_package": "reviews",
+      "source_skill": "security-review"
+    },
+    {
+      "name": "visual-review",
+      "enabled": false,
+      "custody": "catalog",
+      "source_package": "reviews",
+      "source_skill": "visual-review"
+    },
+    {
+      "name": "review-setup",
+      "enabled": false,
+      "custody": "catalog",
+      "source_package": "reviews",
+      "source_skill": "review-setup"
+    },
+    {
+      "name": "board-admin",
+      "enabled": false,
+      "custody": "catalog",
+      "source_package": "mission-control",
+      "source_skill": "board-admin"
+    },
+    {
+      "name": "deploy-state",
+      "enabled": false,
+      "custody": "catalog",
+      "source_package": "deploy",
+      "source_skill": "deploy-state"
+    },
+    {
+      "name": "cdk-polyglot-lambda",
+      "enabled": false,
+      "custody": "catalog",
+      "source_package": "aws-serverless-polyglot",
+      "source_skill": "cdk-polyglot-lambda"
+    },
+    {
+      "name": "dynamodb-multitenant-guard",
+      "enabled": false,
+      "custody": "catalog",
+      "source_package": "aws-serverless-polyglot",
+      "source_skill": "dynamodb-multitenant-guard"
+    },
+    {
+      "name": "rust-ffi-determinism",
+      "enabled": false,
+      "custody": "catalog",
+      "source_package": "rust-native-ffi",
+      "source_skill": "rust-ffi-determinism"
+    },
+    {
+      "name": "eval-corpus-hygiene",
+      "enabled": false,
+      "custody": "catalog",
+      "source_package": "eval-driven-dev",
+      "source_skill": "eval-corpus-hygiene"
+    },
+    {
+      "name": "playwright-cli",
+      "enabled": false,
+      "custody": "catalog",
+      "source_package": "vendor-playwright-cli",
+      "source_skill": "playwright-cli",
+      "projection": "heading-trim"
+    },
+    {
+      "name": "stripe-best-practices",
+      "enabled": false,
+      "custody": "catalog",
+      "source_package": "vendor-stripe",
+      "source_skill": "stripe-best-practices"
+    }
+  ]
+}
