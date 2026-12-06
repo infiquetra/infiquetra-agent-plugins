@@ -1,0 +1,104 @@
+{
+  "schema_version": "1",
+  "description": "The vendor organizations scripts/vendor_org_radar.py may watch for new upstream skills, and the repositories it reads in each. Discovery is limited to this list: a repository whose owner is not its organization entry is refused. Each repository is read through the GitHub Git Trees API at the named branch.",
+  "organizations": [
+    {
+      "organization": "GoogleChrome",
+      "repositories": [
+        {"repository": "GoogleChrome/modern-web-guidance", "branch": "main"}
+      ]
+    },
+    {
+      "organization": "google-gemini",
+      "repositories": [
+        {"repository": "google-gemini/gemini-skills", "branch": "main"}
+      ]
+    },
+    {
+      "organization": "android",
+      "repositories": [
+        {"repository": "android/skills", "branch": "main"}
+      ]
+    },
+    {
+      "organization": "flutter",
+      "repositories": [
+        {"repository": "flutter/agent-plugins", "branch": "main"}
+      ]
+    },
+    {
+      "organization": "vercel-labs",
+      "repositories": [
+        {"repository": "vercel-labs/agent-skills", "branch": "main"},
+        {"repository": "vercel-labs/skills", "branch": "main"}
+      ]
+    },
+    {
+      "organization": "aws",
+      "repositories": [
+        {"repository": "aws/agent-toolkit-for-aws", "branch": "main"}
+      ]
+    },
+    {
+      "organization": "cloudflare",
+      "repositories": [
+        {"repository": "cloudflare/skills", "branch": "main"}
+      ]
+    },
+    {
+      "organization": "stripe",
+      "repositories": [
+        {"repository": "stripe/ai", "branch": "main"}
+      ]
+    },
+    {
+      "organization": "trailofbits",
+      "repositories": [
+        {"repository": "trailofbits/skills", "branch": "main"}
+      ]
+    },
+    {
+      "organization": "huggingface",
+      "repositories": [
+        {"repository": "huggingface/skills", "branch": "main"}
+      ]
+    },
+    {
+      "organization": "NVIDIA",
+      "repositories": [
+        {"repository": "NVIDIA/skills", "branch": "main"}
+      ]
+    },
+    {
+      "organization": "microsoft",
+      "repositories": [
+        {"repository": "microsoft/playwright-cli", "branch": "main"},
+        {"repository": "microsoft/skills", "branch": "main"}
+      ]
+    },
+    {
+      "organization": "anthropics",
+      "repositories": [
+        {"repository": "anthropics/skills", "branch": "main"}
+      ]
+    },
+    {
+      "organization": "openai",
+      "repositories": [
+        {"repository": "openai/skills", "branch": "main"}
+      ]
+    },
+    {
+      "organization": "google-deepmind",
+      "repositories": [
+        {"repository": "google-deepmind/mujoco", "branch": "main"}
+      ]
+    },
+    {
+      "organization": "grafana",
+      "repositories": [
+        {"repository": "grafana/skills", "branch": "main"}
+      ]
+    }
+  ]
+}
