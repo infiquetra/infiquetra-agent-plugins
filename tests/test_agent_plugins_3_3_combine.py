@@ -20,6 +20,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -49,6 +50,12 @@ CUSTOM_SKILL = "my-custom-skill"
 SENTINEL = "operator-notes.txt"
 SENTINEL_BYTES = b"Local dashboards.\r\nPreserve these exact bytes.\r\n"
 CLIENTS = ("claude", "codex", "cursor", "grok", "opencode", "muse", "agy", "hermes")
+# The kind of plan line that places or registers this catalog on each client. A note,
+# a skip, or a not-applicable line is not one of these.
+PLACING_ACTION = {
+    "claude": "command", "codex": "command", "cursor": "command", "grok": "command",
+    "muse": "command", "agy": "command", "opencode": "symlink", "hermes": "symlink",
+}
 # The sixteen packages Agent Plugins 3.3 added: four in #415 and twelve in #416.
 WAVE_3_PACKAGES = (
     "vendor-android", "vendor-apple-swift", "vendor-apple-app-intents",
@@ -134,23 +141,20 @@ def description(document):
     return check_repo.read_frontmatter(document.read_text(encoding="utf-8"))["description"]
 
 
-def global_listing():
-    """The global implicit skill listing, built the way ``check_repo`` builds it."""
-    listing = []
-    for package in catalog_packages():
-        if port_config.package_installation_scope(ROOT, package) == "repo":
-            continue
-        skills = ROOT / "plugins" / package / "skills"
-        if not skills.is_dir():
-            continue
-        explicit = port_config.package_explicit_only_skills(ROOT, package)
-        for skill in catalog_skills(package):
-            if skill not in explicit:
-                listing.append((skill, description(skills / skill / "SKILL.md")))
-    return listing
+def clean_environment(home):
+    """The caller's environment without its Git state, and with a scratch home.
+
+    A caller can export GIT_DIR, GIT_INDEX_FILE, or GIT_WORK_TREE, as Git does for a
+    hook. A fixture ``git add`` would then stage into the caller's index. Nothing here
+    may read the caller's Git configuration either.
+    """
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    env.update(HOME=str(home), XDG_CONFIG_HOME=str(Path(home) / ".config"),
+               GIT_CONFIG_NOSYSTEM="1")
+    return env
 
 
-def run(*command, env=None):
+def run(*command, env):
     return subprocess.run([sys.executable, *map(str, command)], capture_output=True, text=True,
                           check=False, env=env)
 
@@ -162,6 +166,8 @@ class AssembledCombineTest(unittest.TestCase):
         self.scratch = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.workspace = self.scratch / "workspace"
         self.workspace.mkdir()
+        self.git_home = self.scratch / "git-home"
+        self.git_home.mkdir()
         manifest = json.loads(MIGRATIONS.read_text(encoding="utf-8"))
         self.entries = manifest["entries"]
         self.slugs = {repository["repo_key"]: repository.get("repo_slug")
@@ -175,6 +181,14 @@ class AssembledCombineTest(unittest.TestCase):
 
     # --- fixtures ---------------------------------------------------------------------
 
+    def environment(self):
+        return clean_environment(self.git_home)
+
+    def git(self, checkout, *arguments):
+        subprocess.run(["git", "-C", str(checkout), "-c", "init.defaultBranch=main",
+                        *map(str, arguments)], check=True, capture_output=True,
+                       env=self.environment())
+
     def placement(self, key, harness, name):
         return self.workspace / key / f".{harness}" / "skills" / name
 
@@ -185,12 +199,12 @@ class AssembledCombineTest(unittest.TestCase):
 
     def seed_checkout(self, key):
         checkout = self.workspace / key
+        checkout.mkdir()
         if self.slugs[key] is None:
-            checkout.mkdir()  # personal_arcade has no origin; it is matched by directory name
-            return
-        subprocess.run(["git", "init", "-q", str(checkout)], check=True)
-        subprocess.run(["git", "-C", str(checkout), "remote", "add", "origin",
-                        f"https://github.com/{self.slugs[key]}.git"], check=True)
+            return  # personal_arcade has no origin; it is matched by directory name
+        self.git(checkout, "init", "-q")
+        self.git(checkout, "remote", "add", "origin",
+                 f"https://github.com/{self.slugs[key]}.git")
 
     def seed_entry(self, entry):
         key, name, action = entry["repo_key"], entry["skill_name"], entry["action"]
@@ -244,21 +258,20 @@ class AssembledCombineTest(unittest.TestCase):
             if slug is None:
                 continue
             checkout = self.workspace / key
-            subprocess.run(["git", "-C", str(checkout), "add", "-A"], check=True)
-            subprocess.run(
-                ["git", "-C", str(checkout), "-c", "user.name=Fixture",
-                 "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
-                 "commit", "-q", "--no-verify", "--allow-empty", "-m", "fixture"],
-                check=True,
-            )
+            self.git(checkout, "add", "-A")
+            self.git(checkout, "-c", "user.name=Fixture",
+                     "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+                     "commit", "-q", "--no-verify", "--allow-empty", "-m", "fixture")
 
     # --- commands ---------------------------------------------------------------------
 
     def reconcile(self, *arguments):
-        return run(RECONCILER, "--workspace", self.workspace, "--catalog", ROOT, *arguments)
+        return run(RECONCILER, "--workspace", self.workspace, "--catalog", ROOT, *arguments,
+                   env=self.environment())
 
     def install(self, *arguments):
-        return run(INSTALLER, "--catalog", ROOT, "--workspace", self.workspace, *arguments)
+        return run(INSTALLER, "--catalog", ROOT, "--workspace", self.workspace, *arguments,
+                   env=self.environment())
 
     def protected_view(self):
         """The slice of the workspace that no step may change."""
@@ -272,6 +285,43 @@ class AssembledCombineTest(unittest.TestCase):
 
     def by_action(self, action):
         return [entry for entry in self.entries if entry["action"] == action]
+
+    # --- the caller's Git state ---------------------------------------------------------
+
+    def test_fixture_git_commands_never_touch_the_callers_index_or_configuration(self):
+        caller = self.scratch / "caller"
+        caller.mkdir()
+        self.git(caller, "init", "-q")
+        (caller / "release-notes.txt").write_text("Staged by the caller.\n", encoding="utf-8")
+        self.git(caller, "add", "release-notes.txt")
+        index = caller / ".git/index"
+        staged = index.read_bytes()
+        # A configuration file that would break every commit if Git read it.
+        hostile = self.scratch / "hostile.gitconfig"
+        hostile.write_text("[core]\n\thooksPath = /nonexistent\n[commit]\n\tgpgsign = true\n"
+                           "[user]\n\tsigningkey = nobody\n", encoding="utf-8")
+        exported = {
+            "GIT_DIR": str(caller / ".git"), "GIT_WORK_TREE": str(caller),
+            "GIT_INDEX_FILE": str(index), "GIT_COMMON_DIR": str(caller / ".git"),
+            "GIT_OBJECT_DIRECTORY": str(caller / ".git/objects"),
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(caller / ".git/objects"),
+            "GIT_CONFIG_GLOBAL": str(hostile), "GIT_PREFIX": "tests/",
+        }
+        with mock.patch.dict(os.environ, exported):
+            self.assertFalse([name for name in self.environment()
+                              if name.startswith("GIT_") and name != "GIT_CONFIG_NOSYSTEM"])
+            self.assertEqual(self.environment()["HOME"], str(self.git_home))
+            self.seed_workspace()
+            dry_run = self.reconcile("--dry-run")
+        self.assertEqual(dry_run.returncode, 0, dry_run.stdout + dry_run.stderr)
+        self.assertEqual(index.read_bytes(), staged)
+        self.assertEqual(sorted(path.name for path in caller.iterdir()),
+                         [".git", "release-notes.txt"])
+        # Each fixture checkout committed into its own repository instead.
+        for key, slug in self.slugs.items():
+            if slug is not None:
+                self.assertTrue((self.workspace / key / ".git/index").is_file(), key)
+                self.git(self.workspace / key, "rev-parse", "--verify", "-q", "HEAD")
 
     # --- the assembled cycle ----------------------------------------------------------
 
@@ -409,15 +459,17 @@ class AssembledCombineTest(unittest.TestCase):
                 self.assertEqual(marked, repo_scoped)
                 for package in WAVE_3_PACKAGES:
                     self.assertIn(f"{client} {package} not-applicable (repo-scoped)", lines)
-                # The global packages still produce a plan for this client.
-                self.assertTrue([line for line in lines if line.startswith(f"{client}: ")],
-                                result.stdout)
+                # The global packages still place or register something on this client.
+                prefix = f"{client}: {PLACING_ACTION[client]}: "
+                self.assertTrue([line for line in lines if line.startswith(prefix)],
+                                f"no {prefix!r} line in the plan:\n{result.stdout}")
                 self.assertEqual(list(home.iterdir()), [])
 
     def assert_gemini_desktop_bundle(self):
         out = self.scratch / "gemini-desktop"
         for arguments in ((), ("--check",)):
-            result = run(GEMINI_COMPILER, "--root", ROOT, "--out", out, *arguments)
+            result = run(GEMINI_COMPILER, "--root", ROOT, "--out", out, *arguments,
+                         env=self.environment())
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["max_enabled_chars"], GEMINI_MAX_ENABLED_CHARS)
@@ -440,8 +492,19 @@ class AssembledCombineTest(unittest.TestCase):
 
 
 class CatalogBudgetTest(unittest.TestCase):
+    def setUp(self):
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.env = clean_environment(home)
+
     def test_global_tier1_unchanged_and_informative_per_repo_listing_report(self):
-        tier1 = global_listing()
+        # Measure what the repository gate measures: run its validator and read the
+        # listing it handed to its own size function.
+        with mock.patch.object(check_repo, "implicit_listing_size",
+                               wraps=check_repo.implicit_listing_size) as measure:
+            self.assertEqual(check_repo.check_skill_frontmatter(ROOT), [])
+        measure.assert_called_once()
+        tier1 = list(measure.call_args.args[0])
+        self.assertTrue(tier1)
         global_size = check_repo.implicit_listing_size(tier1)
         self.assertEqual(global_size, GLOBAL_LISTING_CHARS)
         self.assertLess(global_size, check_repo.MAX_GLOBAL_LISTING_CHARS)
@@ -457,7 +520,7 @@ class CatalogBudgetTest(unittest.TestCase):
         self.assertEqual(descriptor["installation"]["target_repos"],
                          ["infiquetra/campps-payments"])
 
-        result = run(LICENSE_ISOLATION)
+        result = run(LICENSE_ISOLATION, env=self.env)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         counts = re.search(r"\((\d+) derived vendor package\(s\), (\d+) pin\(s\), "
                            r"(\d+) scanner waiver\(s\)\)", result.stdout)
