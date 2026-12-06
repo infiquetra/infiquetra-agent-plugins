@@ -141,7 +141,10 @@
       "custody": "catalog",
       "source_package": "vendor-android",
       "source_skill": "wear-compose-m3",
-      "projection": "heading-trim"
+      "projection": "omit-sections",
+      "omit_sections": [
+        "Material 3 components in `androidx.wear.compose.material3.*`"
+      ]
     },
     {
       "name": "code-review",

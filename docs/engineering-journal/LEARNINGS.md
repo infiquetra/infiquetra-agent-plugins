@@ -59,7 +59,9 @@ and explained" lets a crash pass whenever an explanation happens to be present.
 **Evidence.** Issue #418, `scripts/build_gemini_desktop_skills.py` and
 `tests/test_build_gemini_desktop_skills.py`. Three catalog skills are too long for
 the 350-line Gemini Desktop limit: `investigate` (379 lines), `playwright-cli` (371)
-and `wear-compose-m3` (391). Compiled, they are 341, 331 and 188 lines.
+and `wear-compose-m3` (391). Cut at a heading, they compiled to 341, 331 and 188
+lines. The review of pull request #425 refused the 188-line result, and
+`wear-compose-m3` now leaves out one named table instead and compiles to 326 lines.
 
 **Mechanism.** The heading-trim projection cuts at the last heading at or before line
 340 and names the sections it left out. `investigate` and `playwright-cli` have a
@@ -71,7 +73,8 @@ lines over the limit, and the cut removes 208.
 
 **Generalizable rule.** A cut at a section boundary costs as much as the section that
 straddles the limit. Before relying on one, list the headings and check how far the
-nearest boundary is from the limit.
+nearest boundary is from the limit, and check that the text that stays does not send
+the reader to a section that went.
 
 ## 2026-12-02
 
