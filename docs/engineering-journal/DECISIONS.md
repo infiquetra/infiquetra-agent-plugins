@@ -2,6 +2,27 @@
 
 ## 2026-12-05
 
+### Verified upstream text skips three authoring checks and no safety check
+
+Derived `vendor-*` packages carry third-party files as byte copies. Upstream
+prose failed three checks in `scripts/check_repo.py` that judge how this
+repository writes: the Markdown link check, the credential assignment
+heuristic, and the home directory check. `vendor-apple-app-intents` failed on
+Swift's grammar-agreement syntax, which is shaped like a Markdown link, and
+eight packs in issue #416 produced 97 such errors. The bytes cannot be edited without ceasing to be upstream's.
+
+`verified_upstream_files` exempts a file from those three checks only when its
+`PROVENANCE.json` classifies it `upstream-byte-copy` or `deterministic-transform`
+and its digest still matches. Literal credential formats stay refused in every
+file, and target-owned files and authored packages stay fully checked. Rejected:
+teaching the link pattern one Swift idiom at a time, which would not cover the
+next upstream; rewriting upstream prose with a transform, which alters
+third-party text; and exempting whole `vendor-*` directories by name, which
+would also exempt the files written here. Ops approved this on 2026-12-05, and
+the cycle 40 mutation proof grades it. Revisit if a derived package needs a
+check relaxed that can hide executable or credential content, or if upstream
+text starts arriving through a path that writes no provenance manifest.
+
 ### Keep Agent Plugins 3.2 domain skills local to matching repositories
 
 Agent Plugins 3.2 ships five Tier-3 domain packs: `web-and-prototype`,

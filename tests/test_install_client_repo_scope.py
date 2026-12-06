@@ -164,8 +164,11 @@ class RepoScopeTest(unittest.TestCase):
         sentinel = b"# Local visual QA\r\nPreserve these exact bytes.\r\n"
         unmanaged.write_bytes(sentinel)
 
+        # Later packs also target some of these repositories. This case pins the
+        # five domain packs' combination, so it selects exactly those five.
+        selected = [argument for package in DOMAIN_SKILLS for argument in ("--package", package)]
         for mode in ("--execute", "--check"):
-            result = self.invoke("--workspace", scratch, mode)
+            result = self.invoke("--workspace", scratch, *selected, mode)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(unmanaged.read_bytes(), sentinel)
 

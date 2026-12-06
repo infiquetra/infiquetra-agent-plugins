@@ -1,0 +1,123 @@
+{
+  "schema_version": "5",
+  "package": "vendor-android",
+  "package_root": "plugins/vendor-android",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/caliber-android",
+      "infiquetra/campps-android"
+    ],
+    "explicit_only_skills": [
+      "agp-9-upgrade"
+    ]
+  },
+  "source": {
+    "repository": "https://github.com/android/skills",
+    "package_path": ".",
+    "layout": "agent-skills",
+    "pinned_version": "1.0.25",
+    "included_prefixes": {
+      "wear/wear-compose-m3": "skills/wear-compose-m3",
+      "build-system/agp/agp-9-upgrade": "skills/agp-9-upgrade",
+      "LICENSE.txt": "LICENSE.txt"
+    }
+  },
+  "custody": {
+    "byte_copies": [
+      "LICENSE.txt",
+      "build-system/agp/agp-9-upgrade/references/android/build/migrate-to-built-in-kotlin.md",
+      "build-system/agp/agp-9-upgrade/references/android/build/releases/agp-9-0-0-release-notes.md",
+      "build-system/agp/agp-9-upgrade/references/buildconfig.md",
+      "build-system/agp/agp-9-upgrade/references/ksp-kapt.md",
+      "build-system/agp/agp-9-upgrade/references/paparazzi-gradle-9.md",
+      "build-system/agp/agp-9-upgrade/references/recipes.md",
+      "wear/wear-compose-m3/SKILL.md",
+      "wear/wear-compose-m3/references/android/training/wearables/compose/migrate-to-material3.md",
+      "wear/wear-compose-m3/references/foundation/AmbientModeSample.kt.md",
+      "wear/wear-compose-m3/references/foundation/CurvedWorldSample.kt.md",
+      "wear/wear-compose-m3/references/foundation/ExpandableSample.kt.md",
+      "wear/wear-compose-m3/references/foundation/HierarchicalFocusSample.kt.md",
+      "wear/wear-compose-m3/references/foundation/PagerSamples.kt.md",
+      "wear/wear-compose-m3/references/foundation/RotarySamples.kt.md",
+      "wear/wear-compose-m3/references/foundation/SwipeToDismissBoxSample.kt.md",
+      "wear/wear-compose-m3/references/foundation/TransformingLazyColumnSample.kt.md",
+      "wear/wear-compose-m3/references/material3/AlertDialogSample.kt.md",
+      "wear/wear-compose-m3/references/material3/AnimatedTextSample.kt.md",
+      "wear/wear-compose-m3/references/material3/ButtonGroupSample.kt.md",
+      "wear/wear-compose-m3/references/material3/ButtonSample.kt.md",
+      "wear/wear-compose-m3/references/material3/CardSample.kt.md",
+      "wear/wear-compose-m3/references/material3/CheckboxButtonSample.kt.md",
+      "wear/wear-compose-m3/references/material3/ConfirmationDialogSample.kt.md",
+      "wear/wear-compose-m3/references/material3/CurvedTextSamples.kt.md",
+      "wear/wear-compose-m3/references/material3/DatePickerSample.kt.md",
+      "wear/wear-compose-m3/references/material3/DynamicColorSchemeSample.kt.md",
+      "wear/wear-compose-m3/references/material3/EdgeButtonSample.kt.md",
+      "wear/wear-compose-m3/references/material3/FadingExpandingLabelSample.kt.md",
+      "wear/wear-compose-m3/references/material3/IconButtonSample.kt.md",
+      "wear/wear-compose-m3/references/material3/IconToggleButtonSample.kt.md",
+      "wear/wear-compose-m3/references/material3/LevelIndicatorSample.kt.md",
+      "wear/wear-compose-m3/references/material3/LinearProgressIndicatorSample.kt.md",
+      "wear/wear-compose-m3/references/material3/ListHeaderSample.kt.md",
+      "wear/wear-compose-m3/references/material3/OneHandedGestureSamples.kt.md",
+      "wear/wear-compose-m3/references/material3/OpenOnPhoneDialogSample.kt.md",
+      "wear/wear-compose-m3/references/material3/PageIndicatorSample.kt.md",
+      "wear/wear-compose-m3/references/material3/PagerScaffoldSample.kt.md",
+      "wear/wear-compose-m3/references/material3/PickerGroupSample.kt.md",
+      "wear/wear-compose-m3/references/material3/PickerSample.kt.md",
+      "wear/wear-compose-m3/references/material3/PlaceholderSample.kt.md",
+      "wear/wear-compose-m3/references/material3/ProgressIndicatorSample.kt.md",
+      "wear/wear-compose-m3/references/material3/RadioButtonSample.kt.md",
+      "wear/wear-compose-m3/references/material3/ScaffoldSample.kt.md",
+      "wear/wear-compose-m3/references/material3/ScrollAwaySample.kt.md",
+      "wear/wear-compose-m3/references/material3/ScrollIndicatorSample.kt.md",
+      "wear/wear-compose-m3/references/material3/SliderSample.kt.md",
+      "wear/wear-compose-m3/references/material3/StepperSample.kt.md",
+      "wear/wear-compose-m3/references/material3/SurfaceTransformationSample.kt.md",
+      "wear/wear-compose-m3/references/material3/SwipeToDismissBoxSample.kt.md",
+      "wear/wear-compose-m3/references/material3/SwipeToRevealSample.kt.md",
+      "wear/wear-compose-m3/references/material3/SwitchButtonSample.kt.md",
+      "wear/wear-compose-m3/references/material3/TextButtonSample.kt.md",
+      "wear/wear-compose-m3/references/material3/TextToggleButtonSample.kt.md",
+      "wear/wear-compose-m3/references/material3/TimePickerSample.kt.md",
+      "wear/wear-compose-m3/references/material3/TimeTextSample.kt.md",
+      "wear/wear-compose-m3/references/material3/TransformationSpecSample.kt.md",
+      "wear/wear-compose-m3/references/material3/TransformingLazyColumnNotificationsSample.kt.md",
+      "wear/wear-compose-m3/references/material3/TransformingLazyColumnSample.kt.md",
+      "wear/wear-compose-m3/references/navigation3/SwipeDismissableSceneStrategySample.kt.md"
+    ],
+    "entrypoint_transforms": [
+      {
+        "path": "build-system/agp/agp-9-upgrade/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      }
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [],
+    "mutating_operations": [],
+    "entrypoints": [],
+    "skill_units": [
+      "skills/agp-9-upgrade",
+      "skills/wear-compose-m3"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "package_scripts",
+      "mutating_operations",
+      "entrypoints"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Derived from android/skills (Apache-2.0) for the two Android repositories in issue #415. Only wear/wear-compose-m3, build-system/agp/agp-9-upgrade and LICENSE.txt are read; every other upstream skill, including the Kotlin Multiplatform ones, is outside source.included_prefixes.",
+      "source.pinned_version is the version android/skills declares in its own .claude-plugin/plugin.json at the pinned commit. Restate it whenever the pin advances.",
+      "agp-9-upgrade is explicit-only: its frontmatter gains disable-model-invocation: true and no other byte of the document changes."
+    ]
+  }
+}

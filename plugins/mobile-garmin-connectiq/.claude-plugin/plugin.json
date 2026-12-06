@@ -1,0 +1,10 @@
+{
+  "name": "mobile-garmin-connectiq",
+  "version": "0.1.0",
+  "description": "Monkey C typing, memory and AMOLED burn-in guidance for Garmin Connect IQ, with an offline manifest checker that wraps the strict monkeyc type check.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

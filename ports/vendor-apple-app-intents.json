@@ -1,0 +1,87 @@
+{
+  "schema_version": "5",
+  "package": "vendor-apple-app-intents",
+  "package_root": "plugins/vendor-apple-app-intents",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/caliber-apple",
+      "infiquetra/campps-ios",
+      "infiquetra/galdris",
+      "infiquetra/argus",
+      "infiquetra/caliber-core",
+      "infiquetra/caliber-contracts",
+      "infiquetra/caliber-design-system"
+    ],
+    "explicit_only_skills": [
+      "app-intents"
+    ]
+  },
+  "source": {
+    "repository": "https://github.com/n0an/App-Intents-Agent-Skill",
+    "package_path": ".",
+    "layout": "agent-skills",
+    "pinned_version": "1.4.0",
+    "included_prefixes": {
+      "app-intents": "skills/app-intents",
+      "LICENSE": "LICENSE"
+    }
+  },
+  "custody": {
+    "byte_copies": [
+      "LICENSE",
+      "app-intents/references/anti-patterns.md",
+      "app-intents/references/app-skills.md",
+      "app-intents/references/assistant-schemas.md",
+      "app-intents/references/dependencies.md",
+      "app-intents/references/entities.md",
+      "app-intents/references/fundamentals.md",
+      "app-intents/references/long-running-and-execution.md",
+      "app-intents/references/onscreen-awareness.md",
+      "app-intents/references/open-and-snippet-intents.md",
+      "app-intents/references/parameters.md",
+      "app-intents/references/shortcuts-and-siri.md",
+      "app-intents/references/siri-ai-entities.md",
+      "app-intents/references/siri-ai-tools.md",
+      "app-intents/references/siri-evaluations.md",
+      "app-intents/references/siri-intelligence.md",
+      "app-intents/references/spotlight.md",
+      "app-intents/references/testing-intents.md"
+    ],
+    "entrypoint_transforms": [
+      {
+        "path": "app-intents/SKILL.md",
+        "rule": "normalize-vendor-skill"
+      }
+    ],
+    "superseded_by_target_owned": [
+      "app-intents/agents/openai.yaml"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [],
+    "mutating_operations": [],
+    "entrypoints": [],
+    "skill_units": [
+      "skills/app-intents"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "package_scripts",
+      "mutating_operations",
+      "entrypoints"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Derived 1:1 from n0an/App-Intents-Agent-Skill (MIT) for the seven Apple and Swift repositories in issue #415. Only app-intents and LICENSE are read.",
+      "source.pinned_version is the version the upstream .claude-plugin/plugin.json declares at the pinned commit. Restate it whenever the pin advances.",
+      "app-intents is explicit-only. Its SKILL.md is longer than the 400-line skill budget upstream, so normalize-vendor-skill trims it at a heading and the footer names the upstream path that holds the full text. The upstream agents/openai.yaml allows implicit invocation; the generated Codex policy supersedes it."
+    ]
+  }
+}

@@ -1,0 +1,58 @@
+# Cycle 40 mutation proof for the verified upstream text exemption (issue #415)
+# Previous proof: 2026-12-05-cycle39-mutation-proof-agent-skills-source-fields.txt
+#
+# What is graded: verified_upstream_files in scripts/check_repo.py and the three
+# checks that consult it. A file is exempt from the Markdown link check, the
+# credential assignment heuristic, and the home directory check only when its
+# package's PROVENANCE.json classifies it upstream-byte-copy or
+# deterministic-transform and the file still has the digest recorded there.
+#
+# Runner: Python 3 with -B. Each trial compiled scripts/check_repo.py in memory
+# using the original source with exactly one unique replacement. The runner
+# executed the module in the check_repo namespace used by the test suite.
+# Suite: tests.test_check_repo.VerifiedUpstreamFileTests (7 tests per trial).
+# Baseline and restored source: 7 tests passed, zero errors or failures.
+# The Failed column counts failed assertions, subtests included.
+#
+# Replacement in scripts/check_repo.py                             Failed  Errors
+# Treat target-owned files as upstream text                             2       0
+# Stop exempting deterministic transforms                               7       0
+# Trust an entry whatever its classification                            3       0
+# Trust a file without comparing its digest                             3       0
+# Trust a path the manifest lists more than once                        2       0
+# Count a differently spelled duplicate as two paths                    1       0
+# Trust a symbolic link                                                 1       0
+# Skip the check that a listed file exists                              0       1
+# Accept a path that climbs out of the package                          1       0
+# Accept an absolute path                                               1       0
+# Trust a manifest missing its source repository or commit              3       0
+# Trust a manifest with a blank source repository or commit             1       0
+# Skip the check that the manifest's files is a list                    0       1
+# Skip the check that the manifest is an object                         0       1
+# Let an unparseable manifest stop the gate                             0       2
+# Check links inside verified upstream text again                       5       0
+# Apply the assignment heuristic to verified upstream text again        6       0
+# Skip every credential check on verified upstream text                 1       0
+# Scan verified upstream text for home directories again                5       0
+#
+# Nineteen mutations killed, zero survivors. Fifteen failed at least one
+# assertion. Four were killed by an error instead, each an exception escaping
+# verified_upstream_files where the unmutated code returns an empty set: a
+# missing listed file (FileNotFoundError), a manifest with no files list
+# (TypeError), a manifest that is a list (AttributeError), and a manifest that is
+# not JSON or not UTF-8 (two ValueError subclasses, two errors).
+#
+# Not graded, because the replacement changes no outcome: dropping the test that
+# a recorded digest is a string (a digest of any other type equals no computed
+# digest), dropping the blank-path test (a blank path names no file), and
+# iterating a files object instead of refusing it (its keys are strings, which
+# the entry loop already skips).
+#
+# The evidence binding test was excluded from grading. The runner verified the
+# source on disk remained byte-identical. The other four files match their
+# cycle-39 digests.
+scripts/check_repo.py sha256: e4036b0f8aa1239a05a206dd18bfc6cb53a71cbdaf93ab9c835ee734c61381c1
+scripts/port_config.py sha256: 66f7d5adb193dadaba8f8ea209ccf11c57906f28cb6c3b76733265a8b2be8e42
+scripts/check_compatibility_matrix.py sha256: 6ecb965db77a89c3c7e7f1029326c665d18b0d69549a901299289ef8e2993389
+scripts/assess_clients.py sha256: 703d0bc6333de7db888b6b05d1db03fdf7ab2493c280b09dcf656019e0eab79b
+plugins/unifi/scripts/site_profile.py sha256: 31c9695fbc2ebdbe3401c7a06b9d40b284991ece5f380f1b0c4413d3427e5b09

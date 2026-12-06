@@ -1,0 +1,117 @@
+{
+  "schema_version": "5",
+  "package": "vendor-apple-swift",
+  "package_root": "plugins/vendor-apple-swift",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/caliber-apple",
+      "infiquetra/campps-ios",
+      "infiquetra/galdris",
+      "infiquetra/argus",
+      "infiquetra/caliber-core",
+      "infiquetra/caliber-contracts",
+      "infiquetra/caliber-design-system"
+    ]
+  },
+  "source": {
+    "repository": "https://github.com/AvdLee/SwiftUI-Agent-Skill",
+    "package_path": ".",
+    "layout": "agent-skills",
+    "pinned_version": "5.3.0",
+    "included_prefixes": {
+      "skills/swiftui-expert-skill": "skills/swiftui-expert-skill",
+      "LICENSE": "LICENSE"
+    }
+  },
+  "custody": {
+    "byte_copies": [
+      "LICENSE",
+      "skills/swiftui-expert-skill/SKILL.md",
+      "skills/swiftui-expert-skill/references/accessibility-patterns.md",
+      "skills/swiftui-expert-skill/references/animation-advanced.md",
+      "skills/swiftui-expert-skill/references/animation-basics.md",
+      "skills/swiftui-expert-skill/references/animation-transitions.md",
+      "skills/swiftui-expert-skill/references/charts-accessibility.md",
+      "skills/swiftui-expert-skill/references/charts.md",
+      "skills/swiftui-expert-skill/references/document-apps.md",
+      "skills/swiftui-expert-skill/references/environment-patterns.md",
+      "skills/swiftui-expert-skill/references/focus-patterns.md",
+      "skills/swiftui-expert-skill/references/image-optimization.md",
+      "skills/swiftui-expert-skill/references/iphone-duo.md",
+      "skills/swiftui-expert-skill/references/latest-apis.md",
+      "skills/swiftui-expert-skill/references/layout-best-practices.md",
+      "skills/swiftui-expert-skill/references/liquid-glass.md",
+      "skills/swiftui-expert-skill/references/list-patterns.md",
+      "skills/swiftui-expert-skill/references/localization.md",
+      "skills/swiftui-expert-skill/references/macos-scenes.md",
+      "skills/swiftui-expert-skill/references/macos-views.md",
+      "skills/swiftui-expert-skill/references/macos-window-styling.md",
+      "skills/swiftui-expert-skill/references/modifier-patterns.md",
+      "skills/swiftui-expert-skill/references/performance-patterns.md",
+      "skills/swiftui-expert-skill/references/previews.md",
+      "skills/swiftui-expert-skill/references/scroll-patterns.md",
+      "skills/swiftui-expert-skill/references/sheet-navigation-patterns.md",
+      "skills/swiftui-expert-skill/references/soft-deprecation.md",
+      "skills/swiftui-expert-skill/references/state-management.md",
+      "skills/swiftui-expert-skill/references/styled-text-editing.md",
+      "skills/swiftui-expert-skill/references/text-patterns.md",
+      "skills/swiftui-expert-skill/references/toolbar-patterns.md",
+      "skills/swiftui-expert-skill/references/trace-analysis.md",
+      "skills/swiftui-expert-skill/references/trace-recording.md",
+      "skills/swiftui-expert-skill/references/view-structure.md",
+      "skills/swiftui-expert-skill/references/webkit-integration.md",
+      "skills/swiftui-expert-skill/scripts/analyze_trace.py",
+      "skills/swiftui-expert-skill/scripts/instruments_parser/__init__.py",
+      "skills/swiftui-expert-skill/scripts/instruments_parser/causes.py",
+      "skills/swiftui-expert-skill/scripts/instruments_parser/correlate.py",
+      "skills/swiftui-expert-skill/scripts/instruments_parser/events.py",
+      "skills/swiftui-expert-skill/scripts/instruments_parser/hangs.py",
+      "skills/swiftui-expert-skill/scripts/instruments_parser/hitches.py",
+      "skills/swiftui-expert-skill/scripts/instruments_parser/summary.py",
+      "skills/swiftui-expert-skill/scripts/instruments_parser/swiftui.py",
+      "skills/swiftui-expert-skill/scripts/instruments_parser/time_profiler.py",
+      "skills/swiftui-expert-skill/scripts/instruments_parser/xctrace.py",
+      "skills/swiftui-expert-skill/scripts/instruments_parser/xml_utils.py",
+      "skills/swiftui-expert-skill/scripts/record_trace.py"
+    ],
+    "entrypoint_transforms": [],
+    "dropped_from_source": [
+      "skills/swiftui-expert-skill/agents/openai.yaml",
+      "skills/swiftui-expert-skill/assets/logo-small.png",
+      "skills/swiftui-expert-skill/assets/logo.png",
+      "skills/swiftui-expert-skill/assets/logo.svg"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [
+      "analyze_trace.py",
+      "record_trace.py"
+    ],
+    "mutating_operations": [],
+    "entrypoints": [
+      "skills/swiftui-expert-skill/scripts/analyze_trace.py",
+      "skills/swiftui-expert-skill/scripts/record_trace.py"
+    ],
+    "skill_units": [
+      "skills/swiftui-expert-skill"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "mutating_operations"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Derived 1:1 from AvdLee/SwiftUI-Agent-Skill (MIT) for the seven Apple and Swift repositories in issue #415. Only skills/swiftui-expert-skill and LICENSE are read.",
+      "source.pinned_version is the version the upstream plugin.json declares at the pinned commit. Restate it whenever the pin advances.",
+      "The two trace scripts are upstream byte copies. record_trace.py starts xctrace on the operator's Mac and analyze_trace.py reads an exported trace; neither reads credentials or opens a network connection."
+    ],
+    "dropped_reason": "The upstream Codex skill metadata (agents/openai.yaml) is not carried because scripts/sync_codex_packaging.py owns that path in every package, and the logo assets are referenced only by that metadata."
+  }
+}

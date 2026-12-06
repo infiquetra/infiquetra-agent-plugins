@@ -1,0 +1,157 @@
+{
+  "source_repository": "https://github.com/n0an/App-Intents-Agent-Skill",
+  "source_commit": "28542b9668390a09fea33c33edadd88d7e68f1d8",
+  "source_version": "1.4.0",
+  "source_package_path": ".",
+  "generated_by": "scripts/sync_vendor_source.py",
+  "notes": [
+    "Derived 1:1 from n0an/App-Intents-Agent-Skill (MIT) for the seven Apple and Swift repositories in issue #415. Only app-intents and LICENSE are read.",
+    "source.pinned_version is the version the upstream .claude-plugin/plugin.json declares at the pinned commit. Restate it whenever the pin advances.",
+    "app-intents is explicit-only. Its SKILL.md is longer than the 400-line skill budget upstream, so normalize-vendor-skill trims it at a heading and the footer names the upstream path that holds the full text. The upstream agents/openai.yaml allows implicit invocation; the generated Codex policy supersedes it."
+  ],
+  "removed_from_source": [],
+  "files": [
+    {
+      "path": "LICENSE",
+      "classification": "upstream-byte-copy",
+      "source_path": "LICENSE",
+      "sha256": "d4c7fd09f7c88f632b3b0ade545988311bd19f12ecd4d532e4045250e0b8c596"
+    },
+    {
+      "path": "skills/app-intents/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "app-intents/SKILL.md",
+      "source_sha256": "74947f8a6ab1c25a6fa8981897095c6cae128cbf0db66bc2aec80075083289d5",
+      "sha256": "75a59d5625ac3584a606e2fb57191a0e6b7e8e6620a224a09e126f6a6fa2ba63",
+      "transform": "normalize-vendor-skill",
+      "transform_version": "2",
+      "transform_rule": "Prepare a third-party skill document for this repository in one pass. Version 2 applies, in this order: the frontmatter normalization of normalize-agent-skill-frontmatter version 2; then, only when the port descriptor states source.semver_pins, the @latest rewrite of pin-npx-package-version version 1; then the line-budget trim of trim-skill-to-line-budget version 1. Pinning runs before trimming so that an install command the trim removes is already at its audited version when the trim footer records it. One difference from selecting the pinning rule on its own: here a file with no invocation to pin passes through that step unchanged instead of stopping the synchronization, because source.semver_pins is stated once for a whole package and not every skill in it carries an install command. An @latest package with no pin, and an @latest spec in a shape the pinning step does not describe, still stop it. A second application returns the output byte-identical."
+    },
+    {
+      "path": "skills/app-intents/references/anti-patterns.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/anti-patterns.md",
+      "sha256": "70c201c6e8d2c79aae48c1eff3cf174c54e696b36f631a99df00c57f6b37c0af"
+    },
+    {
+      "path": "skills/app-intents/references/app-skills.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/app-skills.md",
+      "sha256": "26306e3a0108390732b98a7596456b12051660d2604c7b1e8e5155356e4abfa2"
+    },
+    {
+      "path": "skills/app-intents/references/assistant-schemas.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/assistant-schemas.md",
+      "sha256": "b730bcd61b5490f018a5f52a28d1f15242c3b675a2b6f9e4b22b94a5e47e6153"
+    },
+    {
+      "path": "skills/app-intents/references/dependencies.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/dependencies.md",
+      "sha256": "c125da4c9d4fa60d99e5b1b42ddab18e5fb0138d0aa8a53fd6a7b9a0aa88c39f"
+    },
+    {
+      "path": "skills/app-intents/references/entities.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/entities.md",
+      "sha256": "9342cf202bc8bd9d513c756491c023d076021f6fd6d395bbcf10ea342a5125ef"
+    },
+    {
+      "path": "skills/app-intents/references/fundamentals.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/fundamentals.md",
+      "sha256": "114fb8fb2eb94eb0690332d4a67237f27f19584e1a56602222fb882e4f13a6b1"
+    },
+    {
+      "path": "skills/app-intents/references/long-running-and-execution.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/long-running-and-execution.md",
+      "sha256": "52ec173396e5464097b5b54ee9f6b917e9920e4ca88b7ea66ac781bc1c877eee"
+    },
+    {
+      "path": "skills/app-intents/references/onscreen-awareness.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/onscreen-awareness.md",
+      "sha256": "f7c193abc82da349f8f00212799c6c7fe245ffb61915c859da6c0d61fe7eb994"
+    },
+    {
+      "path": "skills/app-intents/references/open-and-snippet-intents.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/open-and-snippet-intents.md",
+      "sha256": "dc1eb7ea9eaa468dcce0d09199ddf62f0e9c8073bbecd877ca065ea1796a226f"
+    },
+    {
+      "path": "skills/app-intents/references/parameters.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/parameters.md",
+      "sha256": "f2e519020a27c9c85d028a7b14d9c3787df8d650eeed4fdad90c3c361b266eb7"
+    },
+    {
+      "path": "skills/app-intents/references/shortcuts-and-siri.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/shortcuts-and-siri.md",
+      "sha256": "ee2ee43e6f2dc028790653701c2f1f190353dc531d2a0b2009026b7b062281a3"
+    },
+    {
+      "path": "skills/app-intents/references/siri-ai-entities.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/siri-ai-entities.md",
+      "sha256": "32b4c2ae19b67532bf06479c204d2e41c917cf99ec497847fcde8c64e612bcb1"
+    },
+    {
+      "path": "skills/app-intents/references/siri-ai-tools.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/siri-ai-tools.md",
+      "sha256": "e47154cd9a6295438792fce2071d1de006012b2554515325fb8490f2145b9e03"
+    },
+    {
+      "path": "skills/app-intents/references/siri-evaluations.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/siri-evaluations.md",
+      "sha256": "1ae85829aa3706fcd58e3d9de3244563814f1ee081ccf9809a698040075f86e4"
+    },
+    {
+      "path": "skills/app-intents/references/siri-intelligence.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/siri-intelligence.md",
+      "sha256": "dd2a1908b66de16d1af77c237377b70bdb8752dec6e847fb6661d32ea451ce9f"
+    },
+    {
+      "path": "skills/app-intents/references/spotlight.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/spotlight.md",
+      "sha256": "7f08f7b6fb357e5a06208c5d986eba41c5684c7e61ed9f3384f5b2a149c32d7e"
+    },
+    {
+      "path": "skills/app-intents/references/testing-intents.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "app-intents/references/testing-intents.md",
+      "sha256": "b409b4811e6d21f953719f9800ab1f63096667613d710a6448d2c00ce1f59c1d"
+    },
+    {
+      "path": ".claude-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": ".codex-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "README.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/app-intents/agents/openai.yaml",
+      "classification": "target-owned"
+    }
+  ]
+}

@@ -42,6 +42,9 @@ venv/
 htmlcov/
 dist/
 build/
+# A derived vendor skill keeps upstream's paths, and upstream may name a
+# documentation directory build (android/skills does). Those files ship.
+!plugins/vendor-*/skills/**/build/
 *.egg-info/
 .DS_Store
 

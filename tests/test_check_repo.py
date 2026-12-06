@@ -1532,6 +1532,259 @@ class MachineSpecificPathTests(unittest.TestCase):
         self.assertEqual(check_repo.check_machine_specific_paths(ROOT), [])
 
 
+#: Text an upstream author may write and this repository's own files may not:
+#: Swift's grammar-agreement syntax, which is shaped like a Markdown link, a
+#: link to a file that was never carried, and a documentation example that
+#: assigns a password.
+UPSTREAM_PROSE = (
+    "# Guide\n"
+    'let message = "You have ^[\\(count) item](inflect: true)."\n'
+    "See [the appendix](appendix-not-carried.md).\n"
+    "Sample configuration:\n"
+    "password=hunter2\n"
+)
+
+
+def upstream_prose() -> str:
+    """`UPSTREAM_PROSE` with a home directory that is not one of the inert ones."""
+    return UPSTREAM_PROSE + f"Projects live under {_fabricated_home('Users', 'jsmith', 'work')}.\n"
+
+
+def upstream_entry(
+    plugin: Path, relative: str, classification: str = check_repo.BYTE_COPY, **overrides: object
+) -> dict[str, object]:
+    """A provenance entry recording the digest `relative` has on disk right now."""
+    entry: dict[str, object] = {
+        "path": relative,
+        "classification": classification,
+        "sha256": check_repo.sha256_path(plugin / relative),
+    }
+    if classification == check_repo.TRANSFORM:
+        entry.update(source_sha256="b" * 64, transform="example", transform_version="1")
+    entry.update(overrides)
+    return {key: value for key, value in entry.items() if value is not None}
+
+
+def upstream_checks(root: Path) -> list[str]:
+    """The three checks a verified upstream file is exempt from."""
+    return [
+        *check_repo.check_markdown_links(root),
+        *check_repo.check_secret_free_values(root),
+        *check_repo.check_machine_specific_paths(root),
+    ]
+
+
+class VerifiedUpstreamFileTests(unittest.TestCase):
+    """Third-party text is exempt from three checks only while its digest holds."""
+
+    GUIDE = "skills/example/references/guide.md"
+    SKILL = "skills/example/SKILL.md"
+
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.plugin = make_plugin(self.root)
+        write(self.plugin / self.GUIDE, upstream_prose())
+        write(self.plugin / self.SKILL, upstream_prose())
+
+    def manifest(self, *entries: dict[str, object], **document: object) -> None:
+        write_provenance(self.plugin, list(entries))
+        if document:
+            path = self.plugin / check_repo.PROVENANCE_FILENAME
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            payload.update(document)
+            write(path, json.dumps({k: v for k, v in payload.items() if v is not None}))
+
+    def exempt(self) -> frozenset[str]:
+        return check_repo.verified_upstream_files(self.root)
+
+    def test_verified_upstream_text_skips_the_link_assignment_and_home_path_checks(self) -> None:
+        # Unlisted, the two files fail all three checks.
+        before = upstream_checks(self.root)
+        self.assertEqual(len([e for e in before if "broken local link" in e]), 4, before)
+        self.assertEqual(len([e for e in before if "credential-shaped value" in e]), 2, before)
+        self.assertEqual(len([e for e in before if "machine-specific path" in e]), 2, before)
+        self.assertEqual(len(before), 8, before)
+
+        self.manifest(
+            upstream_entry(self.plugin, self.GUIDE),
+            upstream_entry(self.plugin, self.SKILL, check_repo.TRANSFORM),
+        )
+        self.assertEqual(check_repo.check_provenance_manifests(self.root), [])
+        self.assertEqual(
+            self.exempt(),
+            frozenset({f"plugins/example/{self.GUIDE}", f"plugins/example/{self.SKILL}"}),
+        )
+        self.assertEqual(upstream_checks(self.root), [])
+
+    def test_authored_files_stay_strict_beside_verified_upstream_files(self) -> None:
+        # Target-owned in the same derived package, a package with no manifest,
+        # and repository files outside every package.
+        owned = write(self.plugin / "README.md", upstream_prose())
+        authored = write(make_plugin(self.root, "authored") / "notes.md", upstream_prose())
+        document = write(self.root / "docs" / "guide.md", upstream_prose())
+        script = write(self.root / "scripts" / "tool.py", f"# {upstream_prose()}")
+        self.manifest(
+            upstream_entry(self.plugin, self.GUIDE),
+            upstream_entry(self.plugin, self.SKILL, check_repo.TRANSFORM),
+            {"path": "README.md", "classification": check_repo.TARGET_OWNED},
+        )
+        self.assertEqual(len(self.exempt()), 2)
+
+        links = check_repo.check_markdown_links(self.root)
+        self.assertEqual(len(links), 6, links)
+        for path in (owned, authored, document):
+            relative = path.relative_to(self.root).as_posix()
+            self.assertEqual(len([e for e in links if f" in {relative}: " in e]), 2, links)
+        secrets = check_repo.check_secret_free_values(self.root)
+        self.assertEqual(len(secrets), 2, secrets)
+        self.assertIn("plugins/authored/notes.md", secrets[0])
+        self.assertIn("plugins/example/README.md", secrets[1])
+        paths = check_repo.check_machine_specific_paths(self.root)
+        self.assertEqual(
+            sorted(error.split(":", 1)[0] for error in paths),
+            ["plugins/authored/notes.md", "plugins/example/README.md", "scripts/tool.py"],
+        )
+        self.assertTrue(script.is_file())
+
+    def test_literal_credential_formats_are_refused_in_verified_upstream_files(self) -> None:
+        leaked = (
+            UPSTREAM_PROSE
+            + 'DEFAULT = "AKIAIOSFODNN7EXAMPLE"\n'
+            + "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n"
+            + "clone https://deploy:hunter2secret@git.example.com/repo.git\n"
+        )
+        write(self.plugin / self.GUIDE, leaked)
+        write(self.plugin / "skills/example/scripts/run.py", 'KEY = "AKIAIOSFODNN7EXAMPLE"\n')
+        self.manifest(
+            upstream_entry(self.plugin, self.GUIDE),
+            upstream_entry(self.plugin, self.SKILL, check_repo.TRANSFORM),
+            upstream_entry(self.plugin, "skills/example/scripts/run.py"),
+        )
+        self.assertEqual(len(self.exempt()), 3)
+        errors = check_repo.check_secret_free_values(self.root)
+        self.assertEqual(len(errors), 4, errors)
+        for label in ("AWS access key id", "private key block", "credential embedded in a URL"):
+            self.assertEqual(len([e for e in errors if self.GUIDE in e and label in e]), 1, errors)
+        self.assertIn("skills/example/scripts/run.py, line 1: AWS access key id", errors[-1])
+        # Only the assignment heuristic is switched off for these files.
+        self.assertEqual([e for e in errors if "credential-shaped value" in e], [])
+
+    def test_a_file_that_no_longer_matches_its_recorded_digest_loses_the_exemption(self) -> None:
+        self.manifest(
+            upstream_entry(self.plugin, self.GUIDE),
+            upstream_entry(self.plugin, self.SKILL, check_repo.TRANSFORM),
+        )
+        for relative in (self.GUIDE, self.SKILL):
+            with self.subTest(edited=relative):
+                original = (self.plugin / relative).read_text(encoding="utf-8")
+                write(self.plugin / relative, original + "A line added by hand.\n")
+                other = self.SKILL if relative == self.GUIDE else self.GUIDE
+                self.assertEqual(self.exempt(), frozenset({f"plugins/example/{other}"}))
+                errors = upstream_checks(self.root)
+                self.assertEqual(len(errors), 4, errors)
+                self.assertTrue(all(relative in error for error in errors), errors)
+                write(self.plugin / relative, original)
+        self.assertEqual(upstream_checks(self.root), [])
+
+    def test_an_entry_the_manifest_does_not_prove_exempts_nothing(self) -> None:
+        guide = self.plugin / self.GUIDE
+        digest = check_repo.sha256_path(guide)
+        other = write(make_plugin(self.root, "other") / "notes.md", upstream_prose())
+        cases: dict[str, list[dict[str, object]]] = {
+            "target-owned": [upstream_entry(self.plugin, self.GUIDE, check_repo.TARGET_OWNED)],
+            "unknown classification": [upstream_entry(self.plugin, self.GUIDE, "vendored")],
+            "no classification": [upstream_entry(self.plugin, self.GUIDE, classification=None)],
+            "no digest": [upstream_entry(self.plugin, self.GUIDE, sha256=None)],
+            "another digest": [upstream_entry(self.plugin, self.GUIDE, sha256="c" * 64)],
+            "digest not a string": [upstream_entry(self.plugin, self.GUIDE, sha256=[digest])],
+            "listed twice": [
+                upstream_entry(self.plugin, self.GUIDE),
+                {"path": self.GUIDE, "classification": check_repo.TARGET_OWNED},
+            ],
+            "listed twice, spelled differently": [
+                upstream_entry(self.plugin, self.GUIDE),
+                {"path": f"./{self.GUIDE}", "classification": check_repo.TARGET_OWNED},
+            ],
+            "path leaves the package": [
+                {
+                    "path": "../other/notes.md",
+                    "classification": check_repo.BYTE_COPY,
+                    "sha256": check_repo.sha256_path(other),
+                }
+            ],
+            "absolute path": [
+                {"path": str(guide), "classification": check_repo.BYTE_COPY, "sha256": digest}
+            ],
+            "blank path": [{"path": " ", "classification": check_repo.BYTE_COPY, "sha256": digest}],
+            "missing file": [
+                {"path": "skills/gone.md", "classification": check_repo.BYTE_COPY, "sha256": digest}
+            ],
+            "entry is not an object": [[self.GUIDE, check_repo.BYTE_COPY, digest]],  # type: ignore[list-item]
+        }
+        for label, entries in cases.items():
+            with self.subTest(case=label):
+                self.manifest(*entries)
+                self.assertEqual(self.exempt(), frozenset())
+                self.assertEqual(len(upstream_checks(self.root)), 12)
+
+        linked = self.plugin / "skills/example/references/linked.md"
+        linked.symlink_to(other)
+        self.manifest(upstream_entry(self.plugin, "skills/example/references/linked.md"))
+        self.assertEqual(self.exempt(), frozenset())
+
+    def test_a_manifest_that_is_not_a_provenance_manifest_exempts_nothing(self) -> None:
+        proven = upstream_entry(self.plugin, self.GUIDE)
+        documents: dict[str, dict[str, object]] = {
+            "no source commit": {"source_commit": None},
+            "blank source commit": {"source_commit": "  "},
+            "no source repository": {"source_repository": None},
+            "source repository not a string": {"source_repository": ["https://example.com"]},
+            "files is an object": {"files": {self.GUIDE: proven}},
+            "no files list": {"files": None},
+        }
+        for label, document in documents.items():
+            with self.subTest(manifest=label):
+                self.manifest(proven, **document)
+                self.assertEqual(self.exempt(), frozenset())
+        path = self.plugin / check_repo.PROVENANCE_FILENAME
+        for label, text in (
+            ("not JSON", "{not json"),
+            ("a list", json.dumps([proven])),
+            ("not UTF-8", None),
+        ):
+            with self.subTest(manifest=label):
+                if text is None:
+                    path.write_bytes(b"\xff\xfe{}")
+                else:
+                    write(path, text)
+                self.assertEqual(self.exempt(), frozenset())
+                self.assertEqual(len(upstream_checks(self.root)), 8)
+        # The same entry in a well-formed manifest is what earns the exemption.
+        self.manifest(proven)
+        self.assertEqual(self.exempt(), frozenset({f"plugins/example/{self.GUIDE}"}))
+
+    def test_the_live_derived_packages_are_exempt_only_where_their_manifests_say(self) -> None:
+        exempt = check_repo.verified_upstream_files(ROOT)
+        recorded: set[str] = set()
+        for plugin in check_repo.plugin_directories(ROOT):
+            manifest = plugin / check_repo.PROVENANCE_FILENAME
+            if not manifest.is_file():
+                self.assertEqual([p for p in exempt if p.startswith(f"plugins/{plugin.name}/")], [])
+                continue
+            for entry in json.loads(manifest.read_text(encoding="utf-8"))["files"]:
+                relative = f"plugins/{plugin.name}/{entry['path']}"
+                self.assertEqual(
+                    relative in exempt,
+                    entry["classification"] in check_repo.UPSTREAM_CLASSIFICATIONS,
+                    relative,
+                )
+                recorded.add(relative)
+        self.assertLessEqual(exempt, recorded)
+        self.assertEqual(
+            check_repo.UPSTREAM_CLASSIFICATIONS, (check_repo.BYTE_COPY, check_repo.TRANSFORM)
+        )
+
+
 class ClaudeModuleSourceTests(unittest.TestCase):
     """A Claude Code mod is Claude-specific, so its source lives only in a Claude adapter."""
 

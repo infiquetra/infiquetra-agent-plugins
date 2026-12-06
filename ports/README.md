@@ -264,7 +264,7 @@ path under `custody.entrypoint_transforms`, like every other rule:
 | Rule | What it does |
 |---|---|
 | `pin-npx-package-version` | Rewrites `npx`, `npx -y`, `pnpx`, and `npm install -g` package specs from `@latest` to the `semver_pins` version. `latest` is matched as a whole tag, so another registry tag such as `@latest.beta` or `@latest-rc` is left alone. Stops when a matched package has no pin, when the file has nothing to pin, or when an `@latest` spec remains beside a package runner in a shape the rule does not describe. |
-| `normalize-agent-skill-frontmatter` | Moves every top-level frontmatter key the repository gate does not permit under `metadata`, sets `name` to the portable skill directory, and sets `disable-model-invocation: true` for a skill listed in `installation.explicit_only_skills`. |
+| `normalize-agent-skill-frontmatter` | Moves every top-level frontmatter key other than `name`, `description`, `license`, `metadata`, and `disable-model-invocation` under `metadata`, sets `name` to the portable skill directory, and sets `disable-model-invocation: true` for a skill listed in `installation.explicit_only_skills`. Two moved keys are renamed: `allowed-tools` becomes `metadata.upstream-allowed-tools`, so a derived skill never grants itself tools, and `compatibility` becomes `metadata.upstream-compatibility`, so an upstream list of supported clients is never read as this catalog's Python floor. |
 | `trim-skill-to-line-budget` | Cuts a document over the 400-line skill budget at a heading boundary and appends a footer naming the upstream repository and path. A pinned install command the cut removed is listed in the footer once and whole, arguments included: the full line of a fenced code block, the full inline code span, or, in running text, from the invocation to the end of the line. |
 | `normalize-vendor-skill` | Applies the three rules above in that order. This is the rule a third-party `SKILL.md` normally selects, because a descriptor names one rule per path. Inside it, a file with no install command passes the pinning step unchanged. |
 
@@ -272,6 +272,31 @@ path under `custody.entrypoint_transforms`, like every other rule:
 already exist in the package. A new derived package therefore synchronizes once
 without the list, then adds the list and synchronizes again; the second run
 rewrites each listed skill's frontmatter.
+
+### What the repository gate does not judge in upstream text
+
+Third-party prose fails three of [`scripts/check_repo.py`](../scripts/check_repo.py)'s
+checks for reasons nobody here can repair, because the bytes may not be edited:
+
+- the Markdown link check, which reads Swift's grammar-agreement syntax (bracketed
+  text followed by `inflect: true` in parentheses) as a link, and reports a link
+  to an upstream file this package did not carry;
+- the credential *assignment* heuristic, which reads a documentation example such
+  as `password=...` as a credential;
+- the home directory check, which reports an example path.
+
+Those three skip a file only when its package's `PROVENANCE.json` classifies it
+`upstream-byte-copy` or `deterministic-transform`, exactly one entry names it,
+and the file still has the digest that entry records. Edit the file and it is
+checked like any other. A `target-owned` file, such as the package's `README.md`,
+is always checked in full.
+
+Every file, upstream or not, is still refused when it carries a literal
+credential format (a provider key, a token, a private key block), and still
+passes through the provenance, skill frontmatter, and module source checks. The
+gate proves a file has not changed since its manifest was written;
+`sync_vendor_source.py --check` against the pinned commit is what proves the
+manifest matches upstream.
 
 ## Entrypoints are declared, not inferred from custody
 

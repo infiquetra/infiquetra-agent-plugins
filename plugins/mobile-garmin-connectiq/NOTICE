@@ -1,0 +1,33 @@
+Mobile Garmin Connect IQ
+Infiquetra
+
+The connectiq-monkeyc skill adapts topics and structure from the MIT-licensed
+skill TheoInTech/monkey-c-garmin at commit
+7d88f37c65c350b79301ebe53830cb581aad3fb0
+(https://github.com/TheoInTech/monkey-c-garmin). Infiquetra wrote the
+instructions and the build checker for repository-local use and checked the
+manifest rules against Garmin's published sample manifests.
+
+The upstream license notice follows.
+
+MIT License
+
+Copyright (c) 2026 TheoInTech
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

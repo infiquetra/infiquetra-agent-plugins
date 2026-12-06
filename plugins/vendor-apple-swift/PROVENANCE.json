@@ -1,0 +1,340 @@
+{
+  "source_repository": "https://github.com/AvdLee/SwiftUI-Agent-Skill",
+  "source_commit": "62bd760f005093d1e2e4de5db156e456a5f96400",
+  "source_version": "5.3.0",
+  "source_package_path": ".",
+  "generated_by": "scripts/sync_vendor_source.py",
+  "notes": [
+    "Derived 1:1 from AvdLee/SwiftUI-Agent-Skill (MIT) for the seven Apple and Swift repositories in issue #415. Only skills/swiftui-expert-skill and LICENSE are read.",
+    "source.pinned_version is the version the upstream plugin.json declares at the pinned commit. Restate it whenever the pin advances.",
+    "The two trace scripts are upstream byte copies. record_trace.py starts xctrace on the operator's Mac and analyze_trace.py reads an exported trace; neither reads credentials or opens a network connection."
+  ],
+  "removed_from_source": [
+    {
+      "source_path": "skills/swiftui-expert-skill/agents/openai.yaml",
+      "reason": "The upstream Codex skill metadata (agents/openai.yaml) is not carried because scripts/sync_codex_packaging.py owns that path in every package, and the logo assets are referenced only by that metadata."
+    },
+    {
+      "source_path": "skills/swiftui-expert-skill/assets/logo-small.png",
+      "reason": "The upstream Codex skill metadata (agents/openai.yaml) is not carried because scripts/sync_codex_packaging.py owns that path in every package, and the logo assets are referenced only by that metadata."
+    },
+    {
+      "source_path": "skills/swiftui-expert-skill/assets/logo.png",
+      "reason": "The upstream Codex skill metadata (agents/openai.yaml) is not carried because scripts/sync_codex_packaging.py owns that path in every package, and the logo assets are referenced only by that metadata."
+    },
+    {
+      "source_path": "skills/swiftui-expert-skill/assets/logo.svg",
+      "reason": "The upstream Codex skill metadata (agents/openai.yaml) is not carried because scripts/sync_codex_packaging.py owns that path in every package, and the logo assets are referenced only by that metadata."
+    }
+  ],
+  "files": [
+    {
+      "path": "LICENSE",
+      "classification": "upstream-byte-copy",
+      "source_path": "LICENSE",
+      "sha256": "8f5fd8e5cddb015b5627e45e68b256356586144288a4a0a3db87e38bcb0c9155"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/SKILL.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/SKILL.md",
+      "sha256": "6fa1d5188176628a00e7f032298e640f5191185904e305983cc8a2fa6e2c31d5"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/accessibility-patterns.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/accessibility-patterns.md",
+      "sha256": "bb942dd3b31fa24aa051943a6b7754a2de45a263dda0da3ac9dc2c7ce43b14d2"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/animation-advanced.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/animation-advanced.md",
+      "sha256": "ed395dcc1d26730dd45b166e98442cac008ab4714de70b32f41b23b7a995e8e5"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/animation-basics.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/animation-basics.md",
+      "sha256": "5c6e8911c4011d772db061d3438ec07491bf1c467ab87af4d56e21720a189c9f"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/animation-transitions.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/animation-transitions.md",
+      "sha256": "20e5685f50588a48816d2f8d475db82109c528bf603c4a54f4a545f1b914f896"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/charts-accessibility.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/charts-accessibility.md",
+      "sha256": "772d1c1099a5cc7eef172a206ae60c9269da5d8b6c6a1f885854a1b04f6f619b"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/charts.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/charts.md",
+      "sha256": "32dd76aae9ccfafa817bb5d6862e509ee3966d40653ab28d715348b3859c3158"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/document-apps.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/document-apps.md",
+      "sha256": "fc392cf67384f3b4ac9be81c49560b7454d0455adef08d75da11779618d3fb1c"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/environment-patterns.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/environment-patterns.md",
+      "sha256": "7831c785cd76979075c42efc1ddc2b7a5e4e49c77cd80a7d6887562cd38bf6a5"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/focus-patterns.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/focus-patterns.md",
+      "sha256": "35e411675ba93ce92b9b652c804d8349b7f693a9928017b201ae802077e73ab6"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/image-optimization.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/image-optimization.md",
+      "sha256": "1b2fd159a815e4afdf6288341d3a377aa0b5f8d8fc4551c73409bd64228fb806"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/iphone-duo.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/iphone-duo.md",
+      "sha256": "f1129c5806860b0d66c9855ab10e964f75c24a98fd8702c1510f64ba4ec2c19f"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/latest-apis.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/latest-apis.md",
+      "sha256": "efc6fc0b133dc0c6c762a65d0c02845d8e6acdb127264978dda7f289db53c802"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/layout-best-practices.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/layout-best-practices.md",
+      "sha256": "95b8b6df0111301d4ea75c5db7b6eed2cb01bf69c4468b1cde5ef8f90f3298b7"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/liquid-glass.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/liquid-glass.md",
+      "sha256": "a96ff9cbd81c37ab268cdba9971b80e7ca7c2e75a141582c60ee78fa334ae89e"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/list-patterns.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/list-patterns.md",
+      "sha256": "2002b89b5c869e54b69f4ab3e61f9a3d715fd6b56a1d5284fe900dc2353f0537"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/localization.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/localization.md",
+      "sha256": "55f5831a3c319fa77997ff164c97051fcc2208f5e9321d1cecb11a0b8473fe5b"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/macos-scenes.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/macos-scenes.md",
+      "sha256": "ac464e1f81b97638d799b1482196b553e85a27d7599fe5d571f8e9dad37d1fdf"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/macos-views.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/macos-views.md",
+      "sha256": "a82101901fadee2f6cf7b1400fedaea73bab0a07f5aafef38631cdaeee6af63d"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/macos-window-styling.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/macos-window-styling.md",
+      "sha256": "0c9fc677599d5488e9c58a05d6a5a4a61001d439db4cf7626c222601493437bf"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/modifier-patterns.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/modifier-patterns.md",
+      "sha256": "24d08e954398da0787e8dbac764bb20c53447e33260cf890c025fc915c2037cc"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/performance-patterns.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/performance-patterns.md",
+      "sha256": "2e2643503ae283f2a99f31b5a97abbf141d15c61f1c6271640cfef9333940818"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/previews.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/previews.md",
+      "sha256": "fdf50f169607ddb7e9c03218957df2b2d733e211f591ac86c99816ca058ede01"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/scroll-patterns.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/scroll-patterns.md",
+      "sha256": "a85f576ef2bce2d9128b92d8aad7c72348ebeb70bb3acf0184359414d156b850"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/sheet-navigation-patterns.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/sheet-navigation-patterns.md",
+      "sha256": "48349b929e54bf2bbc7213cc20af8bb56d2bfa5de452b58a3ea9056dbb2d8ef6"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/soft-deprecation.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/soft-deprecation.md",
+      "sha256": "ac907d3729e75747c6b19e9cc6a911337c05b8ff1c25695495ce7cda9d2f5548"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/state-management.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/state-management.md",
+      "sha256": "48e51e8adedb0183c72c156a19aea5503014ebc159da4bb9a4a1359336048b33"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/styled-text-editing.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/styled-text-editing.md",
+      "sha256": "f8dc9bb560107ff8f9e286e3876929f0285c2548195e0c7dda0daa6de70e58fd"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/text-patterns.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/text-patterns.md",
+      "sha256": "26b960e9c8c7f5e15e9b2e297b6bd36eb872ec4ab8a0a84f61aa9c64d50191b8"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/toolbar-patterns.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/toolbar-patterns.md",
+      "sha256": "e57a64be79177888325ece20a4f7cf74d0b2d8d7793b7a2cf8f20ed347bfb1a1"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/trace-analysis.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/trace-analysis.md",
+      "sha256": "9f918c023bacf90595b6b078ecf5d62d8df3a4493cd4f2b3ca87f5361144e95d"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/trace-recording.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/trace-recording.md",
+      "sha256": "26fa85302340800af67cb89902c1c95920f387f8d0fafd08cc97ecc19f43fbfc"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/view-structure.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/view-structure.md",
+      "sha256": "9e38aebe65bb9576ee6d2a41613943f7f790783c3fd795d23850e2158035df1d"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/references/webkit-integration.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/references/webkit-integration.md",
+      "sha256": "73a893af77b52c05b3ea8e3e378c82bb9066cb887a2ab7485ec128bb95ba9541"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/scripts/analyze_trace.py",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/scripts/analyze_trace.py",
+      "sha256": "28b18e2084d22ed43405de44798941c07443f5cd7b828e243a073546814b8519"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/scripts/instruments_parser/__init__.py",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/scripts/instruments_parser/__init__.py",
+      "sha256": "fdf7c99bed236e0fb71524b155be864a00a71af4997d6848c6c33f49fce62861"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/scripts/instruments_parser/causes.py",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/scripts/instruments_parser/causes.py",
+      "sha256": "cf6e067e5f47130562522ed27ca4f2551d0b2de669b5063db950e220e19cbd1f"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/scripts/instruments_parser/correlate.py",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/scripts/instruments_parser/correlate.py",
+      "sha256": "c4bd0c6d14cc96e03cf058ae134c661ace6de5d9b95d417e742278a9c86d064b"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/scripts/instruments_parser/events.py",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/scripts/instruments_parser/events.py",
+      "sha256": "e389fed14c398732aadb04bddeed399d4856eca24741396e3c845d4a4a95be57"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/scripts/instruments_parser/hangs.py",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/scripts/instruments_parser/hangs.py",
+      "sha256": "af779727b7342186606021acad8f38dfb88778ee068a95d0a9b119f415bc5162"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/scripts/instruments_parser/hitches.py",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/scripts/instruments_parser/hitches.py",
+      "sha256": "39c4a6d96fa4447709eeff98f033a2a6cac1a70b205fd543b7711e1d4759dd2f"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/scripts/instruments_parser/summary.py",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/scripts/instruments_parser/summary.py",
+      "sha256": "dc856a29008aa2218cf30fc82db133f75efc1f67580b27fb3077f17ccc365296"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/scripts/instruments_parser/swiftui.py",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/scripts/instruments_parser/swiftui.py",
+      "sha256": "f499b222b24c2129208284ccc61d6d0ac27bfe67831a5f7db51848f83d20fdd5"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/scripts/instruments_parser/time_profiler.py",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/scripts/instruments_parser/time_profiler.py",
+      "sha256": "dd3ab3f6e8e41b8ad00bbbd38ac96ada12a945bd82e51c923ac912fc46bff9b6"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/scripts/instruments_parser/xctrace.py",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/scripts/instruments_parser/xctrace.py",
+      "sha256": "aea84c39cb9edc4e28ed3e57a974bd2d88097e0bc8985f46231ab569595441fb"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/scripts/instruments_parser/xml_utils.py",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/scripts/instruments_parser/xml_utils.py",
+      "sha256": "f0f4476f0f1f0ce9ad5779509b59c2c77b0f7438a57d358aa76e715e7a23b4d6"
+    },
+    {
+      "path": "skills/swiftui-expert-skill/scripts/record_trace.py",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/swiftui-expert-skill/scripts/record_trace.py",
+      "sha256": "7d9c33de1146a274f6ca45790a25f4421ea697893e18a0a6b2ccfb401e245891"
+    },
+    {
+      "path": ".claude-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": ".codex-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "README.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "plugin.json",
+      "classification": "target-owned"
+    }
+  ]
+}

@@ -1446,12 +1446,17 @@ class PostSagaE2ERolloutTest(unittest.TestCase):
     def _broken_doc_links(self) -> list[str]:
         errors: list[str] = []
         roots = [self.repo / "plugins", self.repo / "docs"]
+        # The repository gate does not judge links inside verified upstream text,
+        # and this walk restates the gate's link check, so it skips the same files.
+        upstream = check_repo.verified_upstream_files(self.repo)
         for root in roots:
             for document in sorted(root.rglob("*.md")):
                 relative = document.relative_to(self.repo)
                 if any(part in check_repo.MODULE_SOURCE_PRUNED_DIRECTORY_NAMES for part in relative.parts):
                     continue
                 if relative.as_posix() == "docs/engineering-journal/ARCHIVE.md":
+                    continue
+                if relative.as_posix() in upstream:
                     continue
                 text = document.read_text(encoding="utf-8")
                 for match in check_repo.MARKDOWN_LINK.finditer(text):
