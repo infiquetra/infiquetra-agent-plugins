@@ -572,6 +572,7 @@ class ReconcilerTest(WorkspaceCase):
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertIsNone(document["run_id"])
 
+
     def test_skips_dirty_or_customized_shadow_and_restores_staged_backup_on_install_failure(self):
         galdris = self.checkout("galdris", "infiquetra/galdris")
         names = ("game-feel", "audio-design", "save-systems")
@@ -594,37 +595,47 @@ class ReconcilerTest(WorkspaceCase):
 
         original = placements()
 
+        # A dirty copy and a customized copy are skipped. The installer would refuse the
+        # checkout while they remain, so the clean copy is not staged either.
         result, report = self.execute(manifest=manifest)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIsNone(report["run_id"])
+        self.assertEqual(snapshot(self.workspace), before)
         states = self.states(report, "galdris")
         self.assertEqual({name: states[name] for name in names},
                          {"game-feel": "skipped", "audio-design": "skipped",
-                          "save-systems": "applied"})
+                          "save-systems": "blocked"})
         details = {e["skill"]: e["detail"] for e in report["checkouts"][0]["entries"]}
         self.assertIn("git status reports uncommitted changes", details["game-feel"])
         self.assertIn("--allow-dirty-shadow", details["game-feel"])
         self.assertIn("lacks the expected marker 'license: MIT'", details["audio-design"])
-        self.assertEqual((galdris / ".agents/skills/game-feel/SKILL.md").read_text(), edited)
-        self.assertTrue((galdris / ".agents/skills/audio-design/SKILL.md").is_file())
-        self.assertFalse(os.path.lexists(galdris / ".claude/skills/save-systems"))
+        self.assertIn("the installer would refuse this checkout", details["save-systems"])
         # The marker guard is not the dirty guard: the flag does not override it.
         forced = self.reconcile("--json", "--allow-dirty-shadow", manifest=manifest)
         forced_states = self.states(json.loads(forced.stdout), "galdris")
         self.assertEqual((forced_states["game-feel"], forced_states["audio-design"]),
-                         ("pending", "skipped"))
+                         ("blocked", "skipped"))
 
-        # The installer refuses the copies that were skipped, so the run is undone.
-        failed = self.install("--execute")
-        self.assertEqual(failed.returncode, 1)
-        self.assertIn("refusing to replace", failed.stderr)
-        restored = self.reconcile("--restore", report["run_id"])
-        self.assertEqual(restored.returncode, 0, restored.stderr)
-        self.assertEqual(snapshot(self.workspace), before)
-
-        # Second attempt: move all three, let the installer finish, then undo that too.
+        # With the shipped manifest and the flag, all three are staged.
         result, report = self.execute("--allow-dirty-shadow")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual({self.states(report, "galdris")[name] for name in names}, {"applied"})
+        self.assertFalse(os.path.lexists(galdris / ".claude/skills/save-systems"))
+
+        # The installer then fails for a reason nobody could plan for, so the run is undone.
+        settings = galdris / ".claude/settings.json"
+        settings.write_text("{ not json", encoding="utf-8")
+        failed = self.install("--execute")
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn("is not valid JSON", failed.stderr)
+        restored = self.reconcile("--restore", report["run_id"])
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        settings.unlink()
+        self.assertEqual(snapshot(self.workspace), before)
+
+        # Second attempt: the installer finishes, and the run is still undone losslessly.
+        result, report = self.execute("--allow-dirty-shadow")
+        self.assertEqual(result.returncode, 0, result.stderr)
         installed = self.install("--execute")
         self.assertEqual(installed.returncode, 0, installed.stderr)
         catalog_copy = ROOT / "plugins/vendor-gamedev-skills/skills/game-feel/SKILL.md"
@@ -737,6 +748,149 @@ class ReconcilerTest(WorkspaceCase):
                 self.assertIn("is a symlink", result.stderr)
                 self.assertEqual(snapshot(self.scratch), before)
 
+
+    def test_a_declared_skill_document_that_is_a_link_refuses_the_whole_run(self):
+        arcade = self.workspace / "personal_arcade"
+        arcade.mkdir()
+        self.skill(arcade, "agents", "puzzle")
+        linked = arcade / ".agents/skills/unreal-niagara"
+        linked.mkdir()
+        (self.outside / "SKILL.md").write_text(skill_text("unreal-niagara"), encoding="utf-8")
+        os.symlink(self.outside / "SKILL.md", linked / "SKILL.md")
+        before = snapshot(self.scratch)
+        for mode in ((), ("--check",), ("--execute",), ("--execute", "--allow-dirty-shadow")):
+            with self.subTest(mode=mode):
+                result = self.reconcile(*mode)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn("is a symlink", result.stderr)
+                self.assertEqual(snapshot(self.scratch), before)
+
+    def test_untracked_files_count_as_dirty_even_when_git_is_told_to_hide_them(self):
+        android = self.checkout("caliber-android", "infiquetra/caliber-android")
+        shadow = self.shadow(android, "kotlin-tooling-agp9-migration")
+        self.commit(android)
+        subprocess.run(["git", "-C", str(android), "config", "status.showUntrackedFiles", "no"],
+                       check=True)
+        (shadow / "draft.md").write_text("An untracked draft.\n", encoding="utf-8")
+        hidden = subprocess.run(["git", "-C", str(android), "status", "--porcelain"],
+                                capture_output=True, text=True, check=True)
+        self.assertEqual(hidden.stdout, "")
+        before = snapshot(self.workspace)
+
+        result, document = self.execute()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.states(document, "caliber-android"),
+                         {"agp-9-upgrade": "done", "wear-compose-m3": "done",
+                          "kotlin-tooling-agp9-migration": "skipped"})
+        self.assertEqual(snapshot(self.workspace), before)
+        self.assertIn("draft.md", self.reconcile().stderr)
+
+        result, document = self.execute("--allow-dirty-shadow")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        staged = (android / BACKUP_ROOT / document["run_id"]
+                  / "payload/.agents/skills/kotlin-tooling-agp9-migration/draft.md")
+        self.assertEqual(staged.read_text(encoding="utf-8"), "An untracked draft.\n")
+
+    def test_a_first_party_repair_never_moves_or_replaces_a_dirty_placement(self):
+        engine = self.checkout("ai-native-engine", "infiquetra/ai-native-engine")
+        foundry = self.skill(engine, "cursor", "asset-foundry")
+        console = self.checkout("infiquetra-herdr-console", "infiquetra/infiquetra-herdr-console")
+        self.skill(console, "agents", "herdr-visual-qa")
+        self.skill(console, "agents", "herdr-gpui-charts")
+        talaria = self.checkout("talaria", "infiquetra/talaria")
+        self.skill(talaria, "agents", "tui-design")
+        self.commit(engine, console, talaria)
+        # A relocation source with an uncommitted file, an identical duplicate nobody
+        # committed, and a link nobody committed. Each would be moved or replaced.
+        (foundry / "notes.md").write_text("Local notes.\n", encoding="utf-8")
+        self.skill(console, "claude", "herdr-visual-qa")
+        self.link(console, "claude", "herdr-gpui-charts",
+                  target=str(console / ".agents/skills/herdr-gpui-charts"))
+        # An in-place copy that is dirty only gains links, so it is not held back.
+        (talaria / ".agents/skills/tui-design/notes.md").write_text("Local.\n", encoding="utf-8")
+        before = snapshot(self.workspace)
+
+        result, document = self.execute()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.states(document, "ai-native-engine")["asset-foundry"], "skipped")
+        console_states = self.states(document, "infiquetra-herdr-console")
+        self.assertEqual((console_states["herdr-visual-qa"], console_states["herdr-gpui-charts"]),
+                         ("skipped", "skipped"))
+        self.assertEqual(self.states(document, "talaria")["tui-design"], "applied")
+        after = snapshot(self.workspace)
+        for relative, recorded in before.items():
+            if relative.startswith(("ai-native-engine/", "infiquetra-herdr-console/")):
+                self.assertEqual(after[relative], recorded, relative)
+        self.assertFalse((engine / ".agents").exists())
+        self.assertFalse((console / BACKUP_ROOT).exists())
+        self.assert_canonical_links(talaria, "tui-design")
+
+        result, document = self.execute("--allow-dirty-shadow")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((engine / ".agents/skills/asset-foundry/notes.md").read_text(),
+                         "Local notes.\n")
+        for name in ("herdr-visual-qa", "herdr-gpui-charts"):
+            self.assert_canonical_links(console, name)
+
+    def test_no_adoption_is_staged_while_any_installer_destination_is_occupied(self):
+        galdris = self.checkout("galdris", "infiquetra/galdris")
+        for name in ("game-feel", "audio-design"):
+            self.shadow(galdris, name)
+        self.shadow(galdris, "touch-gesture-input")
+        self.commit(galdris)
+
+        def blocked(label, expected):
+            with self.subTest(label):
+                before = snapshot(self.workspace)
+                result, document = self.execute("--allow-dirty-shadow")
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIsNone(document["run_id"])
+                states = self.states(document, "galdris")
+                self.assertEqual((states["game-feel"], states["audio-design"]),
+                                 ("blocked", "blocked"))
+                detail = next(e["detail"] for e in document["checkouts"][0]["entries"]
+                              if e["skill"] == "game-feel")
+                self.assertIn(expected, detail)
+                # The first-party repair is not an adoption, so it still ran; nothing else did.
+                self.assertEqual(states["touch-gesture-input"], "done")
+                self.assertEqual(snapshot(self.workspace), before)
+                self.assertEqual(self.install().returncode, 1)
+
+        # Let the link repair run once so later runs change nothing but adoptions.
+        collision = self.skill(galdris, "cursor", "playwright-cli")
+        first, document = self.execute()
+        self.assertEqual(first.returncode, 1, first.stderr)
+        self.assert_canonical_links(galdris, "touch-gesture-input")
+        self.assertTrue((galdris / ".agents/skills/game-feel/SKILL.md").is_file())
+
+        blocked("an unrelated directory under a catalog skill's name",
+                ".cursor/skills/playwright-cli is occupied")
+        (collision / "SKILL.md").unlink()
+        collision.rmdir()
+
+        foreign = self.link(galdris, "claude", "swiftui-expert-skill", target="../../docs")
+        blocked("a foreign link under a catalog skill's name",
+                ".claude/skills/swiftui-expert-skill is occupied")
+        foreign.unlink()
+
+        unmanaged = self.skill(galdris, "agents", "frontend-design")
+        blocked("an unmanaged copy of a catalog skill the manifest does not list",
+                ".agents/skills/frontend-design holds a copy the installer will not replace")
+        (unmanaged / "SKILL.md").unlink()
+        unmanaged.rmdir()
+
+        settings = galdris / ".claude/settings.json"
+        settings.write_text("{ not json", encoding="utf-8")
+        blocked("settings the installer cannot read", "is not valid JSON")
+        settings.unlink()
+
+        result, document = self.execute("--allow-dirty-shadow")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.states(document, "galdris")["game-feel"], "applied")
+        installed = self.install("--execute")
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        self.assertEqual(self.reconcile("--check").returncode, 0)
+
     def test_an_empty_workspace_skips_every_absent_checkout_and_exits_zero(self):
         (self.workspace / "notes.txt").write_text("not a checkout\n", encoding="utf-8")
         self.checkout("unrelated", "infiquetra/unrelated")
@@ -793,6 +947,7 @@ class RestoreTest(WorkspaceCase):
                                         manifest, reconciler.load_catalog(ROOT),
                                         reconciler.Options())
 
+
     def test_a_run_interrupted_between_steps_is_restored_from_its_journal(self):
         android = self.checkout("caliber-android", "infiquetra/caliber-android")
         for name in ("agp-9-upgrade", "wear-compose-m3", "kotlin-tooling-agp9-migration"):
@@ -800,23 +955,45 @@ class RestoreTest(WorkspaceCase):
         self.commit(android)
         before = snapshot(self.workspace)
         plan = self.plan(android, "caliber-android")
-        steps = plan.operations()
         # In manifest order: an adoption (move, remove link, expect nothing), the purge
         # (move, remove link), and the second adoption.
         adoption = ["stage", "unlink", "note-absent"]
-        self.assertEqual([step["op"] for step in steps],
+        self.assertEqual([step["op"] for step in plan.operations()],
                          [*adoption, "stage", "unlink", *adoption])
         run_id = reconciler.new_run_id()
-        run_directory, _ = reconciler.open_backup(android, run_id, plan)
-        for step in steps[:4]:
-            reconciler.apply_step(android, run_directory, step)
+        run_directory, document = reconciler.open_backup(android, run_id, plan)
+        for record in document["operations"][:4]:
+            reconciler.apply_journaled(android, run_directory, document, record)
         self.assertNotEqual(snapshot(self.workspace), before)
         journal = json.loads((run_directory / "backup-manifest.json").read_text())
-        self.assertEqual((journal["status"], len(journal["operations"])), ("staged", 8))
+        self.assertEqual(journal["status"], "staged")
+        self.assertEqual([step["state"] for step in journal["operations"]],
+                         ["applied"] * 4 + ["pending"] * 4)
 
         restored = self.reconcile("--restore", run_id)
         self.assertEqual(restored.returncode, 0, restored.stderr)
         self.assertEqual(snapshot(self.workspace), before)
+
+    def test_restore_does_not_reverse_steps_that_never_ran(self):
+        engine = self.checkout("ai-native-engine", "infiquetra/ai-native-engine")
+        self.skill(engine, "cursor", "asset-foundry")
+        self.commit(engine)
+        before = snapshot(self.workspace)
+        plan = self.plan(engine, "ai-native-engine")
+        kinds = [step["op"] for step in plan.operations()]
+        self.assertEqual(kinds, ["mkdir", "mkdir", "relocate", "mkdir", "mkdir", "link", "link"])
+        for applied in (0, 2, 3, 5, 6):
+            with self.subTest(applied=applied):
+                run_id = reconciler.new_run_id()
+                run_directory, document = reconciler.open_backup(engine, run_id, plan)
+                for record in document["operations"][:applied]:
+                    reconciler.apply_journaled(engine, run_directory, document, record)
+                # The next step was journaled as started, then the process died.
+                document["operations"][applied]["state"] = "started"
+                (run_directory / "backup-manifest.json").write_text(json.dumps(document))
+                restored = self.reconcile("--restore", run_id)
+                self.assertEqual(restored.returncode, 0, restored.stderr)
+                self.assertEqual(snapshot(self.workspace), before)
 
     def test_a_step_refuses_a_directory_that_changed_after_the_plan_was_made(self):
         android = self.checkout("caliber-android", "infiquetra/caliber-android")
@@ -856,10 +1033,151 @@ class RestoreTest(WorkspaceCase):
         self.assertIn("no longer matches its recorded digest", changed.stderr)
         self.assertFalse((arcade / ".agents/skills/puzzle").exists())
 
+
+
+    def test_restore_keeps_an_installed_copy_that_gained_local_files(self):
+        android = self.checkout("caliber-android", "infiquetra/caliber-android")
+        self.shadow(android, "wear-compose-m3")
+        engine = self.checkout("ai-native-engine", "infiquetra/ai-native-engine")
+        self.skill(engine, "cursor", "game-feel")
+        self.commit(android, engine)
+        result, document = self.execute()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        run_id = document["run_id"]
+        self.assertEqual(self.install("--execute").returncode, 0)
+        # Running a bundled script leaves bytecode beside the installed copy.
+        caches = [android / ".agents/skills/wear-compose-m3/__pycache__",
+                  engine / ".agents/skills/game-feel/__pycache__"]
+        for cache in caches:
+            cache.mkdir()
+            (cache / "local.pyc").write_bytes(b"local bytes")
+
+        kept = self.reconcile("--restore", run_id)
+        self.assertEqual(kept.returncode, 1, kept.stdout)
+        self.assertIn("neither the original nor the catalog copy", kept.stderr)
+        for cache in caches:
+            self.assertEqual((cache / "local.pyc").read_bytes(), b"local bytes")
+        # A path that was empty before the run keeps the changed copy and says so.
+        self.assertIn("left .agents/skills/game-feel in place", kept.stdout)
+        self.assertEqual((engine / ".cursor/skills/game-feel/SKILL.md").read_text(),
+                         skill_text("game-feel"))
+        payload = android / BACKUP_ROOT / run_id / "payload/.agents/skills/wear-compose-m3"
+        self.assertEqual((payload / "SKILL.md").read_text(), skill_text("wear-compose-m3"))
+
+        (caches[0] / "local.pyc").unlink()
+        caches[0].rmdir()
+        restored = self.reconcile("--restore", run_id)
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        self.assertEqual((android / ".agents/skills/wear-compose-m3/SKILL.md").read_text(),
+                         skill_text("wear-compose-m3"))
+        self.assertFalse((android / BACKUP_ROOT).exists())
+
+    def test_restore_leaves_an_ignore_file_the_operator_wrote(self):
+        arcade = self.workspace / "personal_arcade"
+        arcade.mkdir()
+        self.skill(arcade, "agents", "puzzle")
+        ignore = arcade / BACKUP_ROOT / ".gitignore"
+        ignore.parent.mkdir(parents=True)
+        for text in ("# kept by the operator\n*\n", "*\n"):
+            with self.subTest(text=text):
+                ignore.write_text(text, encoding="utf-8")
+                before = snapshot(self.workspace)
+                result, document = self.execute()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                journal = json.loads((arcade / BACKUP_ROOT / document["run_id"]
+                                      / "backup-manifest.json").read_text())
+                self.assertIs(journal["created_backup_ignore"], False)
+                restored = self.reconcile("--restore", document["run_id"])
+                self.assertEqual(restored.returncode, 0, restored.stderr)
+                self.assertEqual(ignore.read_text(encoding="utf-8"), text)
+                self.assertEqual(snapshot(self.workspace), before)
+        # The file this run wrote is kept too once someone has edited it.
+        ignore.unlink()
+        result, document = self.execute()
+        ignore.write_text("*\n!keep\n", encoding="utf-8")
+        restored = self.reconcile("--restore", document["run_id"])
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        self.assertEqual(ignore.read_text(encoding="utf-8"), "*\n!keep\n")
+
+    def test_restore_moves_a_relocated_skill_back_only_when_it_is_still_that_skill(self):
+        engine = self.checkout("ai-native-engine", "infiquetra/ai-native-engine")
+        self.skill(engine, "cursor", "asset-foundry")
+        self.commit(engine)
+        before = snapshot(self.workspace)
+        canonical = engine / ".agents/skills/asset-foundry/SKILL.md"
+        for label, text in (("other bytes", skill_text("asset-foundry", "Rewritten since.\n")),
+                            ("another skill", skill_text("something-else"))):
+            with self.subTest(label):
+                result, document = self.execute()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                canonical.write_text(text, encoding="utf-8")
+                refused = self.reconcile("--restore", document["run_id"])
+                self.assertEqual(refused.returncode, 1, refused.stdout)
+                self.assertIn("is no longer the directory this run moved there", refused.stderr)
+                self.assertEqual(canonical.read_text(encoding="utf-8"), text)
+                self.assertFalse(os.path.lexists(engine / ".cursor/skills/asset-foundry"))
+                journal = engine / BACKUP_ROOT / document["run_id"] / "backup-manifest.json"
+                self.assertTrue(journal.is_file())
+                # Putting the moved bytes back lets the same restore finish.
+                canonical.write_text(skill_text("asset-foundry"), encoding="utf-8")
+                restored = self.reconcile("--restore", document["run_id"])
+                self.assertEqual(restored.returncode, 0, restored.stderr)
+                self.assertEqual(snapshot(self.workspace), before)
+
+    def test_restore_does_not_accept_another_directory_when_the_backup_is_missing(self):
+        arcade = self.workspace / "personal_arcade"
+        arcade.mkdir()
+        self.skill(arcade, "agents", "puzzle")
+        result, document = self.execute()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        run_directory = arcade / BACKUP_ROOT / document["run_id"]
+        payload = run_directory / "payload/.agents/skills/puzzle"
+        (payload / "SKILL.md").unlink()
+        payload.rmdir()
+        other = self.skill(arcade, "agents", "puzzle", body="Some other copy.\n")
+
+        refused = self.reconcile("--restore", document["run_id"])
+        self.assertEqual(refused.returncode, 1, refused.stdout)
+        self.assertIn("does not hold the original directory", refused.stderr)
+        self.assertTrue((run_directory / "backup-manifest.json").is_file())
+        self.assertIn("Some other copy.", (other / "SKILL.md").read_text())
+
+        # The original bytes at the original path are accepted as already restored.
+        (other / "SKILL.md").write_text(skill_text("puzzle"), encoding="utf-8")
+        restored = self.reconcile("--restore", document["run_id"])
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        self.assertFalse((arcade / BACKUP_ROOT).exists())
+
+    def test_restore_cleanup_never_follows_a_payload_directory_that_became_a_link(self):
+        talaria = self.checkout("talaria", "infiquetra/talaria")
+        self.shadow(talaria, "tui-design")
+        self.commit(talaria)
+        result, document = self.execute()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        run_directory = talaria / BACKUP_ROOT / document["run_id"]
+        self.assertFalse((run_directory / "payload").exists())
+        victim = self.outside / "tree/empty"
+        victim.mkdir(parents=True)
+        os.symlink(self.outside / "tree", run_directory / "payload")
+
+        refused = self.reconcile("--restore", document["run_id"])
+        self.assertEqual(refused.returncode, 1, refused.stdout)
+        self.assertIn("is a symlink", refused.stderr)
+        self.assertTrue(victim.is_dir())
+        self.assertTrue((run_directory / "backup-manifest.json").is_file())
+        # Refused before any step was reversed: the link this run made is still there.
+        self.assertTrue((talaria / ".cursor/skills/tui-design").is_symlink())
+
     def test_restore_refuses_a_run_id_or_journal_it_did_not_write(self):
         arcade = self.workspace / "personal_arcade"
         arcade.mkdir()
         self.skill(arcade, "agents", "puzzle")
+        self.skill(arcade, "agents", "game-feel")
+        self.skill(arcade, "agents", "team-notes")
+        talaria = self.checkout("talaria", "infiquetra/talaria")
+        self.skill(talaria, "agents", "tui-design")
+        android = self.checkout("caliber-android", "infiquetra/caliber-android")
+        self.skill(android, "agents", "wear-compose-m3")
         for run_id in ("../../outside", "latest", "20261205T000000Z-zzzzzzzz"):
             result = self.reconcile("--restore", run_id)
             self.assertEqual(result.returncode, 2, run_id)
@@ -869,42 +1187,132 @@ class RestoreTest(WorkspaceCase):
         self.assertEqual(missing.returncode, 2)
         self.assertIn("no checkout", missing.stderr)
 
-        run_directory = arcade / BACKUP_ROOT / run_id
-        run_directory.mkdir(parents=True)
-        journal = {
-            "schema": "infiquetra-reconcile-backup.v1", "run_id": run_id,
-            "repo_key": "personal_arcade", "created_at": "2026-12-05T00:00:00Z",
-            "status": "applied", "created_directories": [], "operations": [],
-        }
-        forged = (
-            {"op": "unlink", "path": ".claude/skills/puzzle", "target": str(self.outside)},
-            {"op": "unlink", "path": ".claude/skills/puzzle", "target": "../../../outside"},
-            {"op": "link", "path": ".claude/skills/puzzle", "target": str(self.outside)},
-            {"op": "unlink", "path": "../outside/puzzle", "target": "../../.agents/skills/puzzle"},
-            {"op": "relocate", "path": ".cursor/skills/puzzle", "target": "../outside",
-             "sha256": "0" * 64},
-            {"op": "stage", "path": ".agents/skills/puzzle", "payload": "../../../outside",
-             "sha256": "0" * 64},
-            {"op": "mkdir", "path": "../outside/made"},
-            {"op": "delete", "path": ".agents/skills/puzzle"},
-            {"op": "link", "path": ".claude/skills/puzzle",
-             "target": "../../.agents/skills/puzzle", "run": "anything"},
-        )
-        for step in forged:
-            with self.subTest(step=step):
-                (run_directory / "backup-manifest.json").write_text(
-                    json.dumps({**journal, "operations": [step]}), encoding="utf-8")
+        def journal(checkout, key, steps, **changes):
+            run_directory = checkout / BACKUP_ROOT / run_id
+            run_directory.mkdir(parents=True, exist_ok=True)
+            document = {
+                "schema": "infiquetra-reconcile-backup.v1", "run_id": run_id, "repo_key": key,
+                "created_at": "2026-12-05T00:00:00Z", "status": "applied",
+                "created_directories": [], "created_backup_ignore": False,
+                "operations": steps, **changes,
+            }
+            (run_directory / "backup-manifest.json").write_text(json.dumps(document))
+            return run_directory
+
+        def refused(label, checkout, key, step=None, **changes):
+            with self.subTest(label):
+                run_directory = journal(checkout, key, [step] if step else [], **changes)
                 before = snapshot(self.scratch)
                 result = self.reconcile("--restore", run_id)
-                self.assertEqual(result.returncode, 2, result.stderr)
-                self.assertIn("is not a backup manifest this script wrote", result.stderr)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("cannot be replayed", result.stderr)
                 self.assertEqual(snapshot(self.scratch), before)
+                (run_directory / "backup-manifest.json").unlink()
+                run_directory.rmdir()
+
+        canonical = "../../.agents/skills"
+        zero = "0" * 64
+        purge = {"skill": "puzzle", "action": "purge", "state": "applied"}
+        repair = {"skill": "tui-design", "action": "normalize-1p-symlinks", "state": "applied"}
+        adopt = {"skill": "wear-compose-m3", "action": "adopt-to-catalog", "state": "applied",
+                 "catalog_package": "vendor-android", "catalog_skill": "wear-compose-m3"}
+        staged = {"op": "stage", "path": ".agents/skills/puzzle", "sha256": zero,
+                  "payload": "payload/.agents/skills/puzzle"}
+        arcade_cases = {
+            "a purge that removes a link pointing out of the checkout":
+                {**purge, "op": "unlink", "path": ".claude/skills/puzzle",
+                 "target": str(self.outside)},
+            "a purge that removes a link climbing out of the checkout":
+                {**purge, "op": "unlink", "path": ".claude/skills/puzzle",
+                 "target": "../../../outside"},
+            "a purge that removes a link to some other directory":
+                {**purge, "op": "unlink", "path": ".claude/skills/puzzle",
+                 "target": "../../docs"},
+            "a path outside the skill directories":
+                {**purge, "op": "unlink", "path": "../outside/puzzle",
+                 "target": f"{canonical}/puzzle"},
+            "a payload outside the run directory": {**purge, **staged, "payload": "../../outside"},
+            "a digest that is not one": {**purge, **staged, "sha256": "anything"},
+            "a step kind that does not exist":
+                {**purge, "op": "delete", "path": ".agents/skills/puzzle"},
+            "a key the journal never carries": {**purge, **staged, "run": "anything"},
+            "a step state that does not exist": {**purge, **staged, "state": "done"},
+            "a step with no declared skill":
+                {"op": "stage", "path": ".agents/skills/puzzle", "sha256": zero,
+                 "payload": "payload/.agents/skills/puzzle", "state": "applied"},
+            # Bound to the manifest: each of these is well formed and names a real path.
+            "a skill the manifest does not list":
+                {**staged, "skill": "team-notes", "action": "purge", "state": "applied",
+                 "path": ".agents/skills/team-notes",
+                 "payload": "payload/.agents/skills/team-notes"},
+            "a preserved skill journaled as a purge":
+                {**staged, "skill": "game-feel", "action": "purge", "state": "applied",
+                 "path": ".agents/skills/game-feel",
+                 "payload": "payload/.agents/skills/game-feel"},
+            "a purge journaled as a link repair": {**purge, **staged,
+                                                   "action": "normalize-1p-symlinks"},
+            "a step under one skill that touches another":
+                {**purge, **staged, "path": ".agents/skills/game-feel",
+                 "payload": "payload/.agents/skills/game-feel"},
+            "a purge that journals a link":
+                {**purge, "op": "link", "path": ".claude/skills/puzzle",
+                 "target": f"{canonical}/puzzle"},
+            "a purge that carries a catalog mapping":
+                {**purge, **staged, "catalog_package": "vendor-gamedev-skills",
+                 "catalog_skill": "puzzle"},
+        }
+        for label, step in arcade_cases.items():
+            refused(label, arcade, "personal_arcade", step)
+        talaria_cases = {
+            "a link repair that restores a link pointing out of the checkout":
+                {**repair, "op": "unlink", "path": ".claude/skills/tui-design",
+                 "target": str(self.outside)},
+            "a link repair that restores a link climbing out of the checkout":
+                {**repair, "op": "unlink", "path": ".claude/skills/tui-design",
+                 "target": "../../../outside"},
+            "a link that does not point at the canonical copy":
+                {**repair, "op": "link", "path": ".claude/skills/tui-design",
+                 "target": str(self.outside)},
+            "a relocation to somewhere other than the canonical placement":
+                {**repair, "op": "relocate", "path": ".cursor/skills/tui-design",
+                 "target": ".claude/skills/tui-design", "sha256": zero,
+                 "frontmatter_name": "tui-design"},
+            "a relocation that records another frontmatter name":
+                {**repair, "op": "relocate", "path": ".cursor/skills/tui-design",
+                 "target": ".agents/skills/tui-design", "sha256": zero,
+                 "frontmatter_name": "something-else"},
+            "a link repair that stages the canonical copy":
+                {**repair, "op": "stage", "path": ".agents/skills/tui-design", "sha256": zero,
+                 "payload": "payload/.agents/skills/tui-design"},
+            "a created directory outside the skill directories":
+                {**repair, "op": "mkdir", "path": "../outside/made"},
+        }
+        for label, step in talaria_cases.items():
+            refused(label, talaria, "talaria", step)
+        android_cases = {
+            "an adoption that names another catalog package":
+                {**adopt, "op": "stage", "path": ".agents/skills/wear-compose-m3", "sha256": zero,
+                 "payload": "payload/.agents/skills/wear-compose-m3",
+                 "catalog_package": "vendor-gamedev-skills"},
+            "an adoption with no catalog mapping":
+                {"skill": "wear-compose-m3", "action": "adopt-to-catalog", "state": "applied",
+                 "op": "note-absent", "path": ".cursor/skills/wear-compose-m3"},
+        }
+        for label, step in android_cases.items():
+            refused(label, android, "caliber-android", step)
+        refused("a journal written for another repository", arcade, "talaria")
         for change in ({"run_id": "20261205T000000Z-ffffffff"}, {"status": "finished"},
-                       {"schema": "another-tool.v1"}, {"extra": True}):
-            with self.subTest(change=change):
-                (run_directory / "backup-manifest.json").write_text(
-                    json.dumps({**journal, **change}), encoding="utf-8")
-                self.assertEqual(self.reconcile("--restore", run_id).returncode, 2)
+                       {"schema": "another-tool.v1"}, {"extra": True},
+                       {"created_backup_ignore": "yes"}):
+            refused(f"a journal with {change}", arcade, "personal_arcade", **change)
+        # The same shape with nothing wrong in it is accepted, so the refusals above are
+        # about the forged field and not the fixture.
+        run_directory = journal(arcade, "personal_arcade",
+                                [{**purge, **staged, "state": "pending"}])
+        accepted = self.reconcile("--restore", run_id)
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        self.assertFalse(run_directory.exists())
+        self.assertTrue((arcade / ".agents/skills/puzzle/SKILL.md").is_file())
 
 
 class EntrypointTest(unittest.TestCase):

@@ -23,15 +23,26 @@ file declares.
 Nothing is changed unless ``--execute`` is passed; the default prints the plan
 and stops. Nothing is deleted outright either. Every directory ``--execute``
 removes is moved to ``<checkout>/.agents/.reconcile-backup/<run-id>/`` beside a
-``backup-manifest.json`` that lists each step, and ``--restore <run-id>`` puts
-the original directories and links back. Restore also removes catalog copies
-and links the installer placed afterwards, when they still match ``--catalog``.
-It does not edit ``.claude/settings.json``.
+``backup-manifest.json`` that lists each step and records each step's progress.
+``--restore <run-id>`` reverses the steps that ran and puts the original
+directories and links back. It replays only steps the migration manifest still
+declares for that repository, and it moves a directory only after checking the
+digest the journal recorded for it. Restore also removes a catalog copy or link
+the installer placed afterwards, when the whole copy still matches
+``--catalog``; a copy with anything added to it is kept and reported. It does
+not edit ``.claude/settings.json``.
+
+The installer validates every destination in a checkout before it changes any,
+so one occupied destination fails all of them. No adoption in a checkout is
+staged unless every destination of every package that targets the checkout
+would be free afterwards.
 
 A copy is left alone, with a warning, when its ``SKILL.md`` frontmatter name is
 not the one the manifest expects, when a declared marker string is missing
-from it, or when the checkout is a git checkout, ``git status`` reports changes
-under the copy, and ``--allow-dirty-shadow`` was not passed. A warning does not
+from it, or when the checkout is a git checkout, ``git status`` reports changed
+or untracked files under the copy, and ``--allow-dirty-shadow`` was not passed.
+The same git rule covers every directory or link a first-party repair moves or
+replaces. A warning does not
 fail ``--execute``; ``--check`` keeps exiting 1 until the copy is dealt with. A
 name the manifest does not list is never touched. A declared path that passes
 through a symbolic link, or a link that resolves outside its checkout, stops
@@ -116,13 +127,23 @@ OP_LINK = "link"
 OP_MKDIR = "mkdir"
 OPERATIONS = (OP_STAGE, OP_UNLINK, OP_ABSENT, OP_RELOCATE, OP_LINK, OP_MKDIR)
 
+SETTINGS_FILE = ".claude/settings.json"
+
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 RUN_ID = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 PLACEMENT_PATH = re.compile(r"\.(?:agents|claude|cursor)/skills/([A-Za-z0-9][A-Za-z0-9._-]{0,99})")
 MKDIR_PATHS = frozenset({".agents", ".claude", ".cursor", CANONICAL_DIR, *LINK_DIRS})
 STEP_KEYS = frozenset({"op", "path", "target", "payload", "sha256", "catalog_package",
-                       "catalog_skill", "skill", "action"})
+                       "catalog_skill", "frontmatter_name", "skill", "action", "state"})
+BACKUP_KEYS = frozenset({"schema", "run_id", "repo_key", "created_at", "status",
+                         "created_directories", "created_backup_ignore", "operations"})
+
+# Journal progress for one step. Restore reverses only a step that started.
+STEP_PENDING = "pending"
+STEP_STARTED = "started"
+STEP_APPLIED = "applied"
+STEP_STATES = (STEP_PENDING, STEP_STARTED, STEP_APPLIED)
 
 GIT_TIMEOUT = 60
 
@@ -483,13 +504,11 @@ def skill_document(repo: Path, directory: Path) -> tuple[str | None, str, str]:
     """``(frontmatter name, document text, problem)`` for one skill directory.
 
     A problem means the directory was not verified. The document is never
-    read through a symbolic link.
+    read through a symbolic link: a document that is one, or that sits behind
+    one, refuses the whole run.
     """
     document = directory / SKILL_DOCUMENT
-    try:
-        install_client.ensure_contained(repo, document)
-    except install_client.InstallError as exc:
-        return None, "", str(exc)
+    contained(repo, document)
     if not document.is_file():
         return None, "", f"{document} is missing"
     try:
@@ -536,12 +555,13 @@ def tree_digest(root: Path) -> str:
 def git_changes(repo: Path, relative: str) -> str:
     """Why ``git status`` does not show ``relative`` as clean, or an empty string.
 
-    Optional locks are off so the check never rewrites the index, and the
-    file-system monitor is off so a checkout's own configuration cannot start
-    a program.
+    Untracked files are requested explicitly, because a checkout may set
+    ``status.showUntrackedFiles=no``. Optional locks are off so the check never
+    rewrites the index, and the file-system monitor is off so a checkout's own
+    configuration cannot start a program.
     """
     command = ["git", "-c", "core.fsmonitor=false", "-C", str(repo),
-               "status", "--porcelain", "--", relative]
+               "status", "--porcelain", "-uall", "--", relative]
     environment = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
     try:
         result = subprocess.run(command, capture_output=True, text=True, check=False,
@@ -608,10 +628,24 @@ def _stage(placement: Placement, entry: Entry) -> dict:
     return step
 
 
+def _git_problem(repo: Path, relative: str, options: Options) -> str:
+    """Why git says ``relative`` must not be moved or replaced, or an empty string."""
+    if options.allow_dirty or not (repo / ".git").exists():
+        return ""
+    changes = git_changes(repo, relative)
+    if not changes:
+        return ""
+    return f"{relative}: {changes}; pass --allow-dirty-shadow to move it anyway"
+
+
 def _verify_directory(
-    repo: Path, entry: Entry, placement: Placement, options: Options, *, removing: bool
+    repo: Path, entry: Entry, placement: Placement, options: Options, *, moving: bool
 ) -> str:
-    """Why this directory must be left alone, or an empty string."""
+    """Why this directory must be left alone, or an empty string.
+
+    ``moving`` is true for a directory the plan moves or replaces, which also
+    has to be clean in git.
+    """
     name, text, problem = skill_document(repo, placement.path)
     if problem:
         return f"{placement.relative} is not a verified skill ({problem})"
@@ -626,11 +660,7 @@ def _verify_directory(
             f"{placement.relative}/{SKILL_DOCUMENT} lacks the expected marker {missing[0]!r}; "
             "the copy looks customized"
         )
-    if removing and not options.allow_dirty and (repo / ".git").exists():
-        changes = git_changes(repo, placement.relative)
-        if changes:
-            return f"{placement.relative}: {changes}; pass --allow-dirty-shadow to move it anyway"
-    return ""
+    return _git_problem(repo, placement.relative, options) if moving else ""
 
 
 def _adoption_block(entry: Entry, slug: str, catalog: Catalog) -> str:
@@ -690,7 +720,7 @@ def plan_removal(
                 steps.append(step)
             continue
         if placement.kind == "directory":
-            problem = _verify_directory(repo, entry, placement, options, removing=True)
+            problem = _verify_directory(repo, entry, placement, options, moving=True)
             if problem:
                 return EntryResult(entry.skill, entry.action, SKIPPED, problem)
             steps.append(_stage(placement, entry))
@@ -736,7 +766,7 @@ def plan_normalize(
     steps: list[dict] = []
     relocated: Placement | None = None
     if canonical.kind == "directory":
-        problem = _verify_directory(repo, entry, canonical, options, removing=False)
+        problem = _verify_directory(repo, entry, canonical, options, moving=False)
         if problem:
             return skipped(problem)
         source = canonical
@@ -745,14 +775,15 @@ def plan_normalize(
         if not copies:
             return skipped(f"no directory holds {entry.skill}; only links or files were found")
         for copy in copies:
-            problem = _verify_directory(repo, entry, copy, options, removing=False)
+            problem = _verify_directory(repo, entry, copy, options, moving=True)
             if problem:
                 return skipped(problem)
         relocated = source = copies[0]
         steps.extend({"op": OP_MKDIR, "path": parent}
                      for parent in _missing_parents(repo, canonical.relative))
         steps.append({"op": OP_RELOCATE, "path": relocated.relative, "target": canonical.relative,
-                      "sha256": tree_digest(relocated.path)})
+                      "sha256": tree_digest(relocated.path),
+                      "frontmatter_name": entry.expected_name})
     else:
         return skipped(f"{canonical.relative} is not a directory")
     source_digest = tree_digest(source.path)
@@ -770,10 +801,13 @@ def plan_normalize(
             if os.path.realpath(link.path) != os.path.realpath(canonical.path):
                 return skipped(f"{link.relative} is a symbolic link to {link.target!r}, which is "
                                f"not {canonical.relative}")
+            problem = _git_problem(repo, link.relative, options)
+            if problem:
+                return skipped(problem)
             steps.append({"op": OP_UNLINK, "path": link.relative, "target": link.target})
             steps.append(make_link)
         elif link.kind == "directory":
-            problem = _verify_directory(repo, entry, link, options, removing=False)
+            problem = _verify_directory(repo, entry, link, options, moving=True)
             if problem:
                 return skipped(problem)
             if tree_digest(link.path) != source_digest:
@@ -843,6 +877,90 @@ def _unlisted(repo: Path, slug: str, declared: set[str], catalog: Catalog) -> li
     return result
 
 
+def _installer_settings(repo: Path, catalog: Catalog) -> tuple[dict, str]:
+    """``(enabledPlugins, marketplace name)``, or InstallError as the installer raises it."""
+    settings = repo / SETTINGS_FILE
+    install_client.ensure_contained(repo, settings)
+    document = install_client.read_repo_settings(settings)
+    markets = document.get("extraKnownMarketplaces", {})
+    enabled = document.get("enabledPlugins", {})
+    if not isinstance(markets, dict) or not isinstance(enabled, dict):
+        raise install_client.InstallError(
+            f"{settings}: extraKnownMarketplaces and enabledPlugins must be objects"
+        )
+    market = install_client.marketplace_name(catalog.root)
+    if market in markets and not (
+        isinstance(markets[market], dict)
+        and install_client.registration_is_catalog(markets[market], catalog.root)
+    ):
+        raise install_client.InstallError(
+            f"{settings}: {market} already names a different marketplace"
+        )
+    return enabled, market
+
+
+def installer_blocks(repo: Path, slug: str, catalog: Catalog, steps: list[dict]) -> list[str]:
+    """Every reason the installer would refuse this checkout once ``steps`` have run.
+
+    The installer validates every destination of every package that targets a
+    checkout before it changes anything, so one occupied destination fails all
+    of them. This mirrors ``install_client.repo_install_actions`` against the
+    state the planned steps leave behind.
+    """
+    packages = [catalog.packages[name] for name in sorted(catalog.packages)
+                if slug and slug in catalog.targets.get(name, frozenset())]
+    if not packages:
+        return []
+    try:
+        enabled, market = _installer_settings(repo, catalog)
+    except install_client.InstallError as exc:
+        return [str(exc)]
+    after: dict[str, str] = {}
+    for step in steps:
+        if step["op"] in (OP_STAGE, OP_UNLINK):
+            after[step["path"]] = "absent"
+        elif step["op"] == OP_RELOCATE:
+            after[step["path"]] = "absent"
+            after[step["target"]] = "occupied"
+        elif step["op"] == OP_LINK:
+            after[step["path"]] = "link"
+    blocks: list[str] = []
+    seen: set[str] = set()
+    for package in packages:
+        for source in package.skills:
+            name = source.name
+            if name in seen:
+                blocks.append(f"more than one package for this checkout carries a skill "
+                              f"named {name}")
+                continue
+            seen.add(name)
+            target = canonical_target(name)
+            managed_link = False
+            for harness in LINK_DIRS:
+                relative = relative_path(harness, name)
+                path = repo / relative
+                state = after.get(relative)
+                if state == "absent":
+                    continue
+                if state == "link" or (path.is_symlink() and os.readlink(path) == target):
+                    managed_link = True
+                elif _lexists(path):
+                    blocks.append(f"{relative} is occupied by something the installer will "
+                                  "not replace")
+            relative = relative_path(CANONICAL_DIR, name)
+            path = repo / relative
+            state = after.get(relative)
+            if state == "absent" or (state is None and not _lexists(path)):
+                continue
+            if state is None and _is_real_directory(path):
+                if install_client.repo_skill_matches(source, path):
+                    continue
+                if managed_link and enabled.get(f"{package.name}@{market}") is True:
+                    continue
+            blocks.append(f"{relative} holds a copy the installer will not replace")
+    return blocks
+
+
 def plan_checkout(
     repo: Path, repository: Repository, slug: str, manifest: Manifest,
     catalog: Catalog, options: Options,
@@ -874,6 +992,18 @@ def plan_checkout(
             kept.append(step)
         result.operations = kept
         plan.results.append(result)
+    adoptions = [result for result in plan.results
+                 if result.action == ADOPT and result.state == PENDING]
+    if adoptions:
+        # The installer is all or nothing for a checkout, so the adoptions are too.
+        blocks = installer_blocks(repo, slug, catalog, plan.operations())
+        if blocks:
+            more = f" (and {len(blocks) - 1} more)" if len(blocks) > 1 else ""
+            for result in adoptions:
+                result.state = BLOCKED
+                result.detail = (f"the installer would refuse this checkout: {blocks[0]}{more}; "
+                                 "no adoption was staged")
+                result.operations = []
     plan.unlisted = _unlisted(repo, slug, set(entries), catalog)
     return plan
 
@@ -924,7 +1054,8 @@ def open_backup(repo: Path, run_id: str, plan: CheckoutPlan) -> tuple[Path, dict
             os.mkdir(path)
             created.append(relative)
     ignore = root / BACKUP_IGNORE
-    if not _lexists(ignore):
+    created_ignore = not _lexists(ignore)
+    if created_ignore:
         with open(ignore, "x", encoding="utf-8") as handle:
             handle.write(BACKUP_IGNORE_TEXT)
     try:
@@ -934,7 +1065,8 @@ def open_backup(repo: Path, run_id: str, plan: CheckoutPlan) -> tuple[Path, dict
     steps = []
     for result in plan.results:
         for step in result.operations:
-            steps.append({**step, "skill": result.skill, "action": result.action})
+            steps.append({**step, "skill": result.skill, "action": result.action,
+                          "state": STEP_PENDING})
     document = {
         "schema": BACKUP_SCHEMA,
         "run_id": run_id,
@@ -942,6 +1074,7 @@ def open_backup(repo: Path, run_id: str, plan: CheckoutPlan) -> tuple[Path, dict
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "status": "staged",
         "created_directories": created,
+        "created_backup_ignore": created_ignore,
         "operations": steps,
     }
     _write_json(run_directory / BACKUP_MANIFEST, document, exclusive=True)
@@ -998,22 +1131,38 @@ def apply_step(repo: Path, run_directory: Path, step: dict) -> None:
         raise StepError(f"unknown step {kind!r}")
 
 
+def apply_journaled(repo: Path, run_directory: Path, document: dict, record: dict) -> None:
+    """Apply one journal record, saving its progress before and after the change.
+
+    A record still ``pending`` never ran. One left ``started`` may or may not
+    have run, and restore works that out from the checkout.
+    """
+    journal = run_directory / BACKUP_MANIFEST
+    record["state"] = STEP_STARTED
+    _write_json(journal, document, exclusive=False)
+    apply_step(repo, run_directory, record)
+    record["state"] = STEP_APPLIED
+    _write_json(journal, document, exclusive=False)
+
+
 def execute_plan(plan: CheckoutPlan, run_id: str) -> None:
     """Journal the plan, then apply it. Stops at the first step that fails."""
     if not plan.operations():
         return
     run_directory, document = open_backup(plan.path, run_id, plan)
+    records = iter(document["operations"])
     failed = False
     for result in plan.results:
         if not result.operations:
             continue
+        mine = [next(records) for _ in result.operations]
         if failed:
             result.state = FAILED
             result.detail = "not attempted because an earlier step failed"
             continue
         try:
-            for step in result.operations:
-                apply_step(plan.path, run_directory, step)
+            for record in mine:
+                apply_journaled(plan.path, run_directory, document, record)
         except (StepError, Refusal, OSError) as exc:
             failed = True
             result.state = FAILED
@@ -1048,9 +1197,18 @@ class CheckoutLock:
 # Restoring
 
 
+# The steps each action may journal, and the skill directories each may touch.
+JOURNAL_STEPS = {
+    PURGE: {OP_STAGE: HARNESS_DIRS, OP_UNLINK: LINK_DIRS},
+    ADOPT: {OP_STAGE: HARNESS_DIRS, OP_UNLINK: LINK_DIRS, OP_ABSENT: HARNESS_DIRS},
+    NORMALIZE: {OP_STAGE: LINK_DIRS, OP_UNLINK: LINK_DIRS, OP_RELOCATE: LINK_DIRS,
+                OP_LINK: LINK_DIRS, OP_MKDIR: ()},
+}
+
+
 def _backup_field(condition: bool, path: Path, message: str) -> None:
     if not condition:
-        raise Refusal(f"{path} is not a backup manifest this script wrote: {message}")
+        raise Refusal(f"{path} cannot be replayed: {message}")
 
 
 def _placement_field(value: object, path: Path, what: str) -> str:
@@ -1060,8 +1218,30 @@ def _placement_field(value: object, path: Path, what: str) -> str:
     return value
 
 
-def load_backup(repo: Path, run_id: str) -> dict | None:
-    """Read and validate one checkout's journal for ``run_id``. None when there is none."""
+def _declared_step(step: dict, path: Path, repository: Repository,
+                   entries: dict[str, Entry]) -> Entry:
+    """The manifest entry that licenses ``step``, or a refusal."""
+    skill = step.get("skill")
+    entry = entries.get(skill) if isinstance(skill, str) else None
+    _backup_field(entry is not None, path,
+                  f"the migration manifest declares no skill {skill!r} for {repository.key}")
+    assert entry is not None
+    _backup_field(step.get("action") == entry.action and entry.action in JOURNAL_STEPS, path,
+                  f"the migration manifest does not declare {step.get('action')!r} for "
+                  f"{repository.key}/{entry.skill}")
+    allowed = JOURNAL_STEPS[entry.action]
+    _backup_field(step["op"] in allowed, path,
+                  f"{entry.action} never journals a {step['op']} step")
+    return entry
+
+
+def load_backup(repo: Path, run_id: str, repository: Repository,
+                entries: dict[str, Entry]) -> dict | None:
+    """Read and validate one checkout's journal for ``run_id``. None when there is none.
+
+    Every step must be one the active migration manifest declares for this
+    repository: the same skill, action, placement, and catalog mapping.
+    """
     run_directory = repo / BACKUP_ROOT / run_id
     path = run_directory / BACKUP_MANIFEST
     contained(repo, path)
@@ -1072,13 +1252,13 @@ def load_backup(repo: Path, run_id: str) -> dict | None:
     except (OSError, ValueError) as exc:
         raise Refusal(f"{path} cannot be read ({exc})") from exc
     _backup_field(isinstance(document, dict), path, "it is not an object")
-    _backup_field(
-        set(document) == {"schema", "run_id", "repo_key", "created_at", "status",
-                          "created_directories", "operations"},
-        path, "its keys are not the expected set",
-    )
+    _backup_field(set(document) == BACKUP_KEYS, path, "its keys are not the expected set")
     _backup_field(document["schema"] == BACKUP_SCHEMA, path, "the schema differs")
     _backup_field(document["run_id"] == run_id, path, "the run id differs")
+    _backup_field(document["repo_key"] == repository.key, path,
+                  f"it was written for {document['repo_key']!r}, not {repository.key}")
+    _backup_field(isinstance(document["created_backup_ignore"], bool), path,
+                  "created_backup_ignore is not true or false")
     _backup_field(document["status"] in ("staged", "applied", "failed"), path,
                   "the status is not recognized")
     created = document["created_directories"]
@@ -1091,12 +1271,16 @@ def load_backup(repo: Path, run_id: str) -> dict | None:
     for step in steps:
         _backup_field(isinstance(step, dict) and step.get("op") in OPERATIONS
                       and set(step) <= STEP_KEYS, path, "an operation is not recognized")
+        _backup_field(step.get("state") in STEP_STATES, path, "a step state is not recognized")
         kind = step["op"]
+        entry = _declared_step(step, path, repository, entries)
         if kind == OP_MKDIR:
             _backup_field(step.get("path") in MKDIR_PATHS, path, "a created directory is not valid")
             continue
         relative = _placement_field(step.get("path"), path, "an operation path")
-        skill = relative.rsplit("/", 1)[1]
+        harness, skill = relative.rsplit("/", 1)
+        _backup_field(skill == entry.skill and harness in JOURNAL_STEPS[entry.action][kind], path,
+                      f"{entry.action} of {entry.skill} never touches {relative}")
         if kind == OP_STAGE:
             _backup_field(step.get("payload") == f"{PAYLOAD_DIR}/{relative}", path,
                           "a payload path is not valid")
@@ -1108,6 +1292,8 @@ def load_backup(repo: Path, run_id: str) -> dict | None:
             destination = _placement_field(step.get("target"), path, "a relocation target")
             _backup_field(destination == relative_path(CANONICAL_DIR, skill), path,
                           "a relocation target is not the canonical placement")
+            _backup_field(step.get("frontmatter_name") == entry.expected_name, path,
+                          "a relocation does not record the declared frontmatter name")
         if kind == OP_LINK:
             _backup_field(step.get("target") == canonical_target(skill), path,
                           "a link target is not canonical")
@@ -1118,10 +1304,13 @@ def load_backup(repo: Path, run_id: str) -> dict | None:
             resolved = os.path.normpath(os.path.join(repo / Path(relative).parent, target))
             _backup_field(_within(repo, Path(resolved)), path,
                           "a recorded link target resolves outside the checkout")
-        for key in ("catalog_package", "catalog_skill"):
-            value = step.get(key)
-            _backup_field(value is None or (isinstance(value, str) and NAME.fullmatch(value)),
-                          path, f"{key} is not valid")
+            _backup_field(entry.action == NORMALIZE or target == canonical_target(skill), path,
+                          "a removed link was not the canonical link")
+        carries_catalog = entry.action == ADOPT and kind in (OP_STAGE, OP_ABSENT)
+        expected = ((entry.catalog_package, entry.catalog_skill) if carries_catalog
+                    else (None, None))
+        _backup_field((step.get("catalog_package"), step.get("catalog_skill")) == expected, path,
+                      f"the catalog mapping for {entry.skill} differs from the migration manifest")
     return document
 
 
@@ -1129,12 +1318,36 @@ def _is_canonical_link(path: Path) -> bool:
     return path.is_symlink() and os.readlink(path) == canonical_target(path.name)
 
 
+def installed_tree_matches(source: Path, installed: Path) -> bool:
+    """True when ``installed`` is exactly what the installer copies from ``source``.
+
+    The installer leaves ``__pycache__`` out of its copy, so that name is
+    skipped on the catalog side only. Anything extra in the checkout, a
+    ``__pycache__`` included, is a difference.
+    """
+    if source.is_symlink() or installed.is_symlink():
+        return (source.is_symlink() and installed.is_symlink()
+                and os.readlink(source) == os.readlink(installed))
+    if source.is_file():
+        return (
+            installed.is_file()
+            and (source.stat().st_mode & 0o111) == (installed.stat().st_mode & 0o111)
+            and source.read_bytes() == installed.read_bytes()
+        )
+    if not source.is_dir() or not installed.is_dir():
+        return False
+    names = {name for name in os.listdir(source) if name != "__pycache__"}
+    return names == set(os.listdir(installed)) and all(
+        installed_tree_matches(source / name, installed / name) for name in names
+    )
+
+
 def _matches_catalog(step: dict, path: Path, catalog: Catalog) -> bool:
     package, skill = step.get("catalog_package"), step.get("catalog_skill")
     if not package or not skill:
         return False
     source = catalog.skill(package, skill)
-    return source is not None and install_client.repo_skill_matches(source, path)
+    return source is not None and installed_tree_matches(source, path)
 
 
 def _remove_installed_copy(repo: Path, path: Path) -> None:
@@ -1150,15 +1363,15 @@ def undo_step(repo: Path, run_directory: Path, step: dict, catalog: Catalog) -> 
     """
     kind = step["op"]
     path = repo / step["path"]
-    if kind == OP_MKDIR:
+    if kind == OP_MKDIR or step["state"] == STEP_PENDING:
         return ""
     contained(repo, path, allow_leaf_symlink=True)
     if kind == OP_LINK:
-        if not _lexists(path):
-            return ""
         if path.is_symlink() and os.readlink(path) == step["target"]:
             os.unlink(path)
             return f"removed link {step['path']}"
+        if not _lexists(path) or step["state"] == STEP_STARTED:
+            return ""
         raise StepError(f"{path} is no longer the link this run created")
     if kind == OP_UNLINK:
         if path.is_symlink() and os.readlink(path) == step["target"]:
@@ -1180,18 +1393,27 @@ def undo_step(repo: Path, run_directory: Path, step: dict, catalog: Catalog) -> 
     if kind == OP_RELOCATE:
         destination = repo / step["target"]
         contained(repo, destination)
-        if _is_real_directory(path) and not _lexists(destination):
-            return ""
-        if _lexists(path) or not _is_real_directory(destination):
-            raise StepError(f"{destination} cannot be moved back to {path}")
+        if not _lexists(destination):
+            if _is_real_directory(path) and tree_digest(path) == step["sha256"]:
+                return ""
+            raise StepError(f"{destination} is gone and {path} does not hold the directory "
+                            "this run moved")
+        if _lexists(path):
+            raise StepError(f"{path} is occupied, so {destination} cannot be moved back")
+        name = (skill_document(repo, destination)[0] if _is_real_directory(destination)
+                else None)
+        if name != step["frontmatter_name"] or tree_digest(destination) != step["sha256"]:
+            raise StepError(f"{destination} is no longer the directory this run moved there, "
+                            "so it was not moved back")
         os.rename(destination, path)
         return f"moved {step['target']} back to {step['path']}"
     payload = run_directory / step["payload"]
     contained(repo, payload)
     if not _lexists(payload):
-        if _is_real_directory(path):
+        if _is_real_directory(path) and tree_digest(path) == step["sha256"]:
             return ""
-        raise StepError(f"the backup of {step['path']} is missing from {run_directory}")
+        raise StepError(f"the backup of {step['path']} is missing from {run_directory} and "
+                        f"{path} does not hold the original directory")
     if not _is_real_directory(payload) or tree_digest(payload) != step["sha256"]:
         raise StepError(f"the backup of {step['path']} no longer matches its recorded digest")
     if _is_canonical_link(path):
@@ -1222,16 +1444,27 @@ def _remove_empty(path: Path) -> None:
 def _clear_run_directory(repo: Path, run_directory: Path, document: dict) -> None:
     """Remove a fully restored run, and anything this run created to hold it."""
     payload = run_directory / PAYLOAD_DIR
-    if payload.is_dir():
+    contained(repo, payload)
+    if _lexists(payload):
+        # os.walk does not follow links, and every directory is checked before it is removed.
         for directory, _, _ in os.walk(payload, topdown=False):
+            contained(repo, Path(directory))
             _remove_empty(Path(directory))
-    (run_directory / BACKUP_MANIFEST).unlink(missing_ok=True)
+    journal = run_directory / BACKUP_MANIFEST
+    contained(repo, journal)
+    journal.unlink(missing_ok=True)
     _remove_empty(run_directory)
     root = repo / BACKUP_ROOT
-    if root.is_dir() and sorted(os.listdir(root)) == [BACKUP_IGNORE]:
-        (root / BACKUP_IGNORE).unlink()
+    ignore = root / BACKUP_IGNORE
+    contained(repo, ignore, allow_leaf_symlink=True)
+    # Only the file this run wrote, still holding what it wrote, is removed.
+    if (document["created_backup_ignore"] and os.listdir(root) == [BACKUP_IGNORE]
+            and ignore.is_file() and not ignore.is_symlink()
+            and ignore.read_bytes() == BACKUP_IGNORE_TEXT.encode()):
+        ignore.unlink()
     _remove_empty(root)
-    created = [step["path"] for step in document["operations"] if step["op"] == OP_MKDIR]
+    created = [step["path"] for step in document["operations"]
+               if step["op"] == OP_MKDIR and step["state"] != STEP_PENDING]
     created.extend(item for item in document["created_directories"] if item != BACKUP_ROOT)
     for relative in sorted(set(created), key=lambda item: item.count("/"), reverse=True):
         contained(repo, repo / relative)
@@ -1241,6 +1474,8 @@ def _clear_run_directory(repo: Path, run_directory: Path, document: dict) -> Non
 def restore_checkout(repo: Path, run_id: str, document: dict, catalog: Catalog) -> list[str]:
     """Undo one checkout's journal in reverse. Raises StepError at the first conflict."""
     run_directory = repo / BACKUP_ROOT / run_id
+    # Refuse a payload root that is a link before anything is reversed.
+    contained(repo, run_directory / PAYLOAD_DIR)
     notes = []
     for step in reversed(document["operations"]):
         note = undo_step(repo, run_directory, step, catalog)
@@ -1392,20 +1627,23 @@ def run_restore(args: argparse.Namespace, workspace: Path, manifest: Manifest,
     if RUN_ID.fullmatch(run_id) is None:
         raise Refusal(f"--restore {run_id!r} is not a run id this script issues")
     matched, _ = match_checkouts(workspace, manifest)
-    found = [(repo, document) for repo, _, _ in matched
-             if (document := load_backup(repo, run_id)) is not None]
+    # Every journal is validated against the manifest before any checkout changes.
+    found = [(repo, repository) for repo, repository, _ in matched
+             if load_backup(repo, run_id, repository,
+                            manifest.entries_for(repository.key)) is not None]
     if not found:
         raise Refusal(f"no checkout in {workspace} holds a backup for run {run_id}")
     report = []
     status = 0
-    for repo, _ in found:
+    for repo, repository in found:
         entry = {"path": str(repo), "restored": [], "error": ""}
         try:
             with CheckoutLock(repo):
-                document = load_backup(repo, run_id)
+                document = load_backup(repo, run_id, repository,
+                                       manifest.entries_for(repository.key))
                 if document is not None:
                     entry["restored"] = restore_checkout(repo, run_id, document, catalog)
-        except (StepError, OSError) as exc:
+        except (StepError, Refusal, OSError) as exc:
             entry["error"] = str(exc)
             status = 1
         report.append(entry)
