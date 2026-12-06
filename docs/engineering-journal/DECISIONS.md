@@ -166,6 +166,35 @@ skill document is also unchanged: the upstream document is 406 lines and
 stays cut at a heading. Revisit if the sync tool gains a way to install a
 derived skill under its upstream plugin name.
 
+### Compile Gemini Desktop skills from a profile into untracked build output
+
+Gemini for Mac Desktop is the ninth harness in daily use, and
+`scripts/install_client.py` does not serve it: Gemini Desktop keeps each
+skill as one flat `SKILL.md` string, with no package directory beside it.
+Its copy of the `plan` skill fell behind the catalog until it was patched by
+hand on 2026-12-05. Issue #418 adds `schemas/gemini-desktop-profile.json`,
+which names the 19 enabled and 12 standby skills and the catalog skill each
+comes from, and `scripts/build_gemini_desktop_skills.py`, which compiles
+them into `build/gemini-desktop/` with a manifest of SHA-256 digests.
+`--check` compares that directory with a fresh compilation byte for byte.
+
+The compiler changes as little as it can. It sets the skill name, turns em
+and en dashes into hyphens, and rewrites the Claude plugin root variable and
+relative `plugins/<package>` paths to paths under
+`${GEMINI_CONNECTED_FOLDER}`. Every compiled document ends with a short note
+that says what that name means and where the skill's own directory is,
+because the rewritten paths mean nothing without it. A document may not pass
+350 lines. One that would must declare `"projection": "heading-trim"` in the
+profile; without that the build fails.
+
+Rejected: adding `gemini` back to the client installer, which is the retired
+Gemini CLI target and writes a package tree Gemini Desktop cannot read;
+committing the compiled output, which would let it drift from its sources
+unnoticed; and shortening a long skill by summarizing it, which is not
+repeatable and cannot be checked byte for byte. Revisit when Gemini Desktop
+can read a package directory, or when a second flat-file harness appears and
+the profile needs to name its target.
+
 ## 2026-12-02
 
 ### Claude Code and Codex run the same safety checks before tool use

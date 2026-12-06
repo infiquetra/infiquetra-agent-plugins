@@ -54,6 +54,25 @@ analyzer that never started leaves no failure entry, so only its absence shows.
 exact exit statuses it accepts and check separately that the tool finished. "Non-zero
 and explained" lets a crash pass whenever an explanation happens to be present.
 
+### Trimming at a heading keeps only as much as the longest section allows
+
+**Evidence.** Issue #418, `scripts/build_gemini_desktop_skills.py` and
+`tests/test_build_gemini_desktop_skills.py`. Three catalog skills are too long for
+the 350-line Gemini Desktop limit: `investigate` (379 lines), `playwright-cli` (371)
+and `wear-compose-m3` (391). Compiled, they are 341, 331 and 188 lines.
+
+**Mechanism.** The heading-trim projection cuts at the last heading at or before line
+340 and names the sections it left out. `investigate` and `playwright-cli` have a
+heading near that line, so each loses its last section or two. In `wear-compose-m3`
+the section "Capability 3: Component guidance" runs from line 184 to line 377 with no
+heading inside it. The last heading at or before line 340 is the one that opens that
+section, so the whole section goes and 183 source lines remain. The source is only 41
+lines over the limit, and the cut removes 208.
+
+**Generalizable rule.** A cut at a section boundary costs as much as the section that
+straddles the limit. Before relying on one, list the headings and check how far the
+nearest boundary is from the limit.
+
 ## 2026-12-02
 
 ### Shell guards need to distinguish option values, command strings, and filenames
