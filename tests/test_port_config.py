@@ -1057,5 +1057,207 @@ class InstallationTierTest(unittest.TestCase):
         self.assertNotIn("qwen", [name for body in harness["tiers"].values() for name in body["clients"]])
 
 
+def agent_skills(**source_overrides: object) -> dict:
+    """The smallest descriptor for a bare Agent Skills upstream, one field replaced."""
+    document = minimal()
+    document["source"] = {
+        "repository": "https://example.com/upstream",
+        "package_path": port_config.ROOT_PACKAGE_PATH,
+        "layout": port_config.AGENT_SKILLS_LAYOUT,
+    }
+    document["source"].update(source_overrides)
+    return document
+
+
+class AgentSkillsLayoutTest(unittest.TestCase):
+    """The four additive source fields that describe a bare Agent Skills upstream.
+
+    They are optional and schema version 5 was not bumped for them, so the
+    first thing held here is that a descriptor stating none of them reads as it
+    always did. The rest is that each field is closed: a value the
+    synchronization tool could not act on is refused where it is written.
+    """
+
+    def test_agent_skills_layout_accepts_root_dot_package_path_included_prefixes_and_pinned_version(
+        self,
+    ) -> None:
+        prefixes = {
+            "wear/wear-compose-m3": "skills/wear-compose-m3",
+            "LICENSE.txt": "LICENSE.txt",
+            "SKILL.md": "skills/blender-kiln/SKILL.md",
+        }
+        pins = {"@playwright/cli": "0.1.1", "impeccable": "2.0.0-rc.1+build.7"}
+        config = parse(
+            agent_skills(pinned_version="2026.12.05", included_prefixes=prefixes, semver_pins=pins)
+        )
+        assert config.source is not None
+        self.assertEqual(config.source.layout, port_config.AGENT_SKILLS_LAYOUT)
+        self.assertEqual(config.source.package_path, ".")
+        self.assertTrue(config.source.is_repository_root)
+        self.assertEqual(config.source.pinned_version, "2026.12.05")
+        self.assertEqual(config.source.included_prefixes, prefixes)
+        self.assertEqual(list(config.source.included_prefixes), list(prefixes))
+        self.assertEqual(config.source.semver_pins, pins)
+        # A bare upstream has no client manifest, and the layout does not ask
+        # for one.
+        self.assertIsNone(config.source.manifest_path)
+        self.assertIsNone(config.source.client_extension_dir)
+        # The root package path never yields a './'-prefixed upstream path.
+        self.assertEqual(config.source.upstream_path("SKILL.md"), "SKILL.md")
+
+    def test_a_descriptor_stating_none_of_the_new_fields_reads_as_before(self) -> None:
+        config = parse(minimal())
+        assert config.source is not None
+        self.assertEqual(config.source.layout, port_config.CLAUDE_PLUGIN_LAYOUT)
+        self.assertEqual(port_config.DEFAULT_SOURCE_LAYOUT, port_config.CLAUDE_PLUGIN_LAYOUT)
+        self.assertIsNone(config.source.pinned_version)
+        self.assertEqual(config.source.included_prefixes, {})
+        self.assertEqual(config.source.semver_pins, {})
+        self.assertFalse(config.source.is_repository_root)
+        self.assertEqual(
+            config.source.upstream_path("skills/a/SKILL.md"), "plugins/example/skills/a/SKILL.md"
+        )
+        # The class is still constructible the way a caller written before the
+        # fields existed constructs it.
+        legacy = port_config.SourceConfig("https://example.com/u", "plugins/x", None, None)
+        self.assertEqual(legacy.layout, port_config.CLAUDE_PLUGIN_LAYOUT)
+        self.assertEqual(legacy.semver_pins, {})
+        self.assertEqual(port_config.SCHEMA_VERSION, "5")
+
+    def test_every_new_source_field_is_in_the_closed_field_list(self) -> None:
+        for field in ("layout", "pinned_version", "included_prefixes", "semver_pins"):
+            self.assertIn(field, port_config.SOURCE_FIELDS)
+
+    def test_agent_skills_layout_rejects_unknown_layout_or_malformed_semver_pins(self) -> None:
+        for layout in ("agent-skill", "Agent-Skills", "", None, ["agent-skills"], 5):
+            with self.subTest(layout=layout):
+                with self.assertRaises(port_config.PortConfigError) as caught:
+                    parse(agent_skills(layout=layout, package_path="skills"))
+                self.assertIn("source.layout", str(caught.exception))
+        for pins in (
+            {"impeccable": "latest"},
+            {"impeccable": "^1.2.3"},
+            {"impeccable": "1.2"},
+            {"impeccable": "v1.2.3"},
+            {"impeccable": "1.2.3 "},
+            {"impeccable": "1.2.3\n"},
+            {"impeccable": ""},
+            {"impeccable": 1},
+            {"impeccable": None},
+            {"": "1.2.3"},
+            {"   ": "1.2.3"},
+            {"two words": "1.2.3"},
+            {"impeccable@latest": "1.2.3"},
+            ["impeccable"],
+            "impeccable@1.2.3",
+        ):
+            with self.subTest(pins=pins):
+                with self.assertRaises(port_config.PortConfigError) as caught:
+                    parse(agent_skills(semver_pins=pins))
+                self.assertIn("semver_pins", str(caught.exception))
+        # Pins are read in both layouts: a Claude plugin upstream can carry an
+        # install command too.
+        document = minimal()
+        document["source"]["semver_pins"] = {"impeccable": "1.2.3"}
+        self.assertEqual(parse(document).source.semver_pins, {"impeccable": "1.2.3"})
+        self.assertEqual(parse(agent_skills(semver_pins={})).source.semver_pins, {})
+
+    def test_a_root_package_path_is_refused_outside_the_agent_skills_layout(self) -> None:
+        for layout in (None, port_config.CLAUDE_PLUGIN_LAYOUT):
+            for package_path in (".", "./"):
+                with self.subTest(layout=layout, package_path=package_path):
+                    document = minimal()
+                    document["source"]["package_path"] = package_path
+                    if layout is not None:
+                        document["source"]["layout"] = layout
+                    with self.assertRaises(port_config.PortConfigError) as caught:
+                        parse(document)
+                    self.assertIn("repository root", str(caught.exception))
+        # In the layout that allows the root, only the one spelling is taken.
+        with self.assertRaises(port_config.PortConfigError) as caught:
+            parse(agent_skills(package_path="./"))
+        self.assertIn("spell it", str(caught.exception))
+        # Allowing the root weakens no other path rule.
+        for package_path in ("..", "../skills", "/skills", "skills/../.."):
+            with self.subTest(package_path=package_path):
+                with self.assertRaises(port_config.PortConfigError):
+                    parse(agent_skills(package_path=package_path))
+        self.assertEqual(parse(agent_skills(package_path="skills")).source.package_path, "skills")
+
+    def test_a_pinned_version_must_be_a_non_empty_string(self) -> None:
+        for value in ("", "   ", " 1.0.0", 1, ["1.0.0"]):
+            with self.subTest(value=value):
+                with self.assertRaises(port_config.PortConfigError) as caught:
+                    parse(agent_skills(pinned_version=value))
+                self.assertIn("pinned_version", str(caught.exception))
+        document = minimal()
+        document["source"]["pinned_version"] = "0.9.0"
+        self.assertEqual(parse(document).source.pinned_version, "0.9.0")
+
+    def test_included_prefixes_rejects_parent_traversal_or_absolute_paths(self) -> None:
+        for prefixes in (
+            {"../outside": "skills/a"},
+            {"skills/../../outside": "skills/a"},
+            {"/etc/passwd": "skills/a"},
+            {"skills/a": "../outside"},
+            {"skills/a": "skills/../../outside"},
+            {"skills/a": "/etc/passwd"},
+            {"": "skills/a"},
+            {"skills/a": ""},
+            {"   ": "skills/a"},
+            {"skills/a": "   "},
+            {"skills/a": None},
+            {"skills/a": ["skills/a"]},
+            {".": "skills/a"},
+            {"skills/a": "."},
+            {"./skills/a": "skills/a"},
+            {"skills/a/": "skills/a"},
+            {"skills/a": "skills//a"},
+            {"skills/a": "skills\\a"},
+            {"skills/a ": "skills/a"},
+        ):
+            with self.subTest(prefixes=prefixes):
+                with self.assertRaises(port_config.PortConfigError) as caught:
+                    parse(agent_skills(included_prefixes=prefixes))
+                self.assertIn("included_prefixes", str(caught.exception))
+
+    def test_included_prefixes_rejects_empty_duplicate_and_overlapping_mappings(self) -> None:
+        for prefixes, needle in (
+            ({}, "non-empty object"),
+            ([], "non-empty object"),
+            ("skills/a", "non-empty object"),
+            # Two upstream trees claiming one portable path, exactly or by nesting.
+            ({"wear/a": "skills/a", "phone/a": "skills/a"}, "collide"),
+            ({"wear/a": "skills/a", "wear/b": "skills/a/references"}, "collide"),
+            ({"LICENSE.txt": "LICENSE.txt", "legal": "LICENSE.txt/extra"}, "collide"),
+            # One upstream file with two destinations.
+            ({"wear": "skills/wear", "wear/a": "skills/a"}, "overlap"),
+        ):
+            with self.subTest(prefixes=prefixes):
+                with self.assertRaises(port_config.PortConfigError) as caught:
+                    parse(agent_skills(included_prefixes=prefixes))
+                self.assertIn(needle, str(caught.exception))
+        # Sibling names that merely share leading characters do not overlap.
+        accepted = {"wear/a": "skills/a", "wear/a-extra": "skills/a-extra"}
+        self.assertEqual(
+            parse(agent_skills(included_prefixes=accepted)).source.included_prefixes, accepted
+        )
+
+    def test_included_prefixes_is_refused_in_the_layout_that_ignores_it(self) -> None:
+        document = minimal()
+        document["source"]["included_prefixes"] = {"skills/a": "skills/a"}
+        with self.assertRaises(port_config.PortConfigError) as caught:
+            parse(document)
+        self.assertIn("silently did not take effect", str(caught.exception))
+
+    def test_the_descriptor_spec_documents_every_new_source_field(self) -> None:
+        spec = (ROOT / "ports" / "README.md").read_text(encoding="utf-8")
+        for field in ("layout", "pinned_version", "included_prefixes", "semver_pins"):
+            with self.subTest(field=field):
+                self.assertIn(f"`{field}`", spec)
+        for layout in port_config.SOURCE_LAYOUTS:
+            self.assertIn(f"`{layout}`", spec)
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

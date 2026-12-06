@@ -1311,8 +1311,23 @@ class MissionShapedSyncTests(SyncFixture):
             svs.GUARDED_BUNDLED_TRANSFORM_NAME,
             svs.FRONTMATTER_TRANSFORM_NAME,
             svs.PACKAGE_ROOT_MARKER_TRANSFORM_NAME,
+            svs.PIN_NPX_TRANSFORM_NAME,
+            svs.AGENT_SKILL_FRONTMATTER_TRANSFORM_NAME,
+            svs.TRIM_SKILL_TRANSFORM_NAME,
+            svs.VENDOR_SKILL_TRANSFORM_NAME,
         }
         self.assertEqual(set(svs.TRANSFORM_RULES), expected)
+        # Only the four third-party skill rules read the descriptor; every rule
+        # that predates them is still called with its two positional arguments.
+        self.assertEqual(
+            {name for name, rule in svs.TRANSFORM_RULES.items() if rule.contextual},
+            {
+                svs.PIN_NPX_TRANSFORM_NAME,
+                svs.AGENT_SKILL_FRONTMATTER_TRANSFORM_NAME,
+                svs.TRIM_SKILL_TRANSFORM_NAME,
+                svs.VENDOR_SKILL_TRANSFORM_NAME,
+            },
+        )
 
 
 # --- target-owned portable source ---------------------------------------------
@@ -2256,6 +2271,1175 @@ class MissionControlVerbSurfaceTest(unittest.TestCase):
                 checked += 1
         self.assertGreater(checked, 0, "the parser exposed no verbs at all")
 
+
+
+# --- bare Agent Skills upstreams and the third-party skill rules -----------------
+
+
+VENDOR_PACKAGE = "vendor-example"
+VENDOR_REPOSITORY = "https://example.invalid/upstream/agent-skills"
+VENDOR_PINS = {"@playwright/cli": "0.1.1", "impeccable": "2.3.4"}
+
+#: Every safety field declared empty: the fixture package ships no executable,
+#: so there is nothing for an assessment to strip, scope, or invoke.
+VENDOR_ASSESSMENT = {
+    "credential_prefixes": [],
+    "package_scripts": [],
+    "mutating_operations": [],
+    "entrypoints": [],
+    "declared_none": list(port_config.SAFETY_FIELDS),
+}
+
+
+def vendor_document(
+    *,
+    source: dict[str, object] | None = None,
+    custody: dict[str, object] | None = None,
+    installation: dict[str, object] | None = None,
+) -> dict[str, object]:
+    """A descriptor for a package derived from a bare Agent Skills upstream."""
+    document: dict[str, object] = {
+        "schema_version": port_config.SCHEMA_VERSION,
+        "package": VENDOR_PACKAGE,
+        "package_root": f"plugins/{VENDOR_PACKAGE}",
+        "source": {
+            "repository": VENDOR_REPOSITORY,
+            "package_path": port_config.ROOT_PACKAGE_PATH,
+            "layout": port_config.AGENT_SKILLS_LAYOUT,
+            **(source or {}),
+        },
+        "custody": custody or {},
+        "assessment": VENDOR_ASSESSMENT,
+        "provenance": {"dropped_reason": "Upstream JavaScript is not carried."},
+    }
+    if installation is not None:
+        document["installation"] = installation
+    return document
+
+
+def vendor_config(root: Path, **keywords: object) -> port_config.PortConfig:
+    return port_config.parse(
+        vendor_document(**keywords),  # type: ignore[arg-type]
+        root=root,
+        path=root / port_config.CONFIG_DIRECTORY_NAME / f"{VENDOR_PACKAGE}.json",
+    )
+
+
+def commit_files(directory: Path, files: dict[str, str], message: str = "fixture") -> str:
+    """Write `files` at the root of a checkout, commit them, and return the commit."""
+    directory.mkdir(parents=True, exist_ok=True)
+    if not (directory / ".git").exists():
+        git(directory, "init", "--quiet")
+    for relative, body in files.items():
+        write(directory / relative, body)
+    git(directory, "add", "--all")
+    git(directory, "commit", "--quiet", "--message", message)
+    return git(directory, "rev-parse", "HEAD").strip()
+
+
+def numbered_document(total: int, placed: dict[int, str]) -> str:
+    """A document of `total` lines with the given text at the given line numbers."""
+    lines = [f"Line {number} of the upstream skill." for number in range(1, total + 1)]
+    for number, text in placed.items():
+        lines[number - 1] = text
+    return "\n".join(lines) + "\n"
+
+
+def trim_footer(upstream_path: str, commands: tuple[str, ...] = ()) -> str:
+    footer = (
+        "\n---\n\n> Trimmed deterministically to stay within the 400-line skill budget. "
+        f"Full upstream source: {VENDOR_REPOSITORY} ({upstream_path}).\n"
+    )
+    if commands:
+        footer += ">\n> Pinned install commands from the trimmed section:\n>\n"
+        footer += "".join(f"> - `{command}`\n" for command in commands)
+    return footer
+
+
+class VendorRuleFixture(unittest.TestCase):
+    """A scratch repository root the third-party skill rules read a descriptor from."""
+
+    def setUp(self) -> None:
+        self._temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temporary.cleanup)
+        self.root = Path(self._temporary.name) / "target"
+        self.package = self.root / "plugins" / VENDOR_PACKAGE
+        self.package.mkdir(parents=True)
+
+    def config(
+        self, *, explicit_only: tuple[str, ...] = (), **source: object
+    ) -> port_config.PortConfig:
+        installation = None
+        if explicit_only:
+            # The descriptor validator only accepts an explicit-only skill the
+            # package already carries.
+            for skill in explicit_only:
+                write(self.package / "skills" / skill / "SKILL.md", "---\nname: x\n---\n")
+            installation = {"tiers": ["full"], "explicit_only_skills": list(explicit_only)}
+        return vendor_config(self.root, source=source, installation=installation)
+
+    def run_rule(
+        self,
+        name: str,
+        body: str,
+        config: port_config.PortConfig,
+        target: str = "skills/example/SKILL.md",
+        source_path: str | None = None,
+    ) -> str:
+        output = svs.TRANSFORM_RULES[name].run(
+            body.encode("utf-8"), target, config=config, source_path=source_path or target
+        )
+        return output.decode("utf-8")
+
+    def assert_refused(
+        self,
+        name: str,
+        body: str,
+        config: port_config.PortConfig,
+        needle: str,
+        target: str = "skills/example/SKILL.md",
+    ) -> None:
+        with self.assertRaises(svs.SyncError) as caught:
+            self.run_rule(name, body, config, target)
+        self.assertIn(needle, str(caught.exception))
+
+
+class PinNpxPackageVersionRuleTests(VendorRuleFixture):
+    """`pin-npx-package-version`: an `@latest` package spec becomes the audited version."""
+
+    NAME = svs.PIN_NPX_TRANSFORM_NAME
+
+    def test_pin_npx_package_version_rewrites_npx_pnpx_and_npm_global_latest_idempotently(
+        self,
+    ) -> None:
+        config = self.config(semver_pins=VENDOR_PINS)
+        body = (
+            "# Install\n"
+            "\n"
+            "npx @playwright/cli@latest install\n"
+            "npx -y impeccable@latest audit --fix\n"
+            "npx --yes impeccable@latest\n"
+            "pnpx impeccable@latest\n"
+            "npm install -g @playwright/cli@latest\n"
+            "npm i --global impeccable@latest\n"
+            "Run `npx -y impeccable@latest`.\n"
+            "    npx   -y   impeccable@latest\n"
+            "The impeccable@latest tag moves with every release.\n"
+        )
+        expected = (
+            "# Install\n"
+            "\n"
+            "npx @playwright/cli@0.1.1 install\n"
+            "npx -y impeccable@2.3.4 audit --fix\n"
+            "npx --yes impeccable@2.3.4\n"
+            "pnpx impeccable@2.3.4\n"
+            "npm install -g @playwright/cli@0.1.1\n"
+            "npm i --global impeccable@2.3.4\n"
+            "Run `npx -y impeccable@2.3.4`.\n"
+            "    npx   -y   impeccable@2.3.4\n"
+            # Prose with no package runner on the line is not an invocation.
+            "The impeccable@latest tag moves with every release.\n"
+        )
+        first = self.run_rule(self.NAME, body, config)
+        self.assertEqual(first, expected)
+        # A second application over already-pinned bytes returns them unchanged.
+        payload = first.encode("utf-8")
+        rule = svs.TRANSFORM_RULES[self.NAME]
+        self.assertIs(rule.run(payload, "skills/example/SKILL.md", config=config), payload)
+        # Deterministic: the same input always gives the same output.
+        self.assertEqual(self.run_rule(self.NAME, body, config), first)
+
+    def test_pin_npx_package_version_fails_on_unpinned_latest_and_preserves_local_probe(
+        self,
+    ) -> None:
+        config = self.config(semver_pins=VENDOR_PINS)
+        probe = "npx --no-install playwright --version\n"
+        body = "## Check\n" + probe + "npm install -g @playwright/cli@latest\n"
+        output = self.run_rule(self.NAME, body, config)
+        self.assertEqual(
+            output, "## Check\n" + probe + "npm install -g @playwright/cli@0.1.1\n"
+        )
+
+        # A matched @latest package nobody audited stops the synchronization,
+        # and the refusal names it.
+        self.assert_refused(
+            self.NAME,
+            body + "npx -y some-other-tool@latest\n",
+            config,
+            "some-other-tool",
+        )
+        # Nothing to pin and nothing already pinned: the rule was selected for
+        # a file it does nothing to.
+        self.assert_refused(self.NAME, "## Check\n" + probe, config, "no @latest invocation")
+        # An @latest spec beside a runner, in a shape the rule does not describe.
+        for line in (
+            "pnpm dlx impeccable@latest\n",
+            "npx -p impeccable@latest impeccable audit\n",
+            "bunx impeccable@latest\n",
+        ):
+            with self.subTest(line=line):
+                self.assert_refused(self.NAME, body + line, config, "does not describe")
+        # A descriptor with no pins at all has nothing to pin against.
+        self.assert_refused(self.NAME, body, self.config(), "no source.semver_pins")
+        # Called with the two bare arguments, the rule has no descriptor to read.
+        with self.assertRaises(svs.SyncError) as caught:
+            svs.TRANSFORM_RULES[self.NAME].apply(body.encode("utf-8"), "skills/example/SKILL.md")
+        self.assertIn("reads the port descriptor", str(caught.exception))
+
+    def test_a_longer_version_is_not_mistaken_for_the_pin(self) -> None:
+        """`0.1.10` is not `0.1.1`: an invocation at another version is not "already pinned"."""
+        config = self.config(semver_pins={"@playwright/cli": "0.1.1"})
+        for other in ("0.1.10", "0.1.1-rc.1", "0.1.1.4"):
+            with self.subTest(other=other):
+                self.assert_refused(
+                    self.NAME,
+                    f"npm install -g @playwright/cli@{other}\n",
+                    config,
+                    "no @latest invocation",
+                )
+
+    def test_latest_is_matched_as_a_whole_registry_tag(self) -> None:
+        """`latest.beta` is another tag: rewriting its start would emit `1.2.3.beta`."""
+        config = self.config(semver_pins={"example": "1.2.3"})
+        other_tags = (
+            "npx example@latest.beta run\n"
+            "npx -y example@latest-rc run\n"
+            "pnpx example@latest_canary run\n"
+            "npm install -g example@latest.1\n"
+        )
+        body = other_tags + "Then run npx example@latest.\nnpx example@latest... and so on\n"
+        expected = other_tags + "Then run npx example@1.2.3.\nnpx example@1.2.3... and so on\n"
+        output = self.run_rule(self.NAME, body, config)
+        self.assertEqual(output, expected)
+        self.assertNotIn("1.2.3.beta", output)
+        self.assertEqual(self.run_rule(self.NAME, output, config), output)
+        # The composite rule shares the rewrite, so it leaves the other tags alone too.
+        document = "---\nname: example\ndescription: x\n---\n" + body
+        self.assertEqual(
+            self.run_rule(svs.VENDOR_SKILL_TRANSFORM_NAME, document, config),
+            "---\nname: example\ndescription: x\n---\n" + expected,
+        )
+        # A file whose only spec is another tag holds nothing this rule pins.
+        self.assert_refused(self.NAME, other_tags, config, "no @latest invocation")
+
+
+VENDOR_FRONTMATTER_SOURCE = (
+    "---\n"
+    "name: Impeccable Design\n"
+    "description: >\n"
+    "  Polish an interface.\n"
+    "  Second line.\n"
+    "version: 2.1.0\n"
+    "user-invocable: true\n"
+    'argument-hint: "[target]"\n'
+    "license: Apache-2.0\n"
+    "compatibility:\n"
+    "  - claude\n"
+    "when_to_use: |\n"
+    "  When the page looks bland.\n"
+    "---\n"
+    "\n"
+    "# Body\n"
+    "\n"
+    "version: not frontmatter\n"
+)
+
+VENDOR_FRONTMATTER_OUTPUT = (
+    "---\n"
+    "name: impeccable\n"
+    "description: >\n"
+    "  Polish an interface.\n"
+    "  Second line.\n"
+    "metadata:\n"
+    "  version: 2.1.0\n"
+    "  user-invocable: true\n"
+    '  argument-hint: "[target]"\n'
+    "  compatibility:\n"
+    "    - claude\n"
+    "  when_to_use: |\n"
+    "    When the page looks bland.\n"
+    "license: Apache-2.0\n"
+    "disable-model-invocation: true\n"
+    "---\n"
+    "\n"
+    "# Body\n"
+    "\n"
+    "version: not frontmatter\n"
+)
+
+
+class AgentSkillFrontmatterRuleTests(VendorRuleFixture):
+    """`normalize-agent-skill-frontmatter`: third-party frontmatter the gate accepts."""
+
+    NAME = svs.AGENT_SKILL_FRONTMATTER_TRANSFORM_NAME
+    TARGET = "skills/impeccable/SKILL.md"
+
+    def test_normalize_agent_skill_frontmatter_folds_extra_keys_and_sets_explicit_only(
+        self,
+    ) -> None:
+        config = self.config(explicit_only=("impeccable",))
+        output = self.run_rule(self.NAME, VENDOR_FRONTMATTER_SOURCE, config, self.TARGET)
+        self.assertEqual(output, VENDOR_FRONTMATTER_OUTPUT)
+
+        # The repository gate reads the result as conforming frontmatter.
+        fields = check_repo.read_frontmatter(output)
+        assert fields is not None
+        self.assertLessEqual(set(fields), set(check_repo.SKILL_FRONTMATTER_FIELDS))
+        self.assertEqual(fields["name"], "impeccable")
+        self.assertEqual(fields["disable-model-invocation"], "true")
+        self.assertEqual(fields["description"], "Polish an interface. Second line.")
+        # The body is carried verbatim, including a line that looks like a key.
+        self.assertEqual(output.split("---\n", 2)[2], VENDOR_FRONTMATTER_SOURCE.split("---\n", 2)[2])
+
+        # Idempotent: a second application returns the very same bytes.
+        payload = output.encode("utf-8")
+        rule = svs.TRANSFORM_RULES[self.NAME]
+        self.assertIs(rule.run(payload, self.TARGET, config=config), payload)
+
+    def test_a_skill_the_descriptor_does_not_list_gains_no_switch(self) -> None:
+        output = self.run_rule(self.NAME, VENDOR_FRONTMATTER_SOURCE, self.config(), self.TARGET)
+        self.assertEqual(
+            output, VENDOR_FRONTMATTER_OUTPUT.replace("disable-model-invocation: true\n", "")
+        )
+        # An upstream switch the descriptor does not list is left for the
+        # repository gate to report, never quietly removed.
+        marked = VENDOR_FRONTMATTER_SOURCE.replace(
+            "license: Apache-2.0\n", "license: Apache-2.0\ndisable-model-invocation: true\n"
+        )
+        self.assertIn(
+            "disable-model-invocation: true\n",
+            self.run_rule(self.NAME, marked, self.config(), self.TARGET),
+        )
+
+    def test_an_explicit_only_skill_stated_false_or_quoted_is_set_true(self) -> None:
+        config = self.config(explicit_only=("impeccable",))
+        for stated in ("false", '"true"', "true  # upstream note"):
+            with self.subTest(stated=stated):
+                body = (
+                    "---\nname: impeccable\ndescription: x\n"
+                    f"disable-model-invocation: {stated}\n---\nBody\n"
+                )
+                output = self.run_rule(self.NAME, body, config, self.TARGET)
+                fields = check_repo.read_frontmatter(output)
+                assert fields is not None
+                self.assertEqual(fields["disable-model-invocation"], "true")
+                if stated.startswith("true"):
+                    self.assertEqual(output, body)  # already true: nothing to rewrite
+
+    def test_keys_fold_into_an_existing_metadata_mapping_at_its_own_indentation(self) -> None:
+        body = (
+            "---\n"
+            "name: mujoco\n"
+            "description: Simulate physics.\n"
+            "metadata:\n"
+            "    author: deepmind\n"
+            "    tags:\n"
+            "        - physics\n"
+            "version: 3.2.0\n"
+            "---\n"
+            "Body\n"
+        )
+        expected = (
+            "---\n"
+            "name: mujoco\n"
+            "description: Simulate physics.\n"
+            "metadata:\n"
+            "    author: deepmind\n"
+            "    tags:\n"
+            "        - physics\n"
+            "    version: 3.2.0\n"
+            "---\n"
+            "Body\n"
+        )
+        config = self.config()
+        output = self.run_rule(self.NAME, body, config, "skills/mujoco/SKILL.md")
+        self.assertEqual(output, expected)
+        self.assertEqual(self.run_rule(self.NAME, output, config, "skills/mujoco/SKILL.md"), output)
+
+    def test_a_comment_in_an_existing_metadata_mapping_does_not_set_the_indentation(self) -> None:
+        """An indented comment is not an entry: the moved key lines up with the real ones."""
+        config = self.config()
+        head = "---\nname: mujoco\ndescription: Simulate physics.\nmetadata:\n"
+        tail = "---\nBody\n"
+        cases = {
+            "a comment before the first entry": (
+                "      # who maintains it\n  author: deepmind\n",
+                "      # who maintains it\n  author: deepmind\n  version: 3.2.0\n",
+            ),
+            "a comment and a blank line after the last entry": (
+                "    author: deepmind\n\n  # trailing note\n",
+                "    author: deepmind\n\n  # trailing note\n    version: 3.2.0\n",
+            ),
+            "a mapping that holds only a comment": (
+                "        # nothing recorded yet\n",
+                "        # nothing recorded yet\n  version: 3.2.0\n",
+            ),
+            "a commented-out entry of the moved key's name": (
+                "  # version: 1.0.0\n  author: deepmind\n",
+                "  # version: 1.0.0\n  author: deepmind\n  version: 3.2.0\n",
+            ),
+        }
+        for label, (children, folded) in cases.items():
+            with self.subTest(label):
+                body = f"{head}{children}version: 3.2.0\n{tail}"
+                output = self.run_rule(self.NAME, body, config, "skills/mujoco/SKILL.md")
+                self.assertEqual(output, f"{head}{folded}{tail}")
+                # Every entry of the mapping, moved or original, stands at one depth.
+                entries = [
+                    line
+                    for line in folded.splitlines()
+                    if line.strip() and not line.lstrip().startswith("#")
+                ]
+                self.assertEqual(
+                    len({len(line) - len(line.lstrip(" ")) for line in entries}), 1, entries
+                )
+                self.assertEqual(
+                    self.run_rule(self.NAME, output, config, "skills/mujoco/SKILL.md"), output
+                )
+
+    def test_a_missing_name_is_added_and_a_non_skill_path_keeps_its_name(self) -> None:
+        config = self.config()
+        nameless = "---\ndescription: x\n---\nBody\n"
+        self.assertEqual(
+            self.run_rule(self.NAME, nameless, config, self.TARGET),
+            "---\nname: impeccable\ndescription: x\n---\nBody\n",
+        )
+        # Only skills/<directory>/SKILL.md carries the directory's name; a
+        # reference document below it keeps whatever name it states.
+        reference = "---\nname: Upstream Title\nauthor: someone\n---\nBody\n"
+        self.assertEqual(
+            self.run_rule(self.NAME, reference, config, "skills/impeccable/references/guide.md"),
+            "---\nname: Upstream Title\nmetadata:\n  author: someone\n---\nBody\n",
+        )
+
+    def test_crlf_line_endings_are_kept(self) -> None:
+        body = "---\r\nname: Other\r\ndescription: x\r\nversion: 1\r\n---\r\nBody\r\n"
+        self.assertEqual(
+            self.run_rule(self.NAME, body, self.config(), self.TARGET),
+            "---\r\nname: impeccable\r\ndescription: x\r\nmetadata:\r\n  version: 1\r\n---\r\nBody\r\n",
+        )
+
+    def test_shapes_the_rule_does_not_describe_are_refused(self) -> None:
+        config = self.config()
+        cases = {
+            "expected a YAML frontmatter block": "# No frontmatter\n",
+            "no closing ---": "---\nname: impeccable\ndescription: x\n",
+            "stated more than once": "---\nname: a\nversion: 1\nversion: 2\n---\n",
+            "cannot read frontmatter line 3": "---\nname: a\n- stray item\n---\n",
+            "already has an entry of the same name": (
+                "---\nname: a\nmetadata:\n  version: 1\nversion: 2\n---\n"
+            ),
+            "inline value": "---\nname: a\nmetadata: {author: x}\nversion: 2\n---\n",
+            "mixed line endings": "---\r\nname: a\nversion: 2\r\n---\r\n",
+        }
+        for needle, body in cases.items():
+            with self.subTest(needle=needle):
+                self.assert_refused(self.NAME, body, config, needle, self.TARGET)
+        # An inline metadata value is only a problem when something has to be
+        # folded into it.
+        untouched = "---\nname: impeccable\ndescription: x\nmetadata: {author: x}\n---\n"
+        self.assertEqual(self.run_rule(self.NAME, untouched, config, self.TARGET), untouched)
+
+
+class TrimSkillRuleTests(VendorRuleFixture):
+    """`trim-skill-to-line-budget`: an over-long skill is cut at a heading boundary."""
+
+    NAME = svs.TRIM_SKILL_TRANSFORM_NAME
+    FRONTMATTER = {1: "---", 2: "name: example", 3: "description: Drive a browser.", 4: "---"}
+
+    def test_trim_skill_to_line_budget_caps_overlong_skill_deterministically(self) -> None:
+        config = self.config()
+        body = numbered_document(
+            497,
+            {
+                **self.FRONTMATTER,
+                120: "## Setup",
+                339: "",
+                340: "### Recording",
+                372: "```bash",
+                374: "## a shell comment inside a fence, not a heading",
+                376: "```",
+                410: "## Install",
+            },
+        )
+        output = self.run_rule(self.NAME, body, config, source_path="SKILL.md")
+
+        # Cut before the last heading at or before line 380 that is outside a
+        # code fence: line 340. The blank line above it goes too.
+        kept = "".join(body.splitlines(keepends=True)[:338])
+        self.assertEqual(output, kept + trim_footer("SKILL.md"))
+        self.assertEqual(len(output.splitlines()), 342)
+        self.assertLessEqual(len(output.splitlines()), svs.TRIM_MAX_OUTPUT_LINES)
+        self.assertLessEqual(svs.TRIM_MAX_OUTPUT_LINES, check_repo.MAX_SKILL_LINES)
+        self.assertNotIn("### Recording", output)
+
+        # Deterministic, and idempotent: the output is within the budget, so a
+        # second application returns the very same bytes.
+        self.assertEqual(self.run_rule(self.NAME, body, config, source_path="SKILL.md"), output)
+        payload = output.encode("utf-8")
+        rule = svs.TRANSFORM_RULES[self.NAME]
+        self.assertIs(
+            rule.run(payload, "skills/example/SKILL.md", config=config, source_path="SKILL.md"),
+            payload,
+        )
+
+    def test_a_document_within_the_budget_is_returned_unchanged(self) -> None:
+        config = self.config()
+        rule = svs.TRANSFORM_RULES[self.NAME]
+        for total in (12, check_repo.MAX_SKILL_LINES):
+            with self.subTest(total=total):
+                payload = numbered_document(total, self.FRONTMATTER).encode("utf-8")
+                self.assertIs(rule.run(payload, "skills/example/SKILL.md", config=config), payload)
+        over = numbered_document(check_repo.MAX_SKILL_LINES + 1, self.FRONTMATTER)
+        self.assertNotEqual(self.run_rule(self.NAME, over, config), over)
+
+    def test_without_a_heading_in_range_the_cut_is_at_the_fixed_line(self) -> None:
+        config = self.config(package_path="skills/example")
+        # A heading before line 100 is too early to cut at.
+        body = numbered_document(450, {**self.FRONTMATTER, 50: "## Early", 390: "## Late"})
+        output = self.run_rule(self.NAME, body, config, source_path="SKILL.md")
+        kept = "".join(body.splitlines(keepends=True)[: svs.TRIM_KEEP_LINES])
+        # The footer names the full upstream path, package path included.
+        self.assertEqual(output, kept + trim_footer("skills/example/SKILL.md"))
+        self.assertEqual(len(output.splitlines()), 384)
+
+    def test_a_cut_inside_a_code_fence_closes_the_fence(self) -> None:
+        config = self.config()
+        body = numbered_document(450, {**self.FRONTMATTER, 370: "~~~~text", 420: "~~~~"})
+        output = self.run_rule(self.NAME, body, config, source_path="SKILL.md")
+        lines = output.splitlines()
+        self.assertEqual(lines[svs.TRIM_KEEP_LINES - 1], "Line 380 of the upstream skill.")
+        self.assertEqual(lines[svs.TRIM_KEEP_LINES], "~~~~")
+        self.assertTrue(output.endswith(trim_footer("SKILL.md")))
+        self.assertEqual(len(lines), 385)
+
+    def test_a_pinned_install_command_in_the_trimmed_part_is_kept_in_the_footer(self) -> None:
+        config = self.config(semver_pins=VENDOR_PINS)
+        placed = {
+            **self.FRONTMATTER,
+            300: "## Usage",
+            415: "npm install -g @playwright/cli@0.1.1",
+            416: "npm install -g @playwright/cli@0.1.1",
+            417: "npx -y impeccable@2.3.4 audit",
+        }
+        output = self.run_rule(
+            self.NAME, numbered_document(497, placed), config, source_path="SKILL.md"
+        )
+        self.assertTrue(
+            output.endswith(
+                trim_footer(
+                    "SKILL.md",
+                    ("npm install -g @playwright/cli@0.1.1", "npx -y impeccable@2.3.4 audit"),
+                )
+            )
+        )
+        # A command the kept part still states is not repeated in the footer.
+        placed[200] = "npm install -g @playwright/cli@0.1.1"
+        output = self.run_rule(
+            self.NAME, numbered_document(497, placed), config, source_path="SKILL.md"
+        )
+        self.assertTrue(
+            output.endswith(trim_footer("SKILL.md", ("npx -y impeccable@2.3.4 audit",)))
+        )
+
+    def test_the_footer_keeps_each_whole_pinned_command_once(self) -> None:
+        """Arguments are part of the command: `install browser` is not `run --headed`."""
+        config = self.config(semver_pins={"example": "1.2.3", **VENDOR_PINS})
+        placed = {
+            **self.FRONTMATTER,
+            200: "Run `npx -y example@1.2.3 install browser` first.",
+            300: "## Usage",
+            # The same whole command the kept part states: not repeated.
+            410: "Then run npx -y example@1.2.3 install browser.",
+            411: "Use `npx -y example@1.2.3 run --headed` to watch.",
+            412: "**npx -y example@1.2.3 run**",
+            413: "```bash",
+            414: "$ sudo npm install -g @playwright/cli@0.1.1 \\",
+            415: "    --force",
+            416: "PWDEBUG=1 npx -y example@1.2.3 run --headed",
+            417: "```",
+            # Stated twice in the removed part: listed once.
+            418: "Use `npx -y example@1.2.3 run --headed` to watch.",
+            419: "npx -y example@1.2.3",
+            420: "Check the setup (npx -y example@1.2.3 doctor).",
+        }
+        output = self.run_rule(
+            self.NAME, numbered_document(497, placed), config, source_path="SKILL.md"
+        )
+        self.assertTrue(
+            output.endswith(
+                trim_footer(
+                    "SKILL.md",
+                    (
+                        "npx -y example@1.2.3 run --headed",
+                        "npx -y example@1.2.3 run",
+                        "sudo npm install -g @playwright/cli@0.1.1 --force",
+                        "PWDEBUG=1 npx -y example@1.2.3 run --headed",
+                        "npx -y example@1.2.3",
+                        "npx -y example@1.2.3 doctor",
+                    ),
+                )
+            ),
+            output[-900:],
+        )
+        self.assertLessEqual(len(output.splitlines()), svs.TRIM_MAX_OUTPUT_LINES)
+        self.assertEqual(self.run_rule(self.NAME, output, config, source_path="SKILL.md"), output)
+
+    def test_a_removed_line_inside_a_fence_the_kept_part_opened_is_read_as_code(self) -> None:
+        """The cut closes the fence, but the removed line was still code: the whole line."""
+        config = self.config(semver_pins={"example": "1.2.3"})
+        placed = {
+            **self.FRONTMATTER,
+            370: "```bash",
+            385: "DEBUG=1 npx -y example@1.2.3 install browser",
+            386: "echo `npx example@1.2.3 where`",
+            387: "```",
+        }
+        output = self.run_rule(
+            self.NAME, numbered_document(497, placed), config, source_path="SKILL.md"
+        )
+        self.assertIn("\n```\n\n---\n", output)
+        self.assertTrue(
+            output.endswith(
+                "> - `DEBUG=1 npx -y example@1.2.3 install browser`\n"
+                # A command with a backtick of its own takes a longer delimiter.
+                "> - `` echo `npx example@1.2.3 where` ``\n"
+            ),
+            output[-400:],
+        )
+
+    def test_the_composite_rule_records_the_whole_command_it_pinned(self) -> None:
+        config = self.config(semver_pins=VENDOR_PINS)
+        placed = {
+            **self.FRONTMATTER,
+            300: "## Usage",
+            410: "Run `npx -y impeccable@latest audit --fix` before review.",
+            411: "Run `npx -y impeccable@latest polish` after it.",
+        }
+        output = self.run_rule(
+            svs.VENDOR_SKILL_TRANSFORM_NAME,
+            numbered_document(497, placed),
+            config,
+            source_path="SKILL.md",
+        )
+        self.assertTrue(
+            output.endswith(
+                trim_footer(
+                    "SKILL.md",
+                    ("npx -y impeccable@2.3.4 audit --fix", "npx -y impeccable@2.3.4 polish"),
+                )
+            ),
+            output[-500:],
+        )
+
+    def test_a_frontmatter_block_longer_than_the_kept_part_is_refused(self) -> None:
+        body = numbered_document(450, {1: "---", 2: "name: example", 390: "---"})
+        self.assert_refused(self.NAME, body, self.config(), "cut inside frontmatter")
+
+
+class VendorSkillCompositeRuleTests(VendorRuleFixture):
+    """`normalize-vendor-skill`: frontmatter, then pinning, then the trim, in one rule."""
+
+    NAME = svs.VENDOR_SKILL_TRANSFORM_NAME
+    TARGET = "skills/playwright-cli/SKILL.md"
+
+    def source(self) -> str:
+        return numbered_document(
+            497,
+            {
+                1: "---",
+                2: "name: Playwright CLI",
+                3: "description: Drive a browser from the terminal.",
+                4: "version: 1.2.0",
+                5: "allowed-tools: Bash(playwright-cli:*)",
+                6: "---",
+                150: "## Core workflow",
+                360: "## Sessions",
+                405: "## Installation",
+                413: "npx --no-install playwright --version",
+                419: "npm install -g @playwright/cli@latest",
+            },
+        )
+
+    def test_normalize_vendor_skill_composite_is_idempotent(self) -> None:
+        config = self.config(explicit_only=("playwright-cli",), semver_pins=VENDOR_PINS)
+        source = self.source()
+        output = self.run_rule(self.NAME, source, config, self.TARGET, "skills/cli/SKILL.md")
+
+        # Step one: the frontmatter conforms and carries the explicit-only switch.
+        fields = check_repo.read_frontmatter(output)
+        assert fields is not None
+        self.assertLessEqual(set(fields), set(check_repo.SKILL_FRONTMATTER_FIELDS))
+        self.assertEqual(fields["name"], "playwright-cli")
+        self.assertEqual(fields["disable-model-invocation"], "true")
+        self.assertIn("metadata:\n  version: 1.2.0\n", output)
+
+        # Steps two and three: the install command sat in the part the trim
+        # removed, so the footer carries it at its audited version.
+        self.assertNotIn("@latest", output)
+        self.assertNotIn("## Sessions", output)
+        self.assertTrue(
+            output.endswith(
+                trim_footer("skills/cli/SKILL.md", ("npm install -g @playwright/cli@0.1.1",))
+            )
+        )
+        self.assertLessEqual(len(output.splitlines()), svs.TRIM_MAX_OUTPUT_LINES)
+
+        # Idempotent: a second application returns the very same bytes.
+        payload = output.encode("utf-8")
+        rule = svs.TRANSFORM_RULES[self.NAME]
+        self.assertIs(
+            rule.run(payload, self.TARGET, config=config, source_path="skills/cli/SKILL.md"),
+            payload,
+        )
+        # Deterministic from the source bytes alone.
+        self.assertEqual(
+            self.run_rule(self.NAME, source, config, self.TARGET, "skills/cli/SKILL.md"), output
+        )
+
+    def test_a_skill_with_no_install_command_passes_the_pinning_step(self) -> None:
+        """Pins are stated per package; not every skill in the package has a command."""
+        config = self.config(semver_pins=VENDOR_PINS)
+        body = "---\nname: Other\ndescription: x\nversion: 1\n---\nNo commands here.\n"
+        self.assertEqual(
+            self.run_rule(self.NAME, body, config, self.TARGET),
+            "---\nname: playwright-cli\ndescription: x\nmetadata:\n  version: 1\n---\n"
+            "No commands here.\n",
+        )
+        # Selected on its own, the pinning rule refuses the same file.
+        self.assert_refused(svs.PIN_NPX_TRANSFORM_NAME, body, config, "no @latest invocation")
+        # The composite still refuses what the pinning step cannot pin.
+        self.assert_refused(
+            self.NAME, body + "npx -y unaudited@latest\n", config, "unaudited", self.TARGET
+        )
+        self.assert_refused(
+            self.NAME, body + "pnpm dlx impeccable@latest\n", config, "does not describe",
+            self.TARGET,
+        )
+
+    def test_without_pins_the_pinning_step_does_not_run(self) -> None:
+        body = "---\nname: playwright-cli\ndescription: x\n---\nnpx -y impeccable@latest\n"
+        self.assertEqual(self.run_rule(self.NAME, body, self.config(), self.TARGET), body)
+
+
+WEAR_SKILL_SOURCE = (
+    "---\n"
+    "name: Wear Compose Material 3\n"
+    "description: Build Wear OS screens with Compose Material 3.\n"
+    "version: 1.4.0\n"
+    "---\n"
+    "\n"
+    "# Wear Compose\n"
+    "\n"
+    "Run `npx -y impeccable@latest` to audit the screen.\n"
+)
+
+AGENT_SKILLS_UPSTREAM: dict[str, str] = {
+    "README.md": "# upstream skills repository\n",
+    "LICENSE.txt": "Apache License 2.0 fixture text\n",
+    "wear/wear-compose-m3/SKILL.md": WEAR_SKILL_SOURCE,
+    "wear/wear-compose-m3/references/tiles.md": "# Tiles\n",
+    "wear/wear-compose-m3/scripts/helper.js": "console.log('not carried');\n",
+    "wear/other-skill/SKILL.md": "---\nname: other-skill\ndescription: unrelated\n---\n",
+}
+
+AGENT_SKILLS_SOURCE = {
+    "pinned_version": "2026.12.05",
+    "included_prefixes": {
+        "wear/wear-compose-m3": "skills/wear-compose-m3",
+        "LICENSE.txt": "LICENSE.txt",
+    },
+    "semver_pins": {"impeccable": "2.3.4"},
+}
+
+AGENT_SKILLS_CUSTODY = {
+    "byte_copies": ["LICENSE.txt", "wear/wear-compose-m3/references/tiles.md"],
+    "entrypoint_transforms": [
+        {"path": "wear/wear-compose-m3/SKILL.md", "rule": svs.VENDOR_SKILL_TRANSFORM_NAME}
+    ],
+    "dropped_from_source": ["wear/wear-compose-m3/scripts/helper.js"],
+}
+
+#: The manifests and documents a derived vendor package authors for itself.
+#: Synchronization must record each as target-owned and never write over one.
+TARGET_OWNED_MANIFESTS: dict[str, str] = {
+    "plugin.json": json.dumps({"name": VENDOR_PACKAGE, "version": "0.1.0"}) + "\n",
+    ".claude-plugin/plugin.json": json.dumps({"name": VENDOR_PACKAGE}) + "\n",
+    ".codex-plugin/plugin.json": json.dumps({"name": VENDOR_PACKAGE}) + "\n",
+    "README.md": "# the portable package's own readme\n",
+}
+
+
+class AgentSkillsLayoutSyncTests(unittest.TestCase):
+    """End to end: a package derived from a bare Agent Skills repository root."""
+
+    def setUp(self) -> None:
+        self._temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temporary.cleanup)
+        base = Path(self._temporary.name)
+        self.source = base / "upstream"
+        self.target = base / "target"
+        self.package = self.target / "plugins" / VENDOR_PACKAGE
+        for relative, body in TARGET_OWNED_MANIFESTS.items():
+            write(self.package / relative, body)
+        self.commit = commit_files(self.source, AGENT_SKILLS_UPSTREAM)
+        self.config = vendor_config(
+            self.target, source=AGENT_SKILLS_SOURCE, custody=AGENT_SKILLS_CUSTODY
+        )
+
+    def synchronize(self, **keywords: object) -> tuple[list[str], str]:
+        return svs.synchronize(
+            self.config, self.source, self.commit, root=self.target, **keywords  # type: ignore[arg-type]
+        )
+
+    def manifest(self) -> dict[str, object]:
+        return json.loads((self.package / "PROVENANCE.json").read_text(encoding="utf-8"))
+
+    def test_agent_skills_layout_syncs_mapped_skills_and_preserves_target_owned_manifests(
+        self,
+    ) -> None:
+        written, resolved = self.synchronize()
+        self.assertEqual(resolved, self.commit)
+        self.assertEqual(
+            written,
+            [
+                "LICENSE.txt",
+                "PROVENANCE.json",
+                "skills/wear-compose-m3/SKILL.md",
+                "skills/wear-compose-m3/references/tiles.md",
+            ],
+        )
+
+        # Each upstream path landed at its mapped portable path.
+        self.assertEqual(
+            (self.package / "LICENSE.txt").read_text(encoding="utf-8"),
+            AGENT_SKILLS_UPSTREAM["LICENSE.txt"],
+        )
+        self.assertEqual(
+            (self.package / "skills/wear-compose-m3/references/tiles.md").read_text("utf-8"),
+            "# Tiles\n",
+        )
+        skill = (self.package / "skills/wear-compose-m3/SKILL.md").read_text(encoding="utf-8")
+        self.assertEqual(
+            skill,
+            "---\n"
+            "name: wear-compose-m3\n"
+            "description: Build Wear OS screens with Compose Material 3.\n"
+            "metadata:\n"
+            "  version: 1.4.0\n"
+            "---\n"
+            "\n"
+            "# Wear Compose\n"
+            "\n"
+            "Run `npx -y impeccable@2.3.4` to audit the screen.\n",
+        )
+        # Nothing arrived under its upstream path, the dropped script was not
+        # carried, and the sibling skill outside every prefix was never read.
+        self.assertFalse((self.package / "wear").exists())
+        self.assertFalse((self.package / "skills/wear-compose-m3/scripts").exists())
+        self.assertFalse((self.package / "skills/other-skill").exists())
+
+        # The package's own manifests and readme are untouched.
+        for relative, body in TARGET_OWNED_MANIFESTS.items():
+            with self.subTest(target_owned=relative):
+                self.assertEqual((self.package / relative).read_text(encoding="utf-8"), body)
+
+        manifest = self.manifest()
+        self.assertEqual(manifest["source_repository"], VENDOR_REPOSITORY)
+        self.assertEqual(manifest["source_commit"], self.commit)
+        self.assertEqual(manifest["source_version"], "2026.12.05")
+        self.assertEqual(manifest["source_package_path"], ".")
+        files = {entry["path"]: entry for entry in manifest["files"]}  # type: ignore[union-attr]
+        # Provenance records the true upstream path beside the mapped one, and
+        # a root package path never puts './' in front of it.
+        self.assertEqual(
+            {path: entry.get("source_path") for path, entry in files.items()},
+            {
+                "LICENSE.txt": "LICENSE.txt",
+                "skills/wear-compose-m3/SKILL.md": "wear/wear-compose-m3/SKILL.md",
+                "skills/wear-compose-m3/references/tiles.md": (
+                    "wear/wear-compose-m3/references/tiles.md"
+                ),
+                **{relative: None for relative in TARGET_OWNED_MANIFESTS},
+            },
+        )
+        for relative in TARGET_OWNED_MANIFESTS:
+            self.assertEqual(files[relative], {"path": relative, "classification": svs.TARGET_OWNED})
+        self.assertEqual(files["LICENSE.txt"]["classification"], svs.BYTE_COPY)
+        transform = files["skills/wear-compose-m3/SKILL.md"]
+        self.assertEqual(transform["classification"], svs.TRANSFORM)
+        self.assertEqual(transform["transform"], svs.VENDOR_SKILL_TRANSFORM_NAME)
+        self.assertEqual(transform["transform_version"], svs.VENDOR_SKILL_TRANSFORM_VERSION)
+        self.assertEqual(
+            transform["source_sha256"], check_repo.sha256_bytes(WEAR_SKILL_SOURCE.encode("utf-8"))
+        )
+        self.assertEqual(transform["sha256"], check_repo.sha256_bytes(skill.encode("utf-8")))
+        self.assertEqual(
+            manifest["removed_from_source"],
+            [
+                {
+                    "source_path": "wear/wear-compose-m3/scripts/helper.js",
+                    "reason": "Upstream JavaScript is not carried.",
+                }
+            ],
+        )
+        self.assertNotIn('"./', (self.package / "PROVENANCE.json").read_text(encoding="utf-8"))
+
+        # The repository gate accepts the manifest, closed over the whole tree.
+        self.assertEqual(check_repo.check_provenance_manifests(self.target), [])
+
+        # A second run changes nothing, and check mode agrees.
+        before = tree_snapshot(self.package)
+        self.assertEqual(self.synchronize()[0], [])
+        self.assertEqual(tree_snapshot(self.package), before)
+        self.assertEqual(self.synchronize(check_only=True)[0], [])
+
+    def test_an_upstream_path_outside_every_prefix_never_breaks_the_sync(self) -> None:
+        self.synchronize()
+        before = tree_snapshot(self.package)
+        self.commit = commit_files(
+            self.source,
+            {"wear/new-skill/SKILL.md": "---\nname: new-skill\n---\n", "CONTRIBUTING.md": "x\n"},
+            "upstream adds an unrelated skill",
+        )
+        written, _ = self.synchronize()
+        # Only the pin moved: no file from the new skill arrived.
+        self.assertEqual(written, ["PROVENANCE.json"])
+        after = tree_snapshot(self.package)
+        self.assertEqual(
+            {path for path in after if after[path] != before.get(path)}, {"PROVENANCE.json"}
+        )
+
+    def test_a_new_upstream_path_inside_a_prefix_still_needs_a_custody_assignment(self) -> None:
+        self.commit = commit_files(
+            self.source,
+            {"wear/wear-compose-m3/references/new.md": "# New\n"},
+            "upstream adds a file inside the mapped skill",
+        )
+        with self.assertRaises(svs.SyncError) as caught:
+            self.synchronize()
+        message = str(caught.exception)
+        self.assertIn("no custody assignment", message)
+        self.assertIn("wear/wear-compose-m3/references/new.md", message)
+        self.assertNotIn("./wear", message)
+
+    def test_a_prefix_the_pinned_commit_does_not_contain_is_refused(self) -> None:
+        source = dict(AGENT_SKILLS_SOURCE)
+        source["included_prefixes"] = {
+            **AGENT_SKILLS_SOURCE["included_prefixes"],  # type: ignore[dict-item]
+            "wear/renamed-upstream": "skills/renamed",
+        }
+        self.config = vendor_config(self.target, source=source, custody=AGENT_SKILLS_CUSTODY)
+        with self.assertRaises(svs.SyncError) as caught:
+            self.synchronize()
+        self.assertIn("wear/renamed-upstream", str(caught.exception))
+
+    def test_a_custody_path_outside_every_prefix_is_refused(self) -> None:
+        custody = dict(AGENT_SKILLS_CUSTODY)
+        custody["byte_copies"] = [*AGENT_SKILLS_CUSTODY["byte_copies"], "README.md"]
+        self.config = vendor_config(self.target, source=AGENT_SKILLS_SOURCE, custody=custody)
+        with self.assertRaises(svs.SyncError) as caught:
+            self.synchronize()
+        self.assertIn("outside every source.included_prefixes entry", str(caught.exception))
+
+    def test_an_explicit_only_skill_is_marked_once_the_descriptor_lists_it(self) -> None:
+        """The two-step first synchronization a new derived package goes through.
+
+        The descriptor validator accepts `explicit_only_skills` only for skill
+        directories the package already carries, so the first run happens
+        without the list. The second run, with it, rewrites the frontmatter, and
+        the tree then passes the repository's own skill gate.
+        """
+        self.synchronize()
+        descriptor = self.target / port_config.CONFIG_DIRECTORY_NAME / f"{VENDOR_PACKAGE}.json"
+        write(
+            descriptor,
+            json.dumps(
+                vendor_document(
+                    source=AGENT_SKILLS_SOURCE,
+                    custody=AGENT_SKILLS_CUSTODY,
+                    installation={
+                        "tiers": ["full"],
+                        "scope": "repo",
+                        "target_repos": ["example-org/example-repo"],
+                        "explicit_only_skills": ["wear-compose-m3"],
+                    },
+                )
+            ),
+        )
+        # Before the second run the gate reports the disagreement.
+        self.assertTrue(
+            any(
+                "disagrees with explicit_only_skills" in error
+                for error in check_repo.check_skill_frontmatter(self.target)
+            )
+        )
+        self.config = port_config.load(VENDOR_PACKAGE, self.target)
+        written, _ = self.synchronize()
+        self.assertEqual(written, ["PROVENANCE.json", "skills/wear-compose-m3/SKILL.md"])
+        skill = (self.package / "skills/wear-compose-m3/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("\ndisable-model-invocation: true\n---\n", skill)
+        self.assertEqual(check_repo.check_skill_frontmatter(self.target), [])
+        self.assertEqual(check_repo.check_provenance_manifests(self.target), [])
+        self.assertEqual(self.synchronize(check_only=True)[0], [])
+
+    def test_two_upstream_paths_landing_on_one_portable_path_are_refused(self) -> None:
+        config = vendor_config(
+            self.target,
+            source={
+                "pinned_version": "1.0.0",
+                "client_extension_dir": "com.example.client",
+                "included_prefixes": {"wear/wear-compose-m3": "com.example.client/wear"},
+            },
+            custody={
+                "byte_copies": ["wear/wear-compose-m3/com.example.client/a.md"],
+                "client_byte_copies": ["wear/com.example.client/a.md"],
+            },
+        )
+        files = [
+            "wear/wear-compose-m3/com.example.client/a.md",
+            "wear/com.example.client/a.md",
+        ]
+        with unittest.mock.patch.object(svs, "source_package_files", return_value=files):
+            with unittest.mock.patch.object(svs, "read_source_file", return_value=b"x"):
+                with self.assertRaises(svs.SyncError) as caught:
+                    svs.plan_sync(config, self.source, self.commit)
+        self.assertIn("land on the portable path", str(caught.exception))
+
+    def package_bytes(self) -> dict[str, bytes]:
+        return {
+            path.relative_to(self.package).as_posix(): path.read_bytes()
+            for path in sorted(self.package.rglob("*"))
+            if path.is_file()
+        }
+
+    def test_an_upstream_file_mapped_onto_a_package_owned_manifest_is_refused(self) -> None:
+        """A mapped upstream file must never replace a manifest this repository authors."""
+        before = self.package_bytes()
+        self.assertEqual(sorted(before), sorted(TARGET_OWNED_MANIFESTS))
+        for target, owner in (
+            ("plugin.json", "the portable Agent Plugins manifest"),
+            (".claude-plugin/plugin.json", "the Claude packaging manifest"),
+            (".codex-plugin/plugin.json", "the Codex packaging manifest"),
+            ("PROVENANCE.json", "the manifest this synchronization generates"),
+            # One file with plugin.json on a filesystem that ignores case.
+            ("Plugin.JSON", "the portable Agent Plugins manifest"),
+        ):
+            with self.subTest(target=target):
+                config = vendor_config(
+                    self.target,
+                    source={"pinned_version": "1.0.0", "included_prefixes": {"LICENSE.txt": target}},
+                    custody={"byte_copies": ["LICENSE.txt"]},
+                )
+                with self.assertRaises(svs.SyncError) as caught:
+                    svs.synchronize(config, self.source, self.commit, root=self.target)
+                message = str(caught.exception)
+                self.assertIn(f"LICENSE.txt would be written over {target}, {owner}", message)
+                self.assertEqual(self.package_bytes(), before)
+
+    def test_a_mapped_directory_cannot_reach_a_package_owned_manifest_either(self) -> None:
+        commit = commit_files(self.source, {"meta/plugin.json": "{}\n"}, "add a manifest")
+        for directory in (".claude-plugin", ".codex-plugin"):
+            with self.subTest(directory=directory):
+                config = vendor_config(
+                    self.target,
+                    source={"pinned_version": "1.0.0", "included_prefixes": {"meta": directory}},
+                    custody={"byte_copies": ["meta/plugin.json"]},
+                )
+                before = self.package_bytes()
+                with self.assertRaises(svs.SyncError) as caught:
+                    svs.synchronize(config, self.source, commit, root=self.target)
+                self.assertIn(
+                    f"meta/plugin.json would be written over {directory}/plugin.json",
+                    str(caught.exception),
+                )
+                self.assertEqual(self.package_bytes(), before)
+
+    def test_an_upstream_manifest_is_superseded_not_copied(self) -> None:
+        """An upstream root `plugin.json` kept at its own path meets the package's own."""
+        commit = commit_files(self.source, {"plugin.json": '{"name": "upstream"}\n'}, "manifest")
+        source = {
+            "pinned_version": "1.0.0",
+            "included_prefixes": {"plugin.json": "plugin.json", "LICENSE.txt": "LICENSE.txt"},
+        }
+        copied = vendor_config(
+            self.target, source=source, custody={"byte_copies": ["LICENSE.txt", "plugin.json"]}
+        )
+        with self.assertRaises(svs.SyncError) as caught:
+            svs.synchronize(copied, self.source, commit, root=self.target)
+        self.assertIn("superseded_by_target_owned", str(caught.exception))
+
+        superseded = vendor_config(
+            self.target,
+            source=source,
+            custody={"byte_copies": ["LICENSE.txt"], "superseded_by_target_owned": ["plugin.json"]},
+        )
+        svs.synchronize(superseded, self.source, commit, root=self.target)
+        self.assertEqual(
+            (self.package / "plugin.json").read_text(encoding="utf-8"),
+            TARGET_OWNED_MANIFESTS["plugin.json"],
+        )
+        entries = {entry["path"]: entry for entry in self.manifest()["files"]}  # type: ignore[union-attr]
+        self.assertEqual(entries["plugin.json"]["classification"], "target-owned")
+
+
+class SourceVersionTests(unittest.TestCase):
+    """Where the recorded upstream version comes from, and that it is never invented."""
+
+    def setUp(self) -> None:
+        self._temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temporary.cleanup)
+        self.base = Path(self._temporary.name)
+        self.target = self.base / "target"
+
+    def version(self, files: dict[str, str], **source: object) -> str:
+        checkout = self.base / f"upstream-{len(list(self.base.iterdir()))}"
+        commit = commit_files(checkout, files)
+        config = vendor_config(self.target, source=source)
+        return svs.source_version(config, checkout, commit)
+
+    def test_a_bare_upstream_records_its_pinned_version(self) -> None:
+        self.assertEqual(self.version({"SKILL.md": "x\n"}, pinned_version="0.7.0"), "0.7.0")
+        # Named directly even when the upstream happens to carry a plugin.json.
+        self.assertEqual(
+            self.version(
+                {"plugin.json": json.dumps({"version": "9.9.9"})}, pinned_version="0.7.0"
+            ),
+            "0.7.0",
+        )
+
+    def test_with_no_manifest_and_no_pinned_version_the_sync_stops(self) -> None:
+        with self.assertRaises(svs.SyncError) as caught:
+            self.version({"SKILL.md": "x\n"})
+        message = str(caught.exception)
+        self.assertIn("source.pinned_version", message)
+        self.assertIn("plugin.json is not in", message)
+        self.assertNotIn("./plugin.json", message)
+
+    def test_an_upstream_manifest_is_read_when_one_exists(self) -> None:
+        manifest = json.dumps({"name": "x", "version": "3.1.4"})
+        # A nested package path in the agent-skills layout, with no pin stated.
+        self.assertEqual(
+            self.version({"pkg/plugin.json": manifest}, package_path="pkg"), "3.1.4"
+        )
+        # The default layout reads the manifest first and keeps the pin as the
+        # fallback for a file the commit does not hold or that states no version.
+        claude = {"layout": port_config.CLAUDE_PLUGIN_LAYOUT, "package_path": "pkg"}
+        self.assertEqual(
+            self.version({"pkg/plugin.json": manifest}, pinned_version="0.7.0", **claude), "3.1.4"
+        )
+        self.assertEqual(
+            self.version({"pkg/SKILL.md": "x\n"}, pinned_version="0.7.0", **claude), "0.7.0"
+        )
+        self.assertEqual(
+            self.version({"pkg/plugin.json": "{}"}, pinned_version="0.7.0", **claude), "0.7.0"
+        )
+        with self.assertRaises(svs.SyncError) as caught:
+            self.version({"pkg/plugin.json": "{}"}, **claude)
+        self.assertIn("has no non-empty version", str(caught.exception))
+        with self.assertRaises(svs.SyncError) as caught:
+            self.version({"pkg/plugin.json": "not json"}, **claude)
+        self.assertIn("is not readable JSON", str(caught.exception))
 
 if __name__ == "__main__":
     unittest.main()
