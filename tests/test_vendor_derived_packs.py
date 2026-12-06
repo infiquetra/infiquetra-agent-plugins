@@ -11,7 +11,9 @@ import hashlib
 import importlib.util
 import json
 import re
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -365,6 +367,55 @@ class VendorDerivedPackTests(unittest.TestCase):
         # elsewhere, and no other derived package claims the license.
         checker = _load_checker()
         self.assertEqual(checker.check_license_isolation(ROOT), [])
+
+        # The marker is not the only guard. A copy of any upstream-derived file
+        # is refused by its bytes, so share-alike text cannot leave the package
+        # under another name with its license line removed. Every derived file
+        # of 128 bytes or more is tried, in a copy of the package tree.
+        derived = {
+            entry["path"] for entry in manifest["files"]
+            if entry["classification"] in (BYTE_COPY, TRANSFORM) and entry["path"] != "LICENSE"
+        }
+        long_enough = {
+            path for path in derived if (PLUGINS / package / path).stat().st_size >= 128
+        }
+        self.assertGreaterEqual(len(long_enough), 40)
+        digests = checker.share_alike_digests(ROOT)
+        self.assertEqual(
+            set(digests),
+            {hashlib.sha256((PLUGINS / package / path).read_bytes()).hexdigest()
+             for path in long_enough},
+        )
+        reference = "skills/sharp-edges/references/lang-rust.md"
+        self.assertIn(reference, long_enough)
+        self.assertNotIn(b"cc-by-sa", (PLUGINS / package / reference).read_bytes().lower())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shutil.copytree(PLUGINS / package, root / "plugins" / package)
+            self.assertEqual(checker.check_license_isolation(root), [])
+            copies = {}
+            for number, path in enumerate(sorted(long_enough)):
+                other = "reviews" if number % 2 else "vendor-stripe"
+                copy = root / "plugins" / other / "skills" / "borrowed" / f"note-{number}.txt"
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(PLUGINS / package / path, copy)
+                copies[copy.relative_to(root).as_posix()] = path
+            errors = checker.check_license_isolation(root)
+            self.assertEqual(len(errors), len(copies), errors[:3])
+            for copied in copies:
+                self.assertTrue(
+                    any(error.startswith(f"{copied}: holds the same bytes as the CC-BY-SA file "
+                                         f"plugins/{package}/")
+                        and error.endswith(f"outside plugins/{package}/") for error in errors),
+                    copied,
+                )
+            number = sorted(long_enough).index(reference)
+            other = "reviews" if number % 2 else "vendor-stripe"
+            self.assertIn(
+                f"plugins/{other}/skills/borrowed/note-{number}.txt: holds the same bytes as "
+                f"the CC-BY-SA file plugins/{package}/{reference}, outside plugins/{package}/",
+                errors,
+            )
         for other in _derived_vendor_packages():
             if other == package:
                 continue
@@ -407,6 +458,73 @@ class VendorDerivedPackTests(unittest.TestCase):
             fields = _skill_frontmatter(package, skill)
             self.assertEqual(fields["disable-model-invocation"], "true", skill)
             self.assertEqual(fields["name"], skill)
+
+    def test_vendor_trailofbits_rust_review_stays_trimmed_and_its_limits_are_documented(
+        self,
+    ) -> None:
+        package = "vendor-trailofbits"
+        document = (PLUGINS / package / "skills" / "rust-review" / "SKILL.md").read_text("utf-8")
+        lines = document.splitlines()
+        # Upstream is 406 lines. The catalog limit is 400 and is not relaxed for
+        # this file: the copy is cut at a heading and names where the rest is.
+        self.assertLessEqual(len(lines), check_repo.MAX_SKILL_LINES)
+        self.assertEqual(check_repo.MAX_SKILL_LINES, 400)
+        self.assertIn("Trimmed deterministically to stay within the 400-line skill budget",
+                      lines[-1])
+        self.assertIn("plugins/rust-review/skills/rust-review/SKILL.md", lines[-1])
+        entries = {entry["path"]: entry for entry in _provenance(package)["files"]}
+        self.assertEqual(entries["skills/rust-review/SKILL.md"]["transform"], VENDOR_SKILL_RULE)
+
+        # The skill names subagents and a plugin directory that belong to an
+        # upstream plugin called rust-review. This package has another name, so
+        # the upstream agents, prompts and scripts are not carried, and the
+        # README says what that costs.
+        for name in ("rust-review:rust-review-worker", "rust-review:rust-review-dedup-judge",
+                     "rust-review:rust-review-fp-judge"):
+            self.assertIn(name, document)
+        portable = json.loads((PLUGINS / package / "plugin.json").read_text("utf-8"))
+        self.assertNotEqual(portable["name"], "rust-review")
+        carried = {path for path in _package_files(package) if path.startswith("skills/rust-review/")}
+        self.assertEqual(
+            carried, {"skills/rust-review/SKILL.md", "skills/rust-review/agents/openai.yaml"}
+        )
+        for directory in ("agents", "prompts", "scripts"):
+            self.assertFalse((PLUGINS / package / directory).exists(), directory)
+        readme = (PLUGINS / package / "README.md").read_text(encoding="utf-8")
+        for statement in (
+            "406 lines",
+            "400-line limit",
+            "plugins/rust-review/skills/rust-review/SKILL.md",
+            "rust-review does not run a full review from this package",
+            "rust-review:rust-review-worker",
+            "plugins/rust-review/prompts/clusters/unsafe-boundary.md",
+        ):
+            self.assertIn(statement, readme)
+
+    def test_vendor_blender_kiln_carries_the_render_helper_its_skill_runs(self) -> None:
+        package = "vendor-blender-kiln"
+        helper = "skills/blender-kiln/tools/review_renders.py"
+        entries = {entry["path"]: entry for entry in _provenance(package)["files"]}
+        self.assertEqual(entries[helper]["classification"], BYTE_COPY)
+        self.assertEqual(entries[helper]["source_path"], "plugin/tools/review_renders.py")
+        payload = (PLUGINS / package / helper).read_bytes()
+        self.assertEqual(hashlib.sha256(payload).hexdigest(), entries[helper]["sha256"])
+        # The helper is Python that parses, and it is the only tool carried.
+        compile(payload, helper, "exec")
+        self.assertEqual(
+            {path for path in _package_files(package) if path.startswith("skills/")},
+            {"skills/blender-kiln/SKILL.md", "skills/blender-kiln/agents/openai.yaml", helper},
+        )
+        skill = (PLUGINS / package / "skills" / "blender-kiln" / "SKILL.md").read_text("utf-8")
+        self.assertIn("`tools/review_renders.py MODEL... --out DIR`", skill)
+        descriptor = _descriptor(package)
+        self.assertEqual(
+            descriptor["source"]["included_prefixes"]["plugin/tools/review_renders.py"], helper
+        )
+        self.assertIn("plugin/tools/review_renders.py", descriptor["custody"]["byte_copies"])
+        readme = (PLUGINS / package / "README.md").read_text(encoding="utf-8")
+        self.assertIn("tools/review_renders.py", readme)
+        self.assertIn("open_blender.py", readme)
 
     def test_vendor_aws_iam_targets_24_repos_and_drops_aws_serverless(self) -> None:
         package = "vendor-aws-iam"

@@ -91,6 +91,11 @@ jobs:
       # and line, and is bound to the commit PROVENANCE.json records and to
       # the SHA-256 digest of the file as it is on disk. A waiver that matches
       # no finding fails the job too, so the list cannot outlive its reasons.
+      #
+      # A waiver excuses a finding, never a scan that did not finish. A scanner
+      # exit status other than 0 or 1 fails the job whatever the report holds,
+      # and so does a skill whose report does not list both the static and the
+      # behavioral analyzer.
       - name: Scan vendor skill directories
         env:
           SKILL_SCANNER_LLM_API_KEY: ${{ secrets.SKILL_SCANNER_LLM_API_KEY }}
@@ -115,7 +120,7 @@ jobs:
 
           if [ "${#directories[@]}" -eq 0 ]; then
             echo "::notice title=Vendor skill scan::No plugins/vendor-*/skills directories exist yet, so there is nothing to scan."
-            printf '{"status": "clean", "scanned_directories": [], "failed_directories": [], "incomplete_directories": [], "analyzer_failures": [], "llm_analysis": "skipped", "waived_findings": [], "unwaived_findings": [], "stale_waivers": [], "waiver_errors": [], "reason": "no vendor skill directories exist"}\n' > "$reports/summary.json"
+            printf '{"status": "clean", "scanned_directories": [], "failed_directories": [], "incomplete_directories": [], "analyzer_failures": [], "llm_analysis": "skipped", "waived_findings": [], "unwaived_findings": [], "stale_waivers": [], "waiver_errors": [], "unexpected_exits": [], "reason": "no vendor skill directories exist"}\n' > "$reports/summary.json"
             exit 0
           fi
 
@@ -151,13 +156,20 @@ jobs:
 
           reports, llm_requested = Path(sys.argv[1]), sys.argv[2] == "true"
           scanned, failed, incomplete, analyzer_failures = [], [], [], []
-          waived, unwaived, waiver_errors = [], [], []
+          waived, unwaived, waiver_errors, unexpected_exits = [], [], [], []
           llm_failed = False
 
           # Severities that never block. Anything else, a severity this step has never
           # seen included, needs a waiver.
           NOT_BLOCKING = {"MEDIUM", "LOW", "INFO", "SAFE"}
           WAIVER_FILE = Path("schemas") / "vendor-scanner-waivers.json"
+          # The two analyzers every scan asks for, as scanner 2.3.3 names them in
+          # analyzers_used. A skill whose report does not list both was not fully scanned.
+          REQUIRED_ANALYZERS = ("static_analyzer", "behavioral_analyzer")
+          # The scanner exits 0 when nothing reached HIGH and 1 when something did. Any
+          # other status means the scanner itself stopped: a usage error, a crash, or
+          # the runner killing it (137).
+          EXPECTED_EXITS = {"0", "1"}
 
 
           def plain(value):
@@ -240,6 +252,8 @@ jobs:
                   # Without a readable report nothing shows which analyzers ran.
                   if exit_status != "0":
                       failed.append(directory)
+                  if exit_status not in EXPECTED_EXITS:
+                      unexpected_exits.append({"directory": directory, "exit_status": exit_status})
                   incomplete.append(directory)
                   llm_failed = llm_failed or llm_requested
                   continue
@@ -264,6 +278,9 @@ jobs:
                       broken.add("llm_analyzer")
                   if llm_requested and not any("llm" in item.lower() for item in used_analyzers):
                       broken.add("llm_analyzer")
+                  # Static and behavioral analysis are asked for on every scan, so a skill
+                  # that does not list both was not fully scanned, whatever else it reports.
+                  broken.update(set(REQUIRED_ANALYZERS) - set(used_analyzers))
                   for analyzer in sorted(broken):
                       analyzer_failures.append(
                           {"directory": directory, "skill": name, "analyzer": analyzer}
@@ -299,9 +316,14 @@ jobs:
                   analyzer_failures.append(
                       {"directory": directory, "skill": "unknown", "analyzer": "skill missing from report"}
                   )
-              # A non-zero exit is expected exactly when the report holds a blocking
-              # finding. Without one, the scanner failed for a reason the report hides.
-              if blocked or (exit_status != "0" and not blocking_seen):
+              # Status 1 is expected exactly when the report holds a blocking finding.
+              # Without one, the scanner failed for a reason the report hides. Any status
+              # other than 0 or 1 fails the directory even when every finding is waived:
+              # a waiver excuses a finding, never a scanner that did not finish.
+              unexpected = exit_status not in EXPECTED_EXITS
+              if unexpected:
+                  unexpected_exits.append({"directory": directory, "exit_status": exit_status})
+              if blocked or unexpected or (exit_status != "0" and not blocking_seen):
                   failed.append(directory)
               if lost:
                   incomplete.append(directory)
@@ -333,6 +355,7 @@ jobs:
               "unwaived_findings": unwaived,
               "stale_waivers": stale,
               "waiver_errors": waiver_errors,
+              "unexpected_exits": unexpected_exits,
           }
           (reports / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
@@ -358,12 +381,19 @@ jobs:
                   "covered by reviewed waivers in schemas/vendor-scanner-waivers.json, each bound "
                   "to its upstream commit and file digest. They are listed in summary.json."
               )
+          for item in unexpected_exits:
+              print(
+                  "::error title=Vendor skill scan::The scanner exited with status "
+                  f"{plain(item['exit_status'])} for {plain(item['directory'])}. Only 0 and 1 are "
+                  "scan verdicts, so this scan did not finish and no waiver applies to it."
+              )
           if failed:
               print(f"::error title=Vendor skill scan::The scan failed for {', '.join(failed)}")
           if incomplete:
               print(
                   "::error title=Vendor skill scan::The scan is incomplete for "
-                  f"{', '.join(incomplete)}: an analyzer that was asked to run did not finish. "
+                  f"{', '.join(incomplete)}: an analyzer that was asked to run did not finish, "
+                  "or a skill is missing from the report. "
                   "See summary.json in the report artifact."
               )
           sys.exit(0 if status == "clean" else 1)

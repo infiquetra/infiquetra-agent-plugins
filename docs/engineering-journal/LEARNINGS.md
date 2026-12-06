@@ -35,16 +35,24 @@ path as if it were the document.
 
 **Evidence.** Issue #416, the scan step in `.github/workflows/vendor-security-scan.yml`
 and `tests/test_vendor_org_radar.py`. cisco-ai-skill-scanner 2.3.3 exits 1 for a HIGH
-finding whether or not `schemas/vendor-scanner-waivers.json` covers it.
+finding whether or not `schemas/vendor-scanner-waivers.json` covers it. Review of pull
+request #423 found the first version of the step accepted any non-zero status once a
+waived finding was in the report.
 
 **Mechanism.** The step used to fail a directory on any non-zero exit. With waivers,
-a non-zero exit is expected for a pack that carries a waived finding, so the same
-status can no longer tell a finished scan from one that stopped early. The step now
-takes the verdict from the report, fails a non-zero exit that no blocking finding
-explains, and fails when a skill directory on disk is missing from the report.
+status 1 is expected for a pack that carries a waived finding, so the status can no
+longer tell a finished scan from one that stopped early. The first fix accepted every
+non-zero status that a blocking finding explained. A scanner killed by the runner
+(status 137) after it had written one waived finding would have passed. The step now
+accepts only 0 and 1. Status 1 has to be explained by a blocking finding, and any
+other status fails the directory even when every finding is waived. Two more checks
+prove the scan finished: every skill directory on disk has to be in the report, and
+every skill's report has to list both the static and the behavioral analyzer. An
+analyzer that never started leaves no failure entry, so only its absence shows.
 
-**Generalizable rule.** When a gate starts accepting some failures of a tool, add an
-independent check that the tool finished, because its exit status no longer says so.
+**Generalizable rule.** When a gate starts accepting some failures of a tool, name the
+exact exit statuses it accepts and check separately that the tool finished. "Non-zero
+and explained" lets a crash pass whenever an explanation happens to be present.
 
 ## 2026-12-02
 

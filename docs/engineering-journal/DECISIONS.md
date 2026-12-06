@@ -113,6 +113,59 @@ at a reference file that is not carried. Revisit if `check_repo.py` gains an
 exception bound to a commit and a file digest, as the scanner waivers are.
 Both files can then return unchanged.
 
+### Refuse a copy of share-alike bytes by digest as well as by license marker
+
+`scripts/ci/check_vendor_license_isolation.py` kept CC-BY-SA material inside
+`plugins/vendor-trailofbits/` by searching every other file under `plugins/`
+for the text `cc-by-sa`. Most Trail of Bits reference files do not contain
+that text, so a copy of one in another package passed. The check now also
+computes the SHA-256 digest of every file `PROVENANCE.json` classifies as an
+upstream byte copy or a deterministic transform in that package, and refuses
+any other file under `plugins/` with the same digest. Files under 128 bytes
+are not compared, because a few bytes match by accident. The package's
+`LICENSE`, `README.md`, `CHANGELOG.md` and manifests are not compared either:
+the marker check covers the license text, and this repository writes the
+rest. When the manifest cannot be read, every file in the package counts as
+derived, so a broken manifest widens the check and never switches it off.
+
+Rejected: the marker alone, which misses any file without a license line;
+comparing every file in the package, which would refuse files this
+repository generated; and similarity matching, which needs a threshold and
+cannot be explained from an error message. The digest check catches whole
+copied files only. An excerpt pasted into another file is not caught.
+Revisit when a second share-alike package arrives, or when an excerpt is
+found outside the package.
+
+### Carry an upstream helper only when the skill can use it from this package
+
+Review of pull request #423 asked whether two packs left out files their
+skills need. The answer differs by pack, and the test is whether the skill,
+with its text unedited, can reach the file from where this catalog installs
+it.
+
+`vendor-blender-kiln` now carries `tools/review_renders.py`. The skill runs
+it by a path relative to the skill directory, it is one Python file that
+imports only Blender's modules, NumPy and the standard library, and it
+passes `scripts/check_repo.py` and the vendor security scan with no finding
+above INFO. The other upstream tools, the studio application and the
+reference files stay out; the README names them.
+
+`vendor-trailofbits` still carries only the `rust-review` skill document.
+Upstream it is a Claude Code plugin named `rust-review`. The skill starts
+subagents as `rust-review:rust-review-worker` and two judges, and finds its
+planner scripts and prompt files by the path
+`plugins/rust-review/prompts/clusters/unsafe-boundary.md`. This package is
+named `vendor-trailofbits`, so those names would not resolve even with the
+upstream `agents`, `prompts` and `scripts` directories copied in. The README
+says a full run needs the upstream plugin installed under its own name.
+
+Rejected: copying the three `rust-review` directories anyway, which adds 83
+share-alike files that cannot run; and editing the skill text to rename the
+subagents, which alters third-party instructions. The 400-line limit for a
+skill document is also unchanged: the upstream document is 406 lines and
+stays cut at a heading. Revisit if the sync tool gains a way to install a
+derived skill under its upstream plugin name.
+
 ## 2026-12-02
 
 ### Claude Code and Codex run the same safety checks before tool use

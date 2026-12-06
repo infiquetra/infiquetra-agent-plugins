@@ -6,7 +6,10 @@ Three closed checks over the derived ``vendor-*`` packages:
 A. License isolation. The CC-BY-SA marker may appear only inside
    ``plugins/vendor-trailofbits/``. Any other file under ``plugins/`` that
    carries it is named and refused, because share-alike material must not mix
-   into a package under a different license.
+   into a package under a different license. A copy that drops the marker is
+   caught by its bytes: any other file under ``plugins/`` whose SHA-256 digest
+   equals that of an upstream-derived file in ``plugins/vendor-trailofbits/``
+   is refused as well.
 
 B. Pin parity. ``schemas/vendor-pins.json``, the derived ``ports/vendor-*.json``
    descriptors (the ones that declare a ``source``) and the
@@ -50,6 +53,16 @@ SHARE_ALIKE_PACKAGE = "vendor-trailofbits"
 SHARE_ALIKE_MARKER = re.compile(rb"cc-by-sa", re.IGNORECASE)
 PROVENANCE_FILENAME = "PROVENANCE.json"
 SKIPPED_DIRECTORY_NAMES = frozenset({"__pycache__"})
+# A share-alike file shorter than this is not compared by digest: a few bytes
+# (an empty module, a one-line ignore file) match by accident and prove nothing.
+MIN_COPY_BYTES = 128
+# Files at the root of the share-alike package that are not compared by digest:
+# the license text, which the marker check already covers, and the files this
+# repository writes for the package. A manifest directory is skipped whole.
+SHARE_ALIKE_ROOT_EXEMPT = frozenset(
+    {"LICENSE", "README.md", "CHANGELOG.md", "plugin.json", PROVENANCE_FILENAME}
+)
+MANIFEST_DIRECTORY_NAMES = frozenset({".claude-plugin", ".codex-plugin"})
 
 DEFAULT_WAIVERS = Path("schemas") / "vendor-scanner-waivers.json"
 WAIVERS_SCHEMA_VERSION = "1"
@@ -92,12 +105,84 @@ def _same_repository(left: object, right: object) -> bool:
     return first is not None and second is not None and first.casefold() == second.casefold()
 
 
+def _derived_paths(package_root: Path) -> set[str] | None:
+    """Package-relative paths ``PROVENANCE.json`` records as upstream-derived, or None.
+
+    None means the manifest is missing or cannot be trusted to say which files
+    came from upstream, and the caller then treats every file as derived.
+    """
+    try:
+        manifest = json.loads((package_root / PROVENANCE_FILENAME).read_text(encoding="utf-8"))
+        entries = manifest["files"]
+        if not isinstance(entries, list):
+            return None
+        derived: set[str] = set()
+        for entry in entries:
+            path, classification = entry["path"], entry["classification"]
+            if not isinstance(path, str) or not isinstance(classification, str):
+                return None
+            if classification in UPSTREAM_CLASSIFICATIONS:
+                derived.add(path)
+        return derived
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def share_alike_digests(root: Path, errors: list[str] | None = None) -> dict[str, str]:
+    """SHA-256 digest to path for every upstream-derived file in the share-alike package.
+
+    A file counts when ``PROVENANCE.json`` classifies it as an upstream byte
+    copy or a deterministic transform, it holds at least ``MIN_COPY_BYTES``
+    bytes, and it is not one of the exempt root files or inside a manifest
+    directory. Without a readable manifest every such file counts, so a missing
+    manifest widens the check and never switches it off.
+    """
+    package_root = root / "plugins" / SHARE_ALIKE_PACKAGE
+    digests: dict[str, str] = {}
+    if not package_root.is_dir():
+        return digests
+    derived = _derived_paths(package_root)
+    for directory, directory_names, file_names in os.walk(package_root):
+        directory_names[:] = sorted(
+            name
+            for name in directory_names
+            if name not in SKIPPED_DIRECTORY_NAMES and name not in MANIFEST_DIRECTORY_NAMES
+        )
+        for name in sorted(file_names):
+            path = Path(directory) / name
+            inside = path.relative_to(package_root).as_posix()
+            if inside in SHARE_ALIKE_ROOT_EXEMPT or (derived is not None and inside not in derived):
+                continue
+            if not path.is_file():
+                continue
+            try:
+                payload = path.read_bytes()
+            except OSError as error:
+                if errors is not None:
+                    errors.append(
+                        f"{path.relative_to(root).as_posix()}: could not be read for the "
+                        f"license check: {error}"
+                    )
+                continue
+            if len(payload) >= MIN_COPY_BYTES:
+                digests.setdefault(
+                    hashlib.sha256(payload).hexdigest(), path.relative_to(root).as_posix()
+                )
+    return digests
+
+
 def check_license_isolation(root: Path) -> list[str]:
-    """Check A: name every file under ``plugins/`` that carries the marker outside its package."""
+    """Check A: name every file under ``plugins/`` that carries share-alike material.
+
+    A file outside ``plugins/vendor-trailofbits/`` is refused when a line of it
+    carries the CC-BY-SA marker, or when its bytes are those of an
+    upstream-derived file inside that package.
+    """
     errors: list[str] = []
     plugins = root / "plugins"
     if not plugins.is_dir():
         return errors
+    digests = share_alike_digests(root, errors)
     for directory, directory_names, file_names in os.walk(plugins):
         directory_names[:] = sorted(
             name for name in directory_names if name not in SKIPPED_DIRECTORY_NAMES
@@ -124,6 +209,13 @@ def check_license_isolation(root: Path) -> list[str]:
                         f"plugins/{SHARE_ALIKE_PACKAGE}/"
                     )
                     break
+            if len(payload) >= MIN_COPY_BYTES:
+                original = digests.get(hashlib.sha256(payload).hexdigest())
+                if original is not None:
+                    errors.append(
+                        f"{relative}: holds the same bytes as the CC-BY-SA file {original}, "
+                        f"outside plugins/{SHARE_ALIKE_PACKAGE}/"
+                    )
     return errors
 
 

@@ -16,7 +16,7 @@ Only `infiquetra/ai-native-engine`. The list is `installation.target_repos` in t
 
 The upstream skill document is longer than this catalog's 400-line limit, so it is cut at a heading and ends with a footer naming the upstream file that holds the rest.
 
-The skill is read from plugin/SKILL.md, the file the upstream root SKILL.md links to. Only the skill document and LICENSE are carried: the upstream references, tools and studio directories sit outside source.included_prefixes, so a reference the skill names is read from the upstream repository.
+The skill is read from plugin/SKILL.md, the file the upstream root SKILL.md links to. Three files are carried: the skill document, LICENSE, and tools/review_renders.py, the helper the skill runs inside Blender to render review views when no Blender session is connected. The helper is a byte copy; it needs Blender 4.4 or newer and imports only Blender's own Python modules, NumPy and the standard library. The other upstream tools the skill names (open_blender.py, review_sheet.py, uv_check.py, autorig.py, quadruped.py, presets.py), the studio directory and the references directory sit outside source.included_prefixes, so each of those is read or run from the upstream repository.
 
 ## Moving the pin
 

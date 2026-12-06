@@ -525,6 +525,167 @@ class VendorLicenseAndPinParityTests(unittest.TestCase):
         self.assertEqual(real.returncode, 0, real.stderr)
         self.assertIn("OK", real.stdout)
 
+    def test_license_isolation_rejects_trail_of_bits_bytes_copied_into_another_package(self):
+        # A copy that drops the license line carries no marker, so it is caught
+        # by its bytes: the digest of every upstream-derived file of 128 bytes or
+        # more in vendor-trailofbits is refused anywhere else under plugins/.
+        reference = b"# Sharp edges in Rust\n\n" + b"Prefer checked arithmetic at a boundary.\n" * 4
+        skill = b"---\nname: sharp-edges\ndescription: Demo.\n---\n" + b"Read the references.\n" * 6
+        authored = b"# Vendor Trail of Bits\n\n" + b"This package is written in this repository.\n" * 4
+        short = b"See the upstream project.\n"
+        self.assertGreaterEqual(len(reference), 128)
+        self.assertLess(len(short), 128)
+        self.assertNotIn(b"cc-by-sa", (reference + skill + authored + short).lower())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_json(root / "schemas" / "vendor-pins.json", pins_document())
+            isolated = root / "plugins" / "vendor-trailofbits"
+            files = {
+                "LICENSE": (b"Attribution-ShareAlike 4.0 International (CC-BY-SA-4.0)\n" * 4,
+                            "upstream-byte-copy"),
+                "README.md": (authored, "target-owned"),
+                "skills/sharp-edges/SKILL.md": (skill, "deterministic-transform"),
+                "skills/sharp-edges/references/lang-rust.md": (reference, "upstream-byte-copy"),
+                "skills/sharp-edges/references/short.md": (short, "upstream-byte-copy"),
+                "skills/sharp-edges/agents/openai.yaml": (authored + b"policy\n", "target-owned"),
+                ".claude-plugin/plugin.json": (b'{"name": "vendor-trailofbits"}\n' * 8,
+                                               "target-owned"),
+            }
+            for relative, (payload, _classification) in files.items():
+                (isolated / relative).parent.mkdir(parents=True, exist_ok=True)
+                (isolated / relative).write_bytes(payload)
+            manifest = {"source_commit": OLD_COMMIT, "files": [
+                {"path": relative, "classification": classification,
+                 "sha256": hashlib.sha256(payload).hexdigest()}
+                for relative, (payload, classification) in files.items()
+            ]}
+
+            def with_manifest() -> None:
+                write_json(isolated / "PROVENANCE.json", manifest)
+
+            def without_manifest() -> None:
+                (isolated / "PROVENANCE.json").unlink(missing_ok=True)
+
+            def with_broken_manifest() -> None:
+                (isolated / "PROVENANCE.json").write_text("{not json\n", encoding="utf-8")
+
+            def with_manifest_of_the_wrong_shape() -> None:
+                write_json(isolated / "PROVENANCE.json", {"files": {"path": "x"}})
+
+            other = root / "plugins" / "reviews"
+            (other / "skills" / "review").mkdir(parents=True)
+            (other / "README.md").write_text("Apache-2.0\n", encoding="utf-8")
+            with_manifest()
+
+            def violations() -> list[str]:
+                # Called directly: the fixture has a manifest but no pin, which
+                # the pin parity check would report as well.
+                return CHECKER.check_license_isolation(root)
+
+            self.assertEqual(violations(), [])
+
+            same_bytes = "holds the same bytes as the CC-BY-SA file plugins/vendor-trailofbits/"
+            refused = (
+                # label, where the copy lands, bytes copied, the file it matches
+                ("reference file under another name", "plugins/reviews/skills/review/notes.txt",
+                 reference, "skills/sharp-edges/references/lang-rust.md"),
+                ("reference file in another vendor package",
+                 "plugins/vendor-stripe/skills/a/references/lang-rust.md",
+                 reference, "skills/sharp-edges/references/lang-rust.md"),
+                ("transformed skill document", "plugins/reviews/skills/review/SKILL.md",
+                 skill, "skills/sharp-edges/SKILL.md"),
+                ("sibling directory sharing the prefix",
+                 "plugins/vendor-trailofbits-extra/lang-rust.md",
+                 reference, "skills/sharp-edges/references/lang-rust.md"),
+                ("file directly under plugins", "plugins/lang-rust.md",
+                 reference, "skills/sharp-edges/references/lang-rust.md"),
+            )
+            for label, relative, payload, original in refused:
+                with self.subTest(copy=label):
+                    offender = root / relative
+                    offender.parent.mkdir(parents=True, exist_ok=True)
+                    offender.write_bytes(payload)
+                    try:
+                        self.assertEqual(violations(), [
+                            f"{relative}: {same_bytes}{original}, outside "
+                            "plugins/vendor-trailofbits/"
+                        ])
+                    finally:
+                        offender.unlink()
+
+            with self.subTest(copy="a link to the share-alike file"):
+                link = other / "skills" / "review" / "linked.md"
+                link.symlink_to(isolated / "skills" / "sharp-edges" / "references" / "lang-rust.md")
+                try:
+                    self.assertEqual(violations(), [
+                        f"plugins/reviews/skills/review/linked.md: {same_bytes}"
+                        "skills/sharp-edges/references/lang-rust.md, outside "
+                        "plugins/vendor-trailofbits/"
+                    ])
+                finally:
+                    link.unlink()
+
+            accepted = (
+                # Not a copy, too short to prove one, or bytes this repository wrote.
+                ("one byte differs", reference[:-1] + b"!"),
+                ("one byte appended", reference + b"\n"),
+                ("derived file under 128 bytes", short),
+                ("file this repository authored", authored),
+                ("generated policy file", authored + b"policy\n"),
+                ("manifest in a manifest directory", b'{"name": "vendor-trailofbits"}\n' * 8),
+            )
+            for label, payload in accepted:
+                with self.subTest(not_a_copy=label):
+                    bystander = other / "skills" / "review" / "bystander.md"
+                    bystander.write_bytes(payload)
+                    try:
+                        self.assertEqual(violations(), [])
+                    finally:
+                        bystander.unlink()
+
+            # A manifest that cannot say which files are derived widens the check
+            # to every file in the package. It never switches the check off.
+            for damage in (without_manifest, with_broken_manifest,
+                           with_manifest_of_the_wrong_shape):
+                with self.subTest(manifest=damage.__name__):
+                    damage()
+                    for payload, expected in ((reference, 1), (authored + b"policy\n", 1),
+                                              (short, 0)):
+                        copy = other / "skills" / "review" / "copy.md"
+                        copy.write_bytes(payload)
+                        try:
+                            found = violations()
+                            self.assertEqual(len(found), expected, found)
+                            if expected:
+                                self.assertTrue(found[0].startswith(
+                                    f"plugins/reviews/skills/review/copy.md: {same_bytes}"))
+                        finally:
+                            copy.unlink()
+                    with_manifest()
+
+            # The exempt root files are never compared, with or without a manifest.
+            for damage in (with_manifest, without_manifest):
+                with self.subTest(exempt=damage.__name__):
+                    damage()
+                    copy = other / "LICENSE-copy"
+                    copy.write_bytes(authored)
+                    try:
+                        self.assertEqual(violations(), [])
+                    finally:
+                        copy.unlink()
+
+            # The command a pull request runs reports the same refusal and fails.
+            without_manifest()
+            copy = other / "skills" / "review" / "copy.md"
+            copy.write_bytes(reference)
+            refused_run = self.check(root)
+            self.assertEqual(refused_run.returncode, 1, refused_run.stdout)
+            self.assertIn(f"plugins/reviews/skills/review/copy.md: {same_bytes}",
+                          refused_run.stderr)
+            self.assertIn("1 violation(s)", refused_run.stdout + refused_run.stderr)
+            copy.unlink()
+            self.assertEqual(self.check(root).returncode, 0)
+
     def test_vendor_pins_parity_rejects_pin_ahead_of_provenance_and_passes_when_synced(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1047,6 +1208,10 @@ class VendorWorkflowTests(unittest.TestCase):
         self.assertEqual(scan.count("scan_arguments+=("), 1)
         self.assertIn('WAIVER_FILE = Path("schemas") / "vendor-scanner-waivers.json"', scan)
         self.assertIn('NOT_BLOCKING = {"MEDIUM", "LOW", "INFO", "SAFE"}', scan)
+        # Only 0 and 1 are scan verdicts, and both analyzers every scan asks for
+        # have to be listed for every skill.
+        self.assertIn('EXPECTED_EXITS = {"0", "1"}', scan)
+        self.assertIn('REQUIRED_ANALYZERS = ("static_analyzer", "behavioral_analyzer")', scan)
         self.assertEqual(scan.count(".write_text("), 1)
         self.assertIn('(reports / "summary.json").write_text(', scan)
 
@@ -1216,6 +1381,7 @@ class VendorWorkflowTests(unittest.TestCase):
                 summary = json.loads(summary_text)
                 self.assertEqual(summary["status"], status)
                 self.assertEqual(summary["llm_analysis"], llm_analysis)
+                self.assertEqual(summary["unexpected_exits"], [])
                 self.assertEqual(
                     summary["incomplete_directories"],
                     [f"plugins/{package}/skills" for package in incomplete],
@@ -1277,7 +1443,8 @@ class VendorWorkflowTests(unittest.TestCase):
                         "line_number": line_number, "analyzer": "static"}
 
             def run_case(label, *, findings, entries=(), scanner_exit=1, drift=None,
-                         raw_waivers=None, skills_on_disk=("alpha",), other_package=False):
+                         raw_waivers=None, skills_on_disk=("alpha",), other_package=False,
+                         analyzers=STATIC_ANALYZERS):
                 """Build one checkout, run the step, and return the result and its summary."""
                 work = base / re.sub(r"\W+", "-", label)
                 checkout = work / "checkout"
@@ -1298,7 +1465,7 @@ class VendorWorkflowTests(unittest.TestCase):
                 elif documents:
                     write_json(waiver_file, waivers_document(*documents))
                 report = scan_report({
-                    **skill_result("alpha", STATIC_ANALYZERS, findings=findings),
+                    **skill_result("alpha", list(analyzers), findings=findings),
                     "skill_path": str(package / "skills" / "alpha"),
                 })
                 plan = {"vendor-a": {"report": report, "exit": scanner_exit}}
@@ -1542,6 +1709,81 @@ class VendorWorkflowTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertEqual(summary["failed_directories"], ["plugins/vendor-a/skills"])
                 self.assertEqual(summary["unwaived_findings"], [])
+
+            # A waiver excuses a finding, never a scanner that did not finish. Only
+            # 0 and 1 are scan verdicts: 2 is a usage error, 137 a killed process.
+            for scanner_exit in (2, 3, 64, 137, 255):
+                with self.subTest(case="a waived finding does not excuse an unexpected exit",
+                                  scanner_exit=scanner_exit):
+                    result, summary = run_case(
+                        f"killed-{scanner_exit}", findings=[finding()], entries=[exact],
+                        scanner_exit=scanner_exit,
+                    )
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertEqual(summary["status"], "failed")
+                    self.assertEqual(summary["failed_directories"], ["plugins/vendor-a/skills"])
+                    self.assertEqual(summary["unexpected_exits"], [{
+                        "directory": "plugins/vendor-a/skills", "exit_status": str(scanner_exit),
+                    }])
+                    # The finding itself is still recognised as waived: the exit
+                    # status is the only reason the directory fails.
+                    self.assertEqual(len(summary["waived_findings"]), 1)
+                    self.assertEqual(summary["unwaived_findings"], [])
+                    self.assertEqual(summary["stale_waivers"], [])
+                    self.assertIn(
+                        f"The scanner exited with status {scanner_exit} for "
+                        "plugins/vendor-a/skills", result.stdout,
+                    )
+
+            with self.subTest(case="an unexpected exit fails a scan with no finding at all"):
+                result, summary = run_case("killed-clean", findings=[], scanner_exit=137)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(summary["status"], "failed")
+                self.assertEqual(summary["unexpected_exits"], [{
+                    "directory": "plugins/vendor-a/skills", "exit_status": "137",
+                }])
+
+            for scanner_exit in (0, 1):
+                with self.subTest(case="0 and 1 are never reported as unexpected",
+                                  scanner_exit=scanner_exit):
+                    _result, summary = run_case(
+                        f"expected-{scanner_exit}", findings=[finding()], entries=[exact],
+                        scanner_exit=scanner_exit,
+                    )
+                    self.assertEqual(summary["unexpected_exits"], [])
+
+            # Static and behavioral analysis are asked for on every scan, so a
+            # skill report has to list both, with or without the semantic pass.
+            without_behavioral = [item for item in STATIC_ANALYZERS if item != "behavioral_analyzer"]
+            without_static = [item for item in STATIC_ANALYZERS if item != "static_analyzer"]
+            analyzer_cases = (
+                ("behavioral analyzer never ran", without_behavioral, ["behavioral_analyzer"]),
+                ("static analyzer never ran", without_static, ["static_analyzer"]),
+                ("neither required analyzer ran", ["bytecode", "pipeline"],
+                 ["behavioral_analyzer", "static_analyzer"]),
+                ("no analyzer is listed", [], ["behavioral_analyzer", "static_analyzer"]),
+                ("only a similar name is listed", ["static", "behavioral", "static_analyzer_v2"],
+                 ["behavioral_analyzer", "static_analyzer"]),
+            )
+            for label, used, missing in analyzer_cases:
+                for scanner_exit, findings, entries in (
+                    (0, [], ()), (1, [finding()], (exact,)),
+                ):
+                    with self.subTest(case=label, scanner_exit=scanner_exit):
+                        result, summary = run_case(
+                            f"{label}-{scanner_exit}", findings=findings, entries=entries,
+                            scanner_exit=scanner_exit, analyzers=used,
+                        )
+                        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                        self.assertEqual(summary["status"], "incomplete")
+                        self.assertEqual(summary["incomplete_directories"],
+                                         ["plugins/vendor-a/skills"])
+                        self.assertEqual(summary["analyzer_failures"], [
+                            {"directory": "plugins/vendor-a/skills", "skill": "alpha",
+                             "analyzer": analyzer} for analyzer in missing
+                        ])
+                        self.assertIn("The scan is incomplete for plugins/vendor-a/skills",
+                                      result.stdout)
 
             with self.subTest(case="report text cannot start a workflow command"):
                 hostile = "RULE\n::add-mask::oops\n::error title=x::"
