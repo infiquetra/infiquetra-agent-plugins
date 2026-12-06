@@ -62,6 +62,11 @@ The default global Full tier includes nine packages. The eight skills in
 `home-lab-ops` and `unifi` target the `infiquetra/home-lab` checkout.
 Preview their installation with `python3 scripts/install_client.py --target-repo ../home-lab`.
 The three skills in `web-and-prototype` target web and prototype repositories.
+Four mobile and wearable packages target the Android, Apple, and Garmin
+repositories. The three named `vendor-*` are derived from pinned upstream
+commits recorded in [`schemas/vendor-pins.json`](schemas/vendor-pins.json).
+On a Mac, `python3 scripts/sync_xcode_agent_docs.py` copies the agent guides
+Xcode ships into a cache outside every repository.
 Use `python3 scripts/install_client.py --workspace /path/to/checkouts` to preview
 packages matching each direct child's GitHub origin. Add `--execute` to sync or
 `--check` to verify the copies, relative Claude and Cursor skill links, and
@@ -111,11 +116,15 @@ The record of the work, in the order a new reader should take it:
 | [`plugins/investigate/`](plugins/investigate/README.md) | `0.2.0` | Finds the root cause of a bug or failure before any fix | Claude, Codex, Muse, 1 skill |
 | [`plugins/macos-guest-uat/`](plugins/macos-guest-uat/README.md) | `0.1.0` | Isolated macOS guest sessions, capture provenance, and native window audits | Claude, Codex, Muse, 2 skills |
 | [`plugins/mission-control/`](plugins/mission-control/README.md) | `2.23.0` | Issues, labels, fields, and metrics for 17 per-project boards (#4 and #10–#25) | Claude, Codex, Muse, 3 skills |
+| [`plugins/mobile-garmin-connectiq/`](plugins/mobile-garmin-connectiq/README.md) | `0.1.0` | Monkey C typing, memory and AMOLED burn-in guidance for Garmin Connect IQ, with an offline manifest checker | Claude, Codex, Muse, 1 skill |
 | [`plugins/plan/`](plugins/plan/README.md) | `0.2.1` | Lightweight planning package: guidelines for breaking work into verifiable units | Claude, Codex, Muse, 1 skill |
 | [`plugins/reviews/`](plugins/reviews/README.md) | `0.5.0` | Standalone code review, security review, document rubrics, visual review, and review-tool setup | Claude, Codex, Muse, 5 skills |
 | [`plugins/rust-native-ffi/`](plugins/rust-native-ffi/README.md) | `0.1.0` | Rust panic boundaries, deterministic simulation, and native cockpit layout and performance | Claude, Codex, Muse, 2 skills |
 | [`plugins/strategy/`](plugins/strategy/README.md) | `0.1.1` | Maintains the repository root STRATEGY.md | Claude, Codex, Muse, 1 skill |
 | [`plugins/unifi/`](plugins/unifi/README.md) | `2.0.8` | Portable UniFi Network and Protect package: two Agent Skills with their bundled Python… | Claude, Codex, Muse, 2 skills |
+| [`plugins/vendor-android/`](plugins/vendor-android/README.md) | `0.1.0` | Google's Wear Compose Material 3 and AGP 9 upgrade skills, derived from android/skills at a pinned commit | Claude, Codex, Muse, 2 skills |
+| [`plugins/vendor-apple-app-intents/`](plugins/vendor-apple-app-intents/README.md) | `0.1.0` | Anton Novoselov's App Intents skill, derived from n0an/App-Intents-Agent-Skill at a pinned commit | Claude, Codex, Muse, 1 skill |
+| [`plugins/vendor-apple-swift/`](plugins/vendor-apple-swift/README.md) | `0.1.0` | Antoine van der Lee's SwiftUI expert skill, derived from AvdLee/SwiftUI-Agent-Skill at a pinned commit | Claude, Codex, Muse, 1 skill |
 | [`plugins/web-and-prototype/`](plugins/web-and-prototype/README.md) | `0.1.0` | Web platform guidance, frontend design checks, and throwaway prototype briefs | Claude, Codex, Muse, 3 skills |
 
 ### Portable Fleet Core scope

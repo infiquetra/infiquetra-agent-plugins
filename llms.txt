@@ -2,7 +2,7 @@
 
 > Portable Agent Skills, Agent Plugins, and vendor adapters for Infiquetra engineering workflows.
 
-All 17 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22.
+The catalog holds 21 packages in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22. Eighteen are authored here; the three `vendor-*` packages are derived from pinned upstream commits.
 
 ## Core
 
@@ -36,11 +36,15 @@ All 17 packages are authored in `infiquetra/infiquetra-agent-plugins`, the sole 
 - [investigate](plugins/investigate/README.md) traces failures to their causes.
 - [macos-guest-uat](plugins/macos-guest-uat/README.md) coordinates guest access, verifies local capture evidence, and guides native window audits.
 - [mission-control](plugins/mission-control/README.md) files issues and operates the 17 project boards. Invoke board-admin explicitly for labels, metrics, or milestones.
+- [mobile-garmin-connectiq](plugins/mobile-garmin-connectiq/README.md) guides Monkey C work for Garmin Connect IQ and checks the manifest and strict type check in the Connect IQ repository.
 - [plan](plugins/plan/README.md) breaks changes into verifiable units of work.
 - [reviews](plugins/reviews/README.md) supports code, security, document, and visual reviews.
 - [rust-native-ffi](plugins/rust-native-ffi/README.md) checks Rust panic boundaries and simulation determinism and guides native cockpit layout, telemetry, and frame-time verification.
 - [strategy](plugins/strategy/README.md) maintains a repository's strategy document.
 - [unifi](plugins/unifi/README.md) manages UniFi Network and Protect in the home-lab repository.
+- [vendor-android](plugins/vendor-android/README.md) carries Google's Wear Compose Material 3 skill and the explicit-only AGP 9 upgrade skill to the Android repositories.
+- [vendor-apple-app-intents](plugins/vendor-apple-app-intents/README.md) carries the explicit-only App Intents skill to the Apple and Swift repositories.
+- [vendor-apple-swift](plugins/vendor-apple-swift/README.md) carries the SwiftUI expert skill and its trace scripts to the Apple and Swift repositories.
 - [web-and-prototype](plugins/web-and-prototype/README.md) guides browser work, checks frontend designs, and validates throwaway spike briefs in matching repositories.
 
 ## Package references

@@ -1,0 +1,22 @@
+{
+  "name": "vendor-apple-swift",
+  "version": "0.1.0",
+  "description": "Antoine van der Lee's SwiftUI expert skill for state, layout, performance and API migration, derived from AvdLee/SwiftUI-Agent-Skill at a pinned commit.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+  "license": "MIT",
+  "keywords": [
+    "swift",
+    "swiftui",
+    "ios",
+    "macos"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Vendor Apple Swift",
+    "shortDescription": "Antoine van der Lee's SwiftUI expert skill for state, layout, performance and API migration, derived from AvdLee/SwiftUI-Agent-Skill at a pinned commit."
+  }
+}

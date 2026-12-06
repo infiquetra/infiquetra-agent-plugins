@@ -1,0 +1,10 @@
+{
+  "name": "vendor-apple-app-intents",
+  "version": "0.1.0",
+  "description": "Anton Novoselov's App Intents skill for Siri, Shortcuts, Spotlight and Apple Intelligence integration, derived from n0an/App-Intents-Agent-Skill at a pinned commit.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

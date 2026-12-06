@@ -1101,6 +1101,16 @@ class MutationProofBindingTest(unittest.TestCase):
         changes a graded file's bytes. Counting that as a kill made every
         mutation a kill by construction -- see the cycle-12 proof's header.
 
+        Cycle 40 grades the verified upstream text exemption that issue #415
+        added to scripts/check_repo.py: a file a provenance manifest classifies
+        as upstream text, and whose digest still matches, skips the Markdown
+        link check, the credential assignment heuristic, and the home directory
+        check. The review of pull request 422 added two conditions, a derived
+        port descriptor and no symbolic link on the way to the file or its
+        manifest, and the proof was re-run on the repaired source: twenty-six
+        mutations were killed. The other four files retain their cycle-39
+        digests.
+
         Cycle 39 grades the bare Agent Skills source fields that issue #412
         added to scripts/port_config.py: layout, the root package path,
         pinned_version, included_prefixes, and semver_pins. Twenty-three
@@ -1225,7 +1235,7 @@ class MutationProofBindingTest(unittest.TestCase):
         """
         root = self.EVIDENCE.parent.parent
         recorded = self._recorded(
-            "2026-12-05-cycle39-mutation-proof-agent-skills-source-fields.txt"
+            "2026-12-05-cycle40-mutation-proof-verified-upstream-text.txt"
         )
         self.assertEqual(set(recorded), set(self.GRADED), recorded)
         for relative in self.GRADED:

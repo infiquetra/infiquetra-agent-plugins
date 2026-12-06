@@ -1,0 +1,38 @@
+{
+  "schema_version": "5",
+  "package": "mobile-garmin-connectiq",
+  "package_root": "plugins/mobile-garmin-connectiq",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/caliber-garmin-connectiq"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [
+      "check_connectiq_build.py"
+    ],
+    "mutating_operations": [],
+    "entrypoints": [
+      "skills/connectiq-monkeyc/scripts/check_connectiq_build.py"
+    ],
+    "skill_units": [
+      "skills/connectiq-monkeyc"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "mutating_operations"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Authored for the Garmin Connect IQ repository in issue #415, adapting topics from TheoInTech/monkey-c-garmin under the MIT License. See plugins/mobile-garmin-connectiq/NOTICE.",
+      "The build checker reads manifest.xml and monkey.jungle. It starts monkeyc only when the Connect IQ SDK is on PATH, and writes the build output to a temporary directory it removes."
+    ]
+  }
+}

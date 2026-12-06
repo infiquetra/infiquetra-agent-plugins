@@ -1,0 +1,354 @@
+---
+name: app-intents
+description: Writes and reviews Swift App Intents code that exposes app actions and data to Siri, Siri AI, Shortcuts, Spotlight, widgets, Control Center, and Apple Intelligence. Use when adding AppIntent, AppEntity, OpenIntent, AppShortcutsProvider, EntityQuery, Focus Filters, AssistantEntity/AssistantIntent schemas, on-screen awareness, LongRunningIntent/CancellableIntent, EntityCollection, SyncableEntity, AppIntentsTesting, or when wiring SwiftData/networked data into intents. Also use for the Siri AI Developer Preview (27.3) - "make my app work with Siri", tool intents with @AppIntent(.tool) / ToolIntent, @AppEntity(.generable), CardSnippet, app skills in a Skills.skillsbundle, sirimetadataanalyzer, and SiriEvaluations.
+license: MIT
+metadata:
+  author: Anton Novoselov
+  version: "1.4.0"
+disable-model-invocation: true
+---
+
+Write and review Swift code that exposes app functionality through the App Intents framework, ensuring correct protocol conformance, safe data flow, and idiomatic discoverability wiring.
+
+Review process:
+
+1. Check intent fundamentals (protocol, `perform()`, return types, dialog) using `references/fundamentals.md`.
+1. Validate parameters and parameter options using `references/parameters.md`.
+1. Validate entity types, display representations, and queries using `references/entities.md`.
+1. Check the `AppShortcutsProvider` registration and discoverability UI using `references/shortcuts-and-siri.md`.
+1. Validate `OpenIntent` navigation and snippet view return types using `references/open-and-snippet-intents.md`.
+1. Check dependency injection and the data-controller pattern using `references/dependencies.md`.
+1. Validate Spotlight indexing via `IndexedEntity`, `IndexedEntityQuery`, and attribute sets using `references/spotlight.md`.
+1. Check `@AssistantEntity` / `@AssistantIntent` schema adoption using `references/assistant-schemas.md`.
+1. Validate the Siri / Apple Intelligence integration (finding content, custom responses, donations, confirmation, ownership) using `references/siri-intelligence.md`.
+1. For the Siri AI Developer Preview (27.3), check tool intents using `references/siri-ai-tools.md`, entity property descriptions / generable entities / card snippets using `references/siri-ai-entities.md`, and any `Skills.skillsbundle` using `references/app-skills.md`.
+1. Check on-screen awareness and content transfer (view annotations, `IntentValueRepresentation`, system-integration annotations) using `references/onscreen-awareness.md`.
+1. For intents that run past 30 seconds, handle cancellation, or target a specific process, use `references/long-running-and-execution.md`.
+1. If writing or reviewing tests for intents, use `references/testing-intents.md` (covers the new `AppIntentsTesting` framework). For the Siri Metadata Analyzer and Siri Evaluations, use `references/siri-evaluations.md`.
+1. Catch common mistakes using `references/anti-patterns.md`.
+
+If doing partial work, load only the relevant reference files.
+
+
+## Task-based routing
+
+Match the user's goal to the read order. Load only what you need.
+
+### "Create my first App Intent"
+1. `references/fundamentals.md` - protocol, `perform()`, return types
+2. `references/shortcuts-and-siri.md` - register it so it shows up
+
+### "Add a parameter the user picks in Shortcuts"
+1. `references/parameters.md` - `@Parameter`, prompts, disambiguation
+2. `references/entities.md` - if the parameter is a domain entity
+
+### "Make my app's data searchable from Siri / Spotlight"
+1. `references/entities.md` - `AppEntity`, `IndexedEntity`, `@Property`
+2. `references/spotlight.md` - indexing strategies, attribute sets
+3. `references/shortcuts-and-siri.md` - flexible matching, phrase rules
+
+### "Show a summary / interactive view when Siri runs my intent"
+1. `references/open-and-snippet-intents.md` - inline vs indirect snippets, `SnippetIntent`, `Button(intent:)`
+2. `references/fundamentals.md` - return types and snippet design rules
+3. `references/siri-ai-entities.md` - `SnippetRepresentableEntity` + `CardSnippet` when the card belongs to an entity rather than to one intent's result (27.3)
+
+### "Open a specific thing in my app from Siri / Shortcuts"
+1. `references/open-and-snippet-intents.md` - `OpenIntent`, `URLRepresentableIntent`, `TargetContentProvidingIntent`
+2. `references/dependencies.md` - navigator / scene routing
+
+### "Bring my app's content and actions to Siri / Apple Intelligence"
+1. `references/siri-intelligence.md` - the integration model, finding content (semantic index / structured search / in-app search), custom responses, donations, confirmation/ownership
+2. `references/assistant-schemas.md` - schema macros, domains, multi-schema requirements, Xcode snippets
+3. `references/onscreen-awareness.md` - view annotations, content transfer, system-integration annotations
+
+### "Make my app work with Siri AI" / "Let Siri call my custom actions" (27.3)
+1. `references/siri-ai-tools.md` - `@AppIntent(.tool)`, metadata the model reads, results and errors, finding entities, schema + tool, availability gating, adoption order
+2. `references/siri-ai-entities.md` - property `description:` / `visibility:` / `authenticationPolicy:`, `@AppEntity(.generable)`, `CardSnippet`
+3. `references/siri-evaluations.md` - run `sirimetadataanalyzer` after every metadata change
+
+### "Write an app skill for Siri" / "Add a Skills.skillsbundle"
+1. `references/app-skills.md` - bundle layout, `SKILL.md` frontmatter and body rules, diagnostics, build-output check
+2. `references/siri-ai-tools.md` - the tools the skill orchestrates must exist and be clear on their own
+
+### "Test how Siri uses my app" / "Why did Siri pick the wrong intent?"
+1. `references/siri-evaluations.md` - analyzer findings, `SiriScenario` / `UserTurn` / `Calls` / `Finds` / `Loads`, metrics, reading a failed report
+2. `references/testing-intents.md` - `AppIntentsTesting` for the tools themselves
+
+### "Integrate with Apple Intelligence"
+1. `references/assistant-schemas.md` - schema macros, domains, Use Model action, onscreen content
+2. `references/entities.md` - `@Property`, `Transferable` (required for several schemas)
+
+### "Let Siri understand what's on screen"
+1. `references/onscreen-awareness.md` - the 4 annotation APIs, content transfer, `displayRepresentations` fast path, annotations on notifications/Now Playing/AlarmKit
+2. `references/siri-intelligence.md` - how onscreen context fits the larger Siri story
+
+### "Make my intent run longer than 30 seconds or target a process"
+1. `references/long-running-and-execution.md` - `LongRunningIntent`, `CancellableIntent`, `allowedExecutionTargets`, background GPU
+2. `references/fundamentals.md` - `ProgressReportingIntent`, `supportedModes`
+
+### "Handle large numbers of entities efficiently / sync across devices"
+1. `references/parameters.md` - `EntityCollection` (identifiers-only parameters)
+2. `references/entities.md` - `SyncableEntity` for cross-device identity, `RelevantEntities` for proactive suggestions
+
+### "Support Visual Intelligence / image search"
+1. `references/assistant-schemas.md` - `IntentValueQuery`, `SemanticContentDescriptor`, `@UnionValue`
+2. `references/entities.md` - `Transferable` + `OpenIntent` pairing
+
+### "Build an interactive widget or Control Center control"
+1. `references/open-and-snippet-intents.md` - `Button(intent:)`, `WidgetConfigurationIntent`, `ControlConfigurationIntent`, `ControlWidgetButton`
+2. `references/dependencies.md` - App Group shared storage, process boundaries
+
+### "Structure my app around App Intents"
+1. `references/fundamentals.md` - intents as canonical action layer
+2. `references/dependencies.md` - `@Dependency`, cross-module `AppIntentsPackage`
+3. `references/entities.md` - entity-as-bridge pattern
+
+### "Test my App Intents"
+1. `references/testing-intents.md` - the `AppIntentsTesting` framework (out-of-process integration), direct struct unit tests, mocking `@Dependency`, test-only intents, what you can't test
+
+### "I'm hitting build errors or runtime bugs"
+1. `references/anti-patterns.md` - 50+ catches with before/after fixes, including the Siri AI (27.3) ones
+
+
+## Decision trees
+
+Quick orientation when you know the task but not the right API.
+
+### Which intent protocol should I conform to?
+
+```
+Generic action?
+  → AppIntent
+
+Opens the app to a specific entity?
+  → OpenIntent (+ TargetContentProvidingIntent on iOS)
+  → on iOS 27+, @AppIntent(schema: .system.open) on the OpenIntent, with a legacy sibling intent for older OS
+
+Renders an interactive view only, no business logic?
+  → SnippetIntent
+
+Needs to bring the app forward conditionally?
+  → AppIntent with supportedModes (iOS 26+)
+  → or ForegroundContinuableIntent (iOS 17-18)
+
+Runs longer than 30 seconds (upload, sync, inference)?
+  → LongRunningIntent + performBackgroundTask (iOS 27+)
+
+Needs to clean up gracefully when cancelled (with the reason)?
+  → CancellableIntent + withIntentCancellationHandler (iOS 26.4+)
+
+Deletes entities with standard confirmation?
+  → DeleteIntent
+
+Routes a search query into the app?
+  → ShowInAppSearchResultsIntent
+
+Backs widget configuration?
+  → WidgetConfigurationIntent (empty conformance, no perform)
+
+Backs a Control Center control?
+  → ControlConfigurationIntent
+
+Has a universal-link URL representation?
+  → URLRepresentableIntent + OpenIntent (no perform needed)
+
+Matches an Apple Intelligence domain?
+  → AppIntent + @AppIntent(schema: .domain.action)
+
+Custom action Siri's model should call (27.3+)?
+  → @AppIntent(.tool)  (adds ToolIntent)
+  → Shortcuts-only schema domain: @AppIntent(.tool, schema: .journal.createEntry)
+  → primary-domain schema: no .tool, it is a build error
+```
+
+### Which entity type should I use?
+
+```
+Fixed set known at compile time?
+  → AppEnum
+
+Dynamic data with a persistent id?
+  → AppEntity
+
+Entity must appear in Spotlight?
+  → AppEntity + IndexedEntity
+
+Entity IS a file (scan, voice memo, exported image)?
+  → FileEntity
+
+Computed / aggregated data with no stable id?
+  → TransientAppEntity
+
+A value Siri's model writes from the conversation (draft, plan, score sheet)?
+  → @AppEntity(.generable)  (GenerableEntity, 27.3+)
+
+Should show a custom card in Siri responses?
+  → AppEntity + SnippetRepresentableEntity returning a CardSnippet (27.3+)
+
+Needs Apple Intelligence schema awareness?
+  → AppEntity + @AppEntity(schema: .domain.type)
+
+Supports cross-app sharing?
+  → AppEntity + Transferable
+```
+
+### Which query should my entity use?
+
+```
+Small fixed set, enumerable?
+  → EnumerableEntityQuery (also gets a basic Find intent)
+
+Large dataset, searchable by name?
+  → EntityQuery + EntityStringQuery
+
+Many queryable properties, user should build predicates?
+  → EntityPropertyQuery (auto-generates Find intent with comparators + sort)
+
+Simple id-only lookup, no search?
+  → UniqueIDEntityQuery
+
+Indexed in Spotlight and want reindexing support?
+  → IndexedEntityQuery (iOS 27+)
+
+Structured Siri search you can't index ahead of time?
+  → IntentValueQuery (structured input, returns 1+ entity types via @UnionValue)
+
+Visual intelligence / image search?
+  → IntentValueQuery + SemanticContentDescriptor
+```
+
+### How should Siri find my content?
+
+```
+Content is local and indexable?
+  → IndexedEntity + indexAppEntities (semantic index) - the primary path
+  → add IndexedEntityQuery for reindexing support (iOS 27+)
+
+Too large / server-side / too volatile to index?
+  → IntentValueQuery (structured search input)
+
+User wants to search inside your own UI?
+  → @AppIntent(schema: .system.searchInApp) + ShowInAppSearchResultsIntent
+
+Content nobody has found or used yet, but relevant right now?
+  → RelevantEntities.updateEntities(_:for:) (iOS 27+)
+
+Teach the system how people use the app (patterns)?
+  → IntentDonationManager (donate UI interactions)
+
+Entity is a parameter of a tool intent (27.3+)?
+  → IndexedEntity first; EnumerableEntityQuery for a small bounded set
+  → never a "search" tool: Siri finds the entity and passes it in
+```
+
+### How should Siri reach this action? (27.3+)
+
+```
+Fits a schema in a primary Siri domain (messages, mail, notes, calendar, photos, ...)?
+  → @AppIntent(schema:) only
+
+Fits a schema in a Shortcuts-only domain (books, browser, journal, presentation, reader, spreadsheet, whiteboard, wordProcessor)?
+  → @AppIntent(.tool, schema:)
+
+Custom action a person would ask for in one sentence?
+  → @AppIntent(.tool), with title + description + parameter descriptions written for the model
+
+Several tools must be combined, or the request needs app-specific context?
+  → an app skill in Skills.skillsbundle, on top of tools that already work alone
+
+Exact phrase from Spotlight / Action button / Shortcuts?
+  → AppShortcut (still needed, but unavailable to Siri once the app has any tool)
+
+Widget configuration, snippet intent, helper step, needs a specific screen?
+  → not a tool
+```
+
+### Which property wrapper should I use on entity fields?
+
+```
+Stored on the entity struct, should appear in Shortcuts/Find/summary?
+  → @Property
+
+Derived from an underlying model object (cheap to compute)?
+  → @ComputedProperty (preferred over @Property for wrappers around models)
+
+Derived AND should be indexed in Spotlight?
+  → @ComputedProperty(indexingKey: \.keyName)
+
+Expensive to compute (network, ML inference, heavy query)?
+  → @DeferredProperty (async getter, only runs when system asks)
+
+Internal to the entity, not shown anywhere?
+  → plain stored property (no wrapper)
+```
+
+
+## Core Instructions
+
+- Target iOS 16+ / macOS 13+ minimum for App Intents. `IndexedEntity`, `OpenIntent`, focus filters, and control widgets require iOS 16+; `@AssistantEntity` / `@AssistantIntent` schemas require iOS 18.2+; anchored relative date styles and many assistant schemas require iOS 18.4+. The **27 releases** (WWDC 2026, iOS 27 / macOS 27) add `LongRunningIntent`, `EntityCollection`, `SyncableEntity`, `RelevantEntities`, `IndexedEntityQuery`, `OwnershipProvidingEntity`, `allowedExecutionTargets`, the `AppIntentsTesting` framework, and native `Duration`/`PersonNameComponents` parameters; `CancellableIntent` and `IntentValueRepresentation` are iOS 26.4+; `supportedModes` is iOS 26+. Apple's own naming for the WWDC 2026 cohort is "the 27 releases" - use that, not "iOS 19". The **Siri AI Developer Preview (27.3)** adds `ToolIntent` / `@AppIntent(.tool)`, `GenerableEntity` / `@AppEntity(.generable)`, property `description:` / `visibility:`, `SnippetRepresentableEntity` + `CardSnippet`, app skills (`Skills.skillsbundle`), `sirimetadataanalyzer`, and the `SiriEvaluations` framework. Tools and generable entities are unavailable on watchOS and tvOS, work only in development builds and internal TestFlight during the preview, and the API may still change.
+- **Never** make a SwiftData `@Model` class or other reference-type data model conform to `AppEntity`. `AppEntity` requires `Sendable`; `@Model` classes are not sendable. Create a separate `struct` entity that shadows the fields you want to expose.
+- **Never** pass `ModelContext` across actor boundaries. `ModelContext` is not sendable. Pass `ModelContainer` (which is sendable) and create a local context inside the actor that needs one.
+- **Never** expose an intent to Siri/Spotlight only by writing its type, always register it through an `AppShortcutsProvider`. Types not registered there will not appear in Shortcuts, Siri suggestions, or the action button picker. (Tool intents on 27.3 are the exception for Siri AI only: Siri's model discovers `@AppIntent(.tool)` intents from their metadata, with no phrase. They still need an App Shortcut for Spotlight and the Action button.)
+- **Never** write a Siri activation phrase without interpolating `\(.applicationName)`. The App Intents macro rejects phrases without it at compile time, because phrases without the app name would collide with other apps' commands.
+- **Never** reach back into a SwiftUI `@Query` from inside an intent. `@Query` only works inside a `View`. Run a one-shot `FetchDescriptor` through a `ModelContext` instead, or route through a centralized data controller.
+- **Never** instantiate services, data stores, or authentication managers inside `perform()`. Inject them through `@Dependency` and register them once in `App.init()` with `AppDependencyManager.shared.add(dependency:)`.
+- **Never** use `String(format:)` or manual concatenation for localized intent dialog. Use `LocalizedStringResource`, and use Foundation's grammar-agreement markdown (`^[\(count) item](inflect: true)`) inside an `AttributedString` for pluralization.
+- When an intent can fire before the app's store / navigation exists (cold launch, splash, store built in the root view), dispatch through a main-actor router that queues the action until the UI attaches, and send Spotlight `CSSearchableItemActionType` user activities through the same action. See `references/open-and-snippet-intents.md`.
+- Prefer `OpenIntent` for "take me to this thing" actions, `AppIntent & ShowsSnippetView` for self-contained one-shot summaries, and `AppIntent & ShowsSnippetIntent` + a paired `SnippetIntent` when the snippet contains `Button(intent:)` and needs to re-render after buttons fire.
+- Always set `static let isDiscoverable: Bool = false` on helper intents that only back a widget button, snippet button, or other intent - otherwise they pollute the user's Shortcuts library.
+- When an intent mutates data that widgets or control widgets display, call `WidgetCenter.shared.reloadAllTimelines()` inside `perform()` before returning.
+- When `Button(intent:)` lives inside a widget view, share state between the intent (runs in the app process) and the widget's timeline provider (runs in the extension process) via App Group `UserDefaults(suiteName:)` or a shared `ModelContainer` URL - never `UserDefaults.standard` or in-memory `@Dependency` state.
+- When entity data that appears in a shortcut phrase's key path changes (creation, rename, deletion), call `YourShortcutsProvider.updateAppShortcutParameters()` to invalidate the cached candidate list.
+- Prefer `EnumerableEntityQuery` when the whole set is small and cheap to load; implement `EntityQuery` + `EntityStringQuery` when the dataset is large or searchable; add `EntityPropertyQuery` to get a system-generated Find intent for free. `entities(for identifiers:)` is mandatory on every query; without it, parameter resolution breaks.
+- Mark entity fields that users might filter, sort, or reference in parameter summaries with `@Property` (stored) or `@ComputedProperty` (derived). Plain stored properties are invisible to the App Intents framework.
+- Use `TransientAppEntity` for return data that's computed on the fly (summaries, aggregates). Don't try to shoehorn it into `AppEntity` with a fake id.
+- When the entity already has a universal-link URL, conform it to `URLRepresentableEntity` and conform the open intent to `URLRepresentableIntent` - the system routes opens through your existing link handler without a `perform()`.
+- For entities visible onscreen that Siri should be able to understand, combine `.userActivity(_:element:)` on the view with `Transferable` conformance on the entity. Identification alone is not enough; Siri needs exportable content.
+- `SnippetIntent.perform()` is called multiple times per user interaction (initial show, after each button tap, on appearance changes, on `reload()`). Keep it pure: read state, assemble the view, return. Never mutate app state or kick off slow work inside a snippet intent's `perform()`.
+- Respect hard limits: 10 `AppShortcut`s per app, 1000 total trigger phrases (including parameter expansions). The first phrase in each shortcut's array is the primary one - it's shown on the Shortcuts home tile and as Siri's "what can I do with X?" answer.
+- Include at least one non-parameterized phrase per App Shortcut so it's discoverable before first launch; parameterized phrases don't appear in Spotlight until the app has run once and populated the parameter cache.
+- Prefer `supportedModes` + `continueInForeground` (iOS 26+) over `ForegroundContinuableIntent` / `needsToContinueInForegroundError` for new code that conditionally foregrounds. The newer form lets one intent declare it may run background or foreground based on runtime state.
+- Snippet views have a 340-point height ceiling; beyond this, scrolling breaks the glance overlay model. Link to the full app for deep content, and keep snippet text larger than system defaults for legibility at reading distance.
+- For text parameters that may receive input from Apple Intelligence's Use Model action, declare the type as `AttributedString` rather than `String` so rich formatting (bold, italic, lists, tables) is preserved losslessly.
+- The app's `App` struct initializer is executed when an intent runs, even if the UI never appears. Do all intent-relevant setup (`ModelContainer` creation, `AppDependencyManager.shared.add(...)`, log plumbing) inside `init()`, not inside view modifiers like `.task` or `.onAppear`.
+- `LocalizedStringResource` is the standard string type everywhere in App Intents (titles, dialog, parameter prompts). It shares string catalogs with SwiftUI, so localization works out of the box.
+- Grammar agreement (`inflect: true`) works in English, French, German, Italian, Spanish, and Portuguese (both variants). For other locales it falls back to the unmodified form.
+- Intents triggered from a system surface get ~30 seconds (no hard limit on macOS). For uploads, sync, large file ops, or on-device inference, conform to `LongRunningIntent` and do the work inside `performBackgroundTask { ... }` - and **report `progress` regularly**, because going quiet makes the system revoke the runtime extension. Pair with `CancellableIntent` to clean up with the cancellation reason. Don't try to beat the limit with a detached `Task`; unmanaged tasks aren't covered by the extension.
+- Use `EntityCollection<Entity>` instead of `[Entity]` for parameters that may hold many entities when `perform()` mostly needs ids - it skips full entity resolution during parameter handling. Call `resolvedEntities()` only when you need the full objects.
+- In schema-based **update** intents, distinguish "don't change" from "clear" with `$parameter.valueState` (`.set(value)` / `.set(nil)` / `.unset`), not a plain `nil` check - otherwise voice commands can never clear a field.
+- Conform entities to `SyncableEntity` when Siri might reference them in a cross-device conversation. If the id is already consistent everywhere (server UUID, CloudKit record id), just adopt the protocol; otherwise pair local and stable ids with `SyncableEntityIdentifier`.
+- Conform shareable entities to `OwnershipProvidingEntity` and keep their `ownership` (`.shared` / `.public`) current, so Siri confirms actions on content the user shared or published. By default Siri assumes entities are private and may skip confirmation.
+- To carry structured types other apps understand (a coordinate, a contact, a name), add an `IntentValueRepresentation` via the `ValueRepresentation` builder to the entity's `transferRepresentation` - `FileRepresentation`/`DataRepresentation` only cover file formats. Use the key-path form (`ValueRepresentation(exporting: \.place)`) when the entity already stores the system type.
+- For on-screen awareness, pick the annotation by shape: `.userActivity` for one primary item, `.appEntityIdentifier(_:)` for one among a few, `.appEntityIdentifier(forSelectionType:)` on a `List`/collection for many (lazy), `.appEntityUIElements(_:)` for custom `Canvas`/`CALayer` drawing. Annotations on Notifications, Now Playing, and AlarmKit require a real `AppEntity` - `TransientAppEntity` has no persistent id and can't be used there. Add a `displayRepresentations` query method so Siri can resolve onscreen entities without a full DB fetch.
+- Donate **UI** interactions with `IntentDonationManager` (the system already donates Siri/Shortcuts runs); donate after the action completes, don't over-donate (the system will start ignoring you), and delete stale donations.
+- **Siri AI (27.3):** expose a custom action to Siri's model with `@AppIntent(.tool)`. The model decides when to call a tool and how to fill it from the intent's `title`, `description` (plus `searchKeywords`), and each parameter's `title` and `description` - there is no separate tool name or model-only description, so never invent one. Write them for someone who has never seen the app, with formats, units, and what an empty optional means.
+- **Never** add `.tool` to an intent that conforms to a primary-domain schema (`.messages.sendMessage`, ...) - it is a build error and Siri already handles it. Only Shortcuts-only schema domains combine with `.tool`, as `@AppIntent(.tool, schema:)`.
+- **Never** write "search" or "find" tools. Siri finds entities itself through Spotlight (`IndexedEntity`, preferred) or `EnumerableEntityQuery` and passes them as parameters. For tools Siri does not use `suggestedEntities()`, `EntityStringQuery`, or `EntityPropertyQuery`.
+- A tool is callable whenever Siri can reach the app, possibly with no UI and no running app. Never make an intent a tool if it depends on a particular screen or in-memory state; persist every change; keep the existing `requestConfirmation` on destructive tools (validate, then confirm, then mutate).
+- Tool results and errors are read by the model. Return an entity (the fresh one after a mutation) so Siri can describe or chain it, and throw `CustomLocalizedStringResourceConvertible` errors that say what went wrong and what would fix it. Validate every model-supplied value in `perform()`.
+- Adding any tool intent makes the app's App Shortcuts unavailable to Siri (they still work in Spotlight, the Action button, and Shortcuts). Keep them, and make sure the tools cover what the phrases did.
+- Use `@AppEntity(.generable)` only for transient values a tool acts on that the model can write from the request. Every property needs a precise `description:`; an app-owned entity inside a generable entity is a build error that stops all metadata export - make it a separate intent parameter.
+- Give every `@Property` / `@ComputedProperty` / `@DeferredProperty` of an entity Siri sees a `description:`, hide sensitive ones with `visibility: .internal` (never together with an indexing key), and gate reading aloud with `authenticationPolicy:`.
+- For an existing intent or entity that ships below 27.3, add `ToolIntent` / `GenerableEntity` in an `@available(iOS 27.3, macOS 27.3, visionOS 27.3, *)` extension instead of marking the type; wrap in `#if !os(watchOS) && !os(tvOS)` where those platforms build.
+- An app skill (`Skills.skillsbundle/Skills/<name>/SKILL.md`) is read by Siri's model on the device, not by you. `name` must match the directory, only `name` + `description` frontmatter is supported, and one error disables every skill in the app. Refer to tools by title in natural language, never by Swift type name. Write skills for task context and multi-tool orchestration, never to explain a single tool.
+- After every tool or metadata change: build, run `xcrun sirimetadataanalyzer <built .app>`, fix the findings in source metadata, then test with Siri on a device. Cover tool choice, parameters, and skills with `SiriEvaluations` scenarios.
+- Test with the `AppIntentsTesting` framework (out-of-process, in an XCUITest bundle) for the integration surface - intents, queries, `spotlightQuery()`, `viewAnnotations()`; use test-only intents (`isDiscoverable = false` + `#if DEBUG`) to seed data and reach internal state. Keep direct `perform()` struct tests for pure logic.
+
+
+## Output Format
+
+If the user asks for a review, organize findings by file. For each issue:
+
+1. State the file and relevant line(s).
+2. Name the anti-pattern being replaced.
+3. Show a brief before/after code fix.
+
+Skip files with no issues. End with a prioritized summary of the most impactful changes to make first.
+
+If the user asks you to write or fix intent code, make the changes directly instead of returning a findings report.
+
+Example output:
+
+---
+
+> Trimmed deterministically to stay within the 400-line skill budget. Full upstream source: https://github.com/n0an/App-Intents-Agent-Skill (app-intents/SKILL.md).

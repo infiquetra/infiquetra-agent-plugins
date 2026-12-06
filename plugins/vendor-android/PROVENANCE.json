@@ -1,0 +1,409 @@
+{
+  "source_repository": "https://github.com/android/skills",
+  "source_commit": "34c494c3338b336e14c8b7af7f64da7c119a7884",
+  "source_version": "1.0.25",
+  "source_package_path": ".",
+  "generated_by": "scripts/sync_vendor_source.py",
+  "notes": [
+    "Derived from android/skills (Apache-2.0) for the two Android repositories in issue #415. Only wear/wear-compose-m3, build-system/agp/agp-9-upgrade and LICENSE.txt are read; every other upstream skill, including the Kotlin Multiplatform ones, is outside source.included_prefixes.",
+    "source.pinned_version is the version android/skills declares in its own .claude-plugin/plugin.json at the pinned commit. Restate it whenever the pin advances.",
+    "agp-9-upgrade is explicit-only: its frontmatter gains disable-model-invocation: true and no other byte of the document changes."
+  ],
+  "removed_from_source": [],
+  "files": [
+    {
+      "path": "LICENSE.txt",
+      "classification": "upstream-byte-copy",
+      "source_path": "LICENSE.txt",
+      "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+    },
+    {
+      "path": "skills/agp-9-upgrade/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "build-system/agp/agp-9-upgrade/SKILL.md",
+      "source_sha256": "cc0804bd963f44c57e135a09e10d303069105aa9b8d14225a50975b3dc643ba7",
+      "sha256": "ddf34b3fa2b7ada09a9b00779db37f1989c81d9133caf631fcf4cf51dacb3fdb",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/agp-9-upgrade/references/android/build/migrate-to-built-in-kotlin.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "build-system/agp/agp-9-upgrade/references/android/build/migrate-to-built-in-kotlin.md",
+      "sha256": "25b08da340f6ef832e56b20e6409daa4526c90968a6961db446a055e4fd9dd4c"
+    },
+    {
+      "path": "skills/agp-9-upgrade/references/android/build/releases/agp-9-0-0-release-notes.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "build-system/agp/agp-9-upgrade/references/android/build/releases/agp-9-0-0-release-notes.md",
+      "sha256": "5a601317ea5bc2ca393f5ca9a93011172af74722c1b4583c87913e464bb6e340"
+    },
+    {
+      "path": "skills/agp-9-upgrade/references/buildconfig.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "build-system/agp/agp-9-upgrade/references/buildconfig.md",
+      "sha256": "db6f42c84b36994a0349e49473bd39142cf75d8d790ad9b3653ff9ae388fd4a0"
+    },
+    {
+      "path": "skills/agp-9-upgrade/references/ksp-kapt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "build-system/agp/agp-9-upgrade/references/ksp-kapt.md",
+      "sha256": "91d28a953bb15703c99bdedd3276a2376a4fe034575e72d04fe487dbe18f0c02"
+    },
+    {
+      "path": "skills/agp-9-upgrade/references/paparazzi-gradle-9.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "build-system/agp/agp-9-upgrade/references/paparazzi-gradle-9.md",
+      "sha256": "87650d59ad395bc2e1514f83bb325c54034521fd48cd4096361f32af807f195e"
+    },
+    {
+      "path": "skills/agp-9-upgrade/references/recipes.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "build-system/agp/agp-9-upgrade/references/recipes.md",
+      "sha256": "fee4f30aca2649798eeb2d109ee5672af64433ccb1e45fc284eb582ad6655077"
+    },
+    {
+      "path": "skills/wear-compose-m3/SKILL.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/SKILL.md",
+      "sha256": "d1953fa1ee57bcfc7a789d9deb2aac3d77de4883c607f54de7d740088e675d5e"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/android/training/wearables/compose/migrate-to-material3.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/android/training/wearables/compose/migrate-to-material3.md",
+      "sha256": "812f6d6ed3d7a9136879f2c7e0dc317a47d5378d07ae544a64ff9602031b9f35"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/foundation/AmbientModeSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/foundation/AmbientModeSample.kt.md",
+      "sha256": "79e555c8eec3143646397ae27b4fc4ab9466a1179757f0f75ba792b653465fbd"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/foundation/CurvedWorldSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/foundation/CurvedWorldSample.kt.md",
+      "sha256": "448050300b3511a43b85e7cbc566c77e69af51405d86afdd5f7dd6d8b32eaf4a"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/foundation/ExpandableSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/foundation/ExpandableSample.kt.md",
+      "sha256": "bffdd565f4768864c0ddf0fb6f792c346203c0cc461593d26196f4a372beb842"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/foundation/HierarchicalFocusSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/foundation/HierarchicalFocusSample.kt.md",
+      "sha256": "f6e8374deb126f2ef8b5b61fa60e386690de5208f05bc23bb03ddde5b4139f8f"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/foundation/PagerSamples.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/foundation/PagerSamples.kt.md",
+      "sha256": "9b5f78d34cf11f81ef4dbde1f61d0e12943de9b229e98e8c7cf0318dbddeae20"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/foundation/RotarySamples.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/foundation/RotarySamples.kt.md",
+      "sha256": "f2c4aff48f7e2e5086b7fa5c9d0197db8b0b194714ab009a738fe211133aac76"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/foundation/SwipeToDismissBoxSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/foundation/SwipeToDismissBoxSample.kt.md",
+      "sha256": "8658ec94800538218485b6ed237071c93ad483a2dca1b884e35187899ac30feb"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/foundation/TransformingLazyColumnSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/foundation/TransformingLazyColumnSample.kt.md",
+      "sha256": "df3852629ec314bbe33bf7776e0cebad9b3eb57ca9f1d9ac7232db72c2259c6b"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/AlertDialogSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/AlertDialogSample.kt.md",
+      "sha256": "6e5affdb7e9daf7137834d3dc26dbab345c2a8f080396455fa6b0975c67c078e"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/AnimatedTextSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/AnimatedTextSample.kt.md",
+      "sha256": "753d54e3f689be9dde8aaeede67d162dc4585cc9996e30de3e7b09bfb84f891f"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/ButtonGroupSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/ButtonGroupSample.kt.md",
+      "sha256": "7bf3a06fcd6ce383a70ef99d48976813eaaf69808a692abd3447b0d150347053"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/ButtonSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/ButtonSample.kt.md",
+      "sha256": "e37cae676c08053ad7f1fa067c24e0a65bfa0fd1d0d6b6e508b55c1ef242fc67"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/CardSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/CardSample.kt.md",
+      "sha256": "76e9a02c6596df27468b2a0cd3b7660326727f4e78ba0629006a254f2a794586"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/CheckboxButtonSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/CheckboxButtonSample.kt.md",
+      "sha256": "bac381d7ed28d490eef34150b5240086fa0b426d309c75426098def58e2a7ac7"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/ConfirmationDialogSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/ConfirmationDialogSample.kt.md",
+      "sha256": "4a40b7b4eb45eaab0a76dd4979eed1f9f7dc53b145a9a367a6adb001a8b0a43d"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/CurvedTextSamples.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/CurvedTextSamples.kt.md",
+      "sha256": "c8cde9e6661eef1e798080b55e0010648d01d7943a1091d7eec2b4f8f7eedac5"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/DatePickerSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/DatePickerSample.kt.md",
+      "sha256": "36b019039c69fa0147ba2e77c973ab0cf07bd921838358a8e763c258c2116bc5"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/DynamicColorSchemeSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/DynamicColorSchemeSample.kt.md",
+      "sha256": "96b83d16f713a33b5717da647a4fb1c374b92bfb807d54583f47bba740f9082e"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/EdgeButtonSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/EdgeButtonSample.kt.md",
+      "sha256": "a6febbfae6af473182a0ce02ffbd2c32f43f0252118f9ecbdd0ec163f63e25d9"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/FadingExpandingLabelSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/FadingExpandingLabelSample.kt.md",
+      "sha256": "5dc93585ab7288299d3e2cc81f556ac9eb7625e15c1c973ad6dfe0d76b1c31f1"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/IconButtonSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/IconButtonSample.kt.md",
+      "sha256": "d58e49661c3d74493de9c029814cb276303c583efb305953011ea2d95fa21593"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/IconToggleButtonSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/IconToggleButtonSample.kt.md",
+      "sha256": "955300f93bb3ef8c67bfd0c4f13b316848ea1e12dd74f4d18a09084799d8d56a"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/LevelIndicatorSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/LevelIndicatorSample.kt.md",
+      "sha256": "b68c491cbe8543c1cd4742067f3af05820a755b3f3136a44209516edb3f14a5a"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/LinearProgressIndicatorSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/LinearProgressIndicatorSample.kt.md",
+      "sha256": "692da1534a7328629b2eae80265ec991bee8d6d636b6c6bd6128e6dc19abd740"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/ListHeaderSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/ListHeaderSample.kt.md",
+      "sha256": "951a2cb1b9263702eadb9035f53da1b2c0fa2dc27cf28ebd8e7365b7cb6d20f4"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/OneHandedGestureSamples.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/OneHandedGestureSamples.kt.md",
+      "sha256": "65ccd231bf7182a21c23b55306072703c84fc4fa2bc346b3eb2abc9a3e238a21"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/OpenOnPhoneDialogSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/OpenOnPhoneDialogSample.kt.md",
+      "sha256": "727277e83f46ee3c9b66b71190447b6645c16f509ba8d8f39ae06df01bf8e91f"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/PageIndicatorSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/PageIndicatorSample.kt.md",
+      "sha256": "16a53b90907b15595e02de95aed9471df76aec11cf66e5c4c495333e0ac8b8a8"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/PagerScaffoldSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/PagerScaffoldSample.kt.md",
+      "sha256": "e67d174fd6e8cc381481e45ca2eb30202d159f9cb56191d6f4f10e90c348f808"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/PickerGroupSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/PickerGroupSample.kt.md",
+      "sha256": "ea89f195a556c83fd10a9d835715ebc8a277001c32ebeb7f1b95ba1feb6ab366"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/PickerSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/PickerSample.kt.md",
+      "sha256": "31826e646cb6f9600a23bd4271635d4813aac4167ece1caccc81d283a0fb7a10"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/PlaceholderSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/PlaceholderSample.kt.md",
+      "sha256": "7871669d3a9e2bdd0ca5ac7aea850c33786f89d14dd2c69662857412058bfb96"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/ProgressIndicatorSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/ProgressIndicatorSample.kt.md",
+      "sha256": "70211417bb25bc7fae6d7047fc89b8f6de4c6b4f173b7e1da5df26c2e10f4218"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/RadioButtonSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/RadioButtonSample.kt.md",
+      "sha256": "f260f14ab20cbcb72f0dc9e9bd09cb4040129ae3f1d7c3f5e196680c89a78f23"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/ScaffoldSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/ScaffoldSample.kt.md",
+      "sha256": "53e7c3242fd8d766debad5d2c7397e7b1624b29a144cec6a13ef7f5948f70d91"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/ScrollAwaySample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/ScrollAwaySample.kt.md",
+      "sha256": "c4cb25c100d0f5f0cff8bdb98efd7d3c121a0d76b273ce6a779724c46d32eaf0"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/ScrollIndicatorSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/ScrollIndicatorSample.kt.md",
+      "sha256": "c896b05d9bb2215b162cf38226f6b5a3025839c5f6d7f1df9d155365d744bfc8"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/SliderSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/SliderSample.kt.md",
+      "sha256": "68aab4dff04a43b4f05133985bd0c8c34e19e6fdc08e5b08986f66a814a0cbe1"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/StepperSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/StepperSample.kt.md",
+      "sha256": "8c733535a3dbe22cca641e8a9734894aa4dcf5cfb8f9c791eb65be8873ea3b2b"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/SurfaceTransformationSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/SurfaceTransformationSample.kt.md",
+      "sha256": "1aa29bedb3aaf0640b1a1a16c7ce918fcb8d683556aed7e683a54c5cb055bae8"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/SwipeToDismissBoxSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/SwipeToDismissBoxSample.kt.md",
+      "sha256": "cc9f6ae83f9c0b695f88296e4c363df9201b1a02594c4cc03cacd93d16507648"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/SwipeToRevealSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/SwipeToRevealSample.kt.md",
+      "sha256": "3142707df68def83b070cc1064c04d6b32594f1296741fbf694a7ae7f504b64f"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/SwitchButtonSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/SwitchButtonSample.kt.md",
+      "sha256": "17d4be88826971f0ab6b709cb8bd472857ebf134dbc35bd143f1f891f34aa811"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/TextButtonSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/TextButtonSample.kt.md",
+      "sha256": "99ecf490951951a07d42161b7387d8463403bd738d96fc315a4ae174cfd54aff"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/TextToggleButtonSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/TextToggleButtonSample.kt.md",
+      "sha256": "c19961d9a692ace8003599e77a74ee379ece11cf7143c4c65f3752561214c2ad"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/TimePickerSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/TimePickerSample.kt.md",
+      "sha256": "91344f95106c965e8a5a29da6533370ea88c510487e42fbf84a428a078413c16"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/TimeTextSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/TimeTextSample.kt.md",
+      "sha256": "d476c6a95508435c3c6b2eb6770fe8b95c1e656cb9873ee71098d69c151b3bcc"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/TransformationSpecSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/TransformationSpecSample.kt.md",
+      "sha256": "b2ca1641d102a4831e590269250884bc4121f7b0cc7d9b276366ee4d1b65ba13"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/TransformingLazyColumnNotificationsSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/TransformingLazyColumnNotificationsSample.kt.md",
+      "sha256": "8d7face4199434daffe3f581a641ba10863e49a255f34f4a4b911677ec395b6a"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/material3/TransformingLazyColumnSample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/material3/TransformingLazyColumnSample.kt.md",
+      "sha256": "ead69c50d777d82554cf9909a526274403d1c2b1ac3d3abaccf85d1dffac1ea0"
+    },
+    {
+      "path": "skills/wear-compose-m3/references/navigation3/SwipeDismissableSceneStrategySample.kt.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "wear/wear-compose-m3/references/navigation3/SwipeDismissableSceneStrategySample.kt.md",
+      "sha256": "831b118bd1048eba5f20984ae194cd4e0a258d1f1855a699996d5ac9b88f2aa6"
+    },
+    {
+      "path": ".claude-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": ".codex-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "README.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/agp-9-upgrade/agents/openai.yaml",
+      "classification": "target-owned"
+    }
+  ]
+}

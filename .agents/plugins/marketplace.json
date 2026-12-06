@@ -127,6 +127,17 @@
       }
     },
     {
+      "name": "mobile-garmin-connectiq",
+      "source": {
+        "source": "local",
+        "path": "./plugins/mobile-garmin-connectiq"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
       "name": "plan",
       "source": {
         "source": "local",
@@ -175,6 +186,39 @@
       "source": {
         "source": "local",
         "path": "./plugins/unifi"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "vendor-android",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vendor-android"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "vendor-apple-app-intents",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vendor-apple-app-intents"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "vendor-apple-swift",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vendor-apple-swift"
       },
       "policy": {
         "installation": "AVAILABLE",

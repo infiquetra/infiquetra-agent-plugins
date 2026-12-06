@@ -2554,7 +2554,7 @@ VENDOR_FRONTMATTER_OUTPUT = (
     "  version: 2.1.0\n"
     "  user-invocable: true\n"
     '  argument-hint: "[target]"\n'
-    "  compatibility:\n"
+    "  upstream-compatibility:\n"
     "    - claude\n"
     "  when_to_use: |\n"
     "    When the page looks bland.\n"
@@ -2595,6 +2595,68 @@ class AgentSkillFrontmatterRuleTests(VendorRuleFixture):
         payload = output.encode("utf-8")
         rule = svs.TRANSFORM_RULES[self.NAME]
         self.assertIs(rule.run(payload, self.TARGET, config=config), payload)
+
+    def test_upstream_allowed_tools_and_compatibility_are_folded_under_upstream_names(
+        self,
+    ) -> None:
+        """A derived skill grants itself no tools and claims no Python floor."""
+        source = (
+            "---\n"
+            "name: impeccable\n"
+            "description: x\n"
+            "allowed-tools: Bash(git *), Read\n"
+            "compatibility: claude-code, codex\n"
+            "metadata:\n"
+            "  author: someone\n"
+            "---\n"
+            "allowed-tools: body text\n"
+        )
+        expected = (
+            "---\n"
+            "name: impeccable\n"
+            "description: x\n"
+            "metadata:\n"
+            "  author: someone\n"
+            "  upstream-allowed-tools: Bash(git *), Read\n"
+            "  upstream-compatibility: claude-code, codex\n"
+            "---\n"
+            "allowed-tools: body text\n"
+        )
+        config = self.config()
+        output = self.run_rule(self.NAME, source, config, self.TARGET)
+        self.assertEqual(output, expected)
+        fields = check_repo.read_frontmatter(output)
+        assert fields is not None
+        self.assertNotIn("allowed-tools", fields)
+        self.assertNotIn("compatibility", fields)
+        self.assertLessEqual(set(fields), set(check_repo.SKILL_FRONTMATTER_FIELDS))
+        payload = output.encode("utf-8")
+        self.assertIs(svs.TRANSFORM_RULES[self.NAME].run(payload, self.TARGET, config=config), payload)
+
+        # A block-list value moves with its key, and a file with no metadata gains one.
+        listed = "---\nname: impeccable\ndescription: x\nallowed-tools:\n  - Read\n  - Grep\n---\n"
+        self.assertEqual(
+            self.run_rule(self.NAME, listed, config, self.TARGET),
+            "---\nname: impeccable\ndescription: x\nmetadata:\n"
+            "  upstream-allowed-tools:\n    - Read\n    - Grep\n---\n",
+        )
+
+        # The composite rule a third-party skill normally selects folds them too.
+        vendor = self.run_rule(svs.VENDOR_SKILL_TRANSFORM_NAME, source, config, self.TARGET)
+        self.assertEqual(vendor, expected)
+
+    def test_a_renamed_key_that_would_overwrite_another_value_is_refused(self) -> None:
+        config = self.config()
+        head = "---\nname: impeccable\ndescription: x\n"
+        in_metadata = (
+            f"{head}allowed-tools: Read\nmetadata:\n  upstream-allowed-tools: Grep\n---\n"
+        )
+        self.assert_refused(self.NAME, in_metadata, config, "upstream-allowed-tools")
+        beside = f"{head}compatibility: claude\nupstream-compatibility: codex\n---\n"
+        self.assert_refused(self.NAME, beside, config, "would move two top-level keys")
+        # An upstream metadata.compatibility is upstream's own entry and is left alone.
+        nested = f"{head}metadata:\n  compatibility: claude\n---\n"
+        self.assertEqual(self.run_rule(self.NAME, nested, config, self.TARGET), nested)
 
     def test_a_skill_the_descriptor_does_not_list_gains_no_switch(self) -> None:
         output = self.run_rule(self.NAME, VENDOR_FRONTMATTER_SOURCE, self.config(), self.TARGET)

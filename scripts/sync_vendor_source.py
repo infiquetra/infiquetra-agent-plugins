@@ -136,13 +136,13 @@ PIN_NPX_TRANSFORM_NAME = "pin-npx-package-version"
 PIN_NPX_TRANSFORM_VERSION = "1"
 
 AGENT_SKILL_FRONTMATTER_TRANSFORM_NAME = "normalize-agent-skill-frontmatter"
-AGENT_SKILL_FRONTMATTER_TRANSFORM_VERSION = "1"
+AGENT_SKILL_FRONTMATTER_TRANSFORM_VERSION = "2"
 
 TRIM_SKILL_TRANSFORM_NAME = "trim-skill-to-line-budget"
 TRIM_SKILL_TRANSFORM_VERSION = "1"
 
 VENDOR_SKILL_TRANSFORM_NAME = "normalize-vendor-skill"
-VENDOR_SKILL_TRANSFORM_VERSION = "1"
+VENDOR_SKILL_TRANSFORM_VERSION = "2"
 
 GENERATED_BY = "scripts/sync_vendor_source.py"
 
@@ -1467,25 +1467,39 @@ FRONTMATTER_EXPLICIT_ONLY_LINE = f"{FRONTMATTER_EXPLICIT_ONLY_KEY}: true"
 #: The indentation a `metadata` mapping this rule creates gives its children.
 FRONTMATTER_METADATA_INDENT = "  "
 
+#: Top-level keys a third-party skill may state that this rule moves under
+#: `metadata` *and renames*, because the plain name means something here.
+#: `allowed-tools` at top level grants the skill tools, and a derived skill must
+#: not grant itself any. `metadata.compatibility` is this catalog's Python floor
+#: (`tests/test_python_floor.py`), while upstream uses `compatibility` for the
+#: agent clients a skill supports. The upstream value is kept, under a name
+#: nothing reads.
+FRONTMATTER_UPSTREAM_PREFIX = "upstream-"
+FRONTMATTER_RENAMED_WHEN_FOLDED = ("allowed-tools", "compatibility")
+
 #: The directory names this rule will write into a `name:` line unquoted.
 SKILL_DIRECTORY_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 AGENT_SKILL_FRONTMATTER_TRANSFORM_RULE = (
     "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate "
-    "permits. Version 1 reads the frontmatter line by line -- the tooling is standard library "
+    "permits. Version 2 reads the frontmatter line by line -- the tooling is standard library "
     "only and ships no YAML parser -- and does three things. It moves every top-level key "
-    "that is not name, description, license, metadata, allowed-tools, or "
-    "disable-model-invocation under metadata, re-indenting the key and every line of its "
-    "value; a metadata mapping the file already carries receives the moved keys after its "
-    "own entries, and a file with none gains one where the first moved key stood. When the "
+    "that is not name, description, license, metadata, or disable-model-invocation under "
+    "metadata, re-indenting the key and every line of its value; a metadata mapping the "
+    "file already carries receives the moved keys after its own entries, and a file with "
+    "none gains one where the first moved key stood. Two moved keys are also renamed: "
+    "allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself "
+    "tools, and compatibility becomes upstream-compatibility, so that an upstream list of "
+    "supported clients is never read as this catalog's metadata.compatibility. When the "
     "portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that "
     "directory is listed in installation.explicit_only_skills it sets "
     "disable-model-invocation to true. The body below the frontmatter is never touched, and "
     "a file that already conforms comes back byte-identical, which is what a second "
     "application returns. Refused rather than guessed: an unterminated frontmatter, a "
     "top-level line that is not a key, a comment, or a blank, a key stated twice, a moved "
-    "key that an existing metadata entry already names, an existing metadata key written "
-    "with an inline value, and mixed line endings inside the frontmatter. A skill that "
+    "key that an existing metadata entry or another moved key already names, an existing "
+    "metadata key written with an inline value, and mixed line endings inside the "
+    "frontmatter. A skill that "
     "upstream marks disable-model-invocation: true but the descriptor does not list is left "
     "as it is, so the repository gate reports the disagreement instead of this rule quietly "
     "making an explicit-only skill implicit."
@@ -1538,11 +1552,29 @@ def _skill_directory(target_path: str) -> str | None:
 def _fold_into_metadata(
     blocks: list[_FrontmatterBlock], target_path: str, rule_name: str
 ) -> list[_FrontmatterBlock]:
-    """Move every block the gate does not permit at top level under `metadata`."""
-    permitted = set(check_repo.SKILL_FRONTMATTER_FIELDS)
+    """Move every block the gate does not permit at top level under `metadata`.
+
+    A block named in `FRONTMATTER_RENAMED_WHEN_FOLDED` is moved as well, and its
+    key gains the `upstream-` prefix on the way.
+    """
+    permitted = set(check_repo.SKILL_FRONTMATTER_FIELDS) - set(FRONTMATTER_RENAMED_WHEN_FOLDED)
     extra = [block for block in blocks if block.key not in permitted]
     if not extra:
         return blocks
+    for block in extra:
+        if block.key in FRONTMATTER_RENAMED_WHEN_FOLDED:
+            renamed = f"{FRONTMATTER_UPSTREAM_PREFIX}{block.key}"
+            # A top-level key starts its line, so the rest of the line is its value.
+            block.lines[0] = f"{renamed}{block.lines[0][len(block.key) :]}"
+            block.key = renamed
+    moved = [block.key for block in extra]
+    repeated = sorted({key for key in moved if moved.count(key) > 1})
+    if repeated:
+        raise SyncError(
+            f"{target_path}: rule {rule_name} would move two top-level keys under "
+            f"{FRONTMATTER_METADATA_KEY} as {', '.join(repeated)}; one of the two values "
+            "would be lost, so the file is refused"
+        )
     metadata = next((block for block in blocks if block.key == FRONTMATTER_METADATA_KEY), None)
     indent = FRONTMATTER_METADATA_INDENT
     trailing: list[str] = []
@@ -1711,12 +1743,18 @@ def normalize_agent_skill_frontmatter(
     config: PortConfig | None = None,
     source_path: str | None = None,
 ) -> bytes:
-    """Transform `normalize-agent-skill-frontmatter`, version 1.
+    """Transform `normalize-agent-skill-frontmatter`, version 2.
 
     The rule: fold every frontmatter key the repository gate does not permit at
     top level under `metadata`, set `name` to the portable skill directory, and
     set `disable-model-invocation: true` for a skill the descriptor lists as
     explicit-only.
+
+    Version 2 also folds `allowed-tools` and `compatibility`, as
+    `metadata.upstream-allowed-tools` and `metadata.upstream-compatibility`.
+    Version 1 left `allowed-tools` at top level, where it grants tools, and
+    folded `compatibility` under its own name, where it collides with this
+    catalog's Python floor.
 
     `normalize-skill-frontmatter` version 1 folds one named key and refuses a
     file that already carries `metadata`. Third-party skills carry whatever
@@ -1904,7 +1942,7 @@ def trim_skill_to_line_budget(
 
 
 VENDOR_SKILL_TRANSFORM_RULE = (
-    "Prepare a third-party skill document for this repository in one pass. Version 1 "
+    "Prepare a third-party skill document for this repository in one pass. Version 2 "
     "applies, in this order: the frontmatter normalization of "
     f"{AGENT_SKILL_FRONTMATTER_TRANSFORM_NAME} version {AGENT_SKILL_FRONTMATTER_TRANSFORM_VERSION}; "
     f"then, only when the port descriptor states source.semver_pins, the @latest rewrite of "
@@ -1927,7 +1965,7 @@ def normalize_vendor_skill(
     config: PortConfig | None = None,
     source_path: str | None = None,
 ) -> bytes:
-    """Transform `normalize-vendor-skill`, version 1.
+    """Transform `normalize-vendor-skill`, version 2.
 
     The rule: frontmatter normalization, then version pinning when the
     descriptor states pins, then the line-budget trim.

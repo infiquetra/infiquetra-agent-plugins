@@ -112,6 +112,12 @@ TRANSFORM = "deterministic-transform"
 TARGET_OWNED = "target-owned"
 PATH_CLASSIFICATIONS = (BYTE_COPY, TRANSFORM, TARGET_OWNED)
 
+# The two kinds whose text was written upstream. A file of either kind that
+# still has the digest its manifest records is third-party prose this repository
+# may not edit, so three checks that judge how *this* repository writes do not
+# apply to it. See `verified_upstream_files`.
+UPSTREAM_CLASSIFICATIONS = (BYTE_COPY, TRANSFORM)
+
 # Generated, read-only bundles live under this directory name inside a
 # consuming package. Each carries a stamp block, and the digest recorded in
 # that block covers the file with the stamp block itself removed, because a
@@ -444,12 +450,146 @@ def _link_target(raw_target: str) -> str:
     return unquote(target.split("#", 1)[0])
 
 
+def _crosses_symlink(base: Path, relative: Path) -> bool:
+    """True when `relative`, or any directory on the way to it from `base`, is a symbolic link.
+
+    `base` itself is not inspected. Testing only the last component is not
+    enough: a real file reached through a linked directory is as much another
+    file's bytes as a linked file is.
+    """
+    current = base
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
+
+
+def _is_derived_package(root: Path, name: str) -> bool:
+    """True when the package's port descriptor says its files come from an upstream.
+
+    An authored package has no upstream, so a ``PROVENANCE.json`` found in one is
+    a leftover and proves nothing. A package with no descriptor, or one that does
+    not validate, is not derived as far as this check can tell.
+    """
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import port_config  # noqa: PLC0415  (local by design; port_config imports nothing from here)
+
+    try:
+        return not port_config.load(name, root).is_authored
+    except port_config.PortConfigError:
+        return False
+
+
+def _verified_upstream_entries(plugin_dir: Path, payload: object) -> set[str]:
+    """Package-relative paths one provenance manifest proves are upstream text."""
+    if not isinstance(payload, dict):
+        return set()
+    for field in PROVENANCE_REQUIRED_FIELDS:
+        value = payload.get(field)
+        if not isinstance(value, str) or not value.strip():
+            return set()
+    entries = payload.get("files")
+    if not isinstance(entries, list):
+        return set()
+
+    listed: dict[str, int] = {}
+    candidates: dict[str, str] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        path_value = entry.get("path")
+        if not isinstance(path_value, str) or not path_value.strip():
+            continue
+        candidate = Path(path_value)
+        if candidate.is_absolute() or ".." in candidate.parts:
+            continue
+        normalized = candidate.as_posix()
+        listed[normalized] = listed.get(normalized, 0) + 1
+        recorded = entry.get("sha256")
+        if entry.get("classification") in UPSTREAM_CLASSIFICATIONS and isinstance(recorded, str):
+            candidates[normalized] = recorded
+
+    verified: set[str] = set()
+    for normalized, recorded in candidates.items():
+        # A path listed twice has two classifications, so neither is trusted.
+        if listed[normalized] != 1:
+            continue
+        target = plugin_dir / normalized
+        if _crosses_symlink(plugin_dir, Path(normalized)) or not target.is_file():
+            continue
+        if sha256_path(target) == recorded:
+            verified.add(normalized)
+    return verified
+
+
+def verified_upstream_files(root: Path) -> frozenset[str]:
+    """Repository-relative files that a provenance manifest proves are upstream text.
+
+    A derived package carries third-party files this repository copies and may
+    not edit. Three checks judge how this repository writes rather than whether
+    a file is dangerous, and upstream prose fails them for reasons nobody here
+    can repair: ``check_markdown_links`` (Swift's ``^[text](inflect: true)`` is
+    link-shaped), the credential *assignment* heuristic in
+    ``check_secret_free_values`` (documentation shows ``password=...`` examples),
+    and ``check_machine_specific_paths`` (examples name a home directory). Those
+    three skip the files returned here.
+
+    A file is returned only when all of this holds: its package's port
+    descriptor is a derived one; the package has a readable ``PROVENANCE.json``
+    naming a source repository and commit; exactly one entry names the file;
+    that entry classifies it ``upstream-byte-copy`` or
+    ``deterministic-transform``; the file on disk is a regular file whose
+    SHA-256 is the digest the entry records; and no component of the path from
+    the repository root to the file, or to the manifest, is a symbolic link. An
+    edited file therefore loses the exemption at once, and so does a
+    ``target-owned`` file, a file in a package without a manifest, a file in an
+    authored package that still carries an old manifest, and everything outside
+    ``plugins/``.
+
+    What stays enforced on every file, upstream or not: the literal credential
+    formats in ``CREDENTIAL_FORMATS`` (provider keys, tokens, private key
+    blocks), the provenance closed set and digests, the skill frontmatter
+    rules, and the module source rules.
+
+    The manifest is trusted as written. Proving that the recorded digest is the
+    upstream digest is ``scripts/sync_vendor_source.py --check``'s job, against
+    the pinned commit in ``schemas/vendor-pins.json``; this function proves only
+    that the file has not changed since the manifest was written.
+    """
+    root = root.resolve()
+    verified: set[str] = set()
+    for plugin_dir in plugin_directories(root):
+        manifest = plugin_dir / PROVENANCE_FILENAME
+        package = plugin_dir.relative_to(root)
+        if _crosses_symlink(root, package / PROVENANCE_FILENAME) or not manifest.is_file():
+            continue
+        if not _is_derived_package(root, plugin_dir.name):
+            continue
+        try:
+            payload = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        verified.update(
+            (package / relative).as_posix()
+            for relative in _verified_upstream_entries(plugin_dir, payload)
+        )
+    return frozenset(verified)
+
+
 def check_markdown_links(root: Path) -> list[str]:
     errors: list[str] = []
     root = root.resolve()
+    upstream = verified_upstream_files(root)
     for document in sorted(root.rglob("*.md")):
         relative_document = document.relative_to(root)
         if any(part in MODULE_SOURCE_PRUNED_DIRECTORY_NAMES for part in relative_document.parts):
+            continue
+        if relative_document.as_posix() in upstream:
+            # Upstream prose: its links are upstream's, and so is link-shaped
+            # text that is not a link at all.
             continue
         text = document.read_text(encoding="utf-8")
         for match in MARKDOWN_LINK.finditer(text):
@@ -1224,9 +1364,11 @@ def check_secret_free_values(root: Path) -> list[str]:
     immutable evidence that quote credential-shaped text on purpose.
     """
     errors: list[str] = []
+    root = root.resolve()
     plugins = root / "plugins"
     if not plugins.is_dir():
         return errors
+    upstream = verified_upstream_files(root)
     for path in sorted(plugins.rglob("*")):
         if not path.is_file() or "__pycache__" in path.parts:
             continue
@@ -1237,7 +1379,13 @@ def check_secret_free_values(root: Path) -> list[str]:
             # is check_provenance_manifests' problem, not this check's.
             continue
         relative = path.relative_to(root)
-        include = path.suffix.lower() in CREDENTIAL_VALUE_DATA_SUFFIXES
+        # Verified upstream text keeps the literal credential formats and loses
+        # only the assignment heuristic, which reads documentation examples such
+        # as ``password=...`` as a credential.
+        include = (
+            path.suffix.lower() in CREDENTIAL_VALUE_DATA_SUFFIXES
+            and relative.as_posix() not in upstream
+        )
         for finding in credential_findings(text, include_assignments=include):
             errors.append(f"credential value in {relative}, {finding}")
     return errors
@@ -1258,6 +1406,8 @@ def check_machine_specific_paths(root: Path) -> list[str]:
     directories, which are never committed and never ship.
     """
     errors: list[str] = []
+    root = root.resolve()
+    upstream = verified_upstream_files(root)
     for directory_name in MACHINE_SPECIFIC_PATH_SCAN_DIRECTORIES:
         directory = root / directory_name
         if not directory.is_dir():
@@ -1266,6 +1416,9 @@ def check_machine_specific_paths(root: Path) -> list[str]:
             if not path.is_file() or "__pycache__" in path.parts:
                 continue
             relative = path.relative_to(root).as_posix()
+            if relative in upstream:
+                # Upstream text names whatever example path its author chose.
+                continue
             try:
                 text = path.read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):

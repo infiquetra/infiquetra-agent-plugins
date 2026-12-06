@@ -4,3 +4,7 @@ plugins/saga/tests/fixtures/review_tools/dart-shuffle-run-1.txt -whitespace
 plugins/saga/tests/fixtures/review_tools/dart-shuffle-run-2.txt -whitespace
 plugins/saga/tests/fixtures/review_tools/vitest-shuffle-run-1.txt -whitespace
 plugins/saga/tests/fixtures/review_tools/vitest-shuffle-run-2.txt -whitespace
+
+# Derived vendor skills are upstream byte copies recorded by digest in each
+# package's PROVENANCE.json; their whitespace is upstream's and cannot be edited.
+plugins/vendor-*/skills/** -whitespace

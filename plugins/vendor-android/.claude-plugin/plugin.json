@@ -1,0 +1,10 @@
+{
+  "name": "vendor-android",
+  "version": "0.1.0",
+  "description": "Google's Android skills for Wear OS Compose Material 3 and the Android Gradle Plugin 9 upgrade, derived from android/skills at a pinned commit.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

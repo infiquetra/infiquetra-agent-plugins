@@ -201,6 +201,24 @@
       ]
     },
     {
+      "name": "mobile-garmin-connectiq",
+      "source": "./plugins/mobile-garmin-connectiq",
+      "version": "0.1.0",
+      "description": "Monkey C typing, memory and AMOLED burn-in guidance for Garmin Connect IQ, with an offline manifest checker that wraps the strict monkeyc type check.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "MIT",
+      "keywords": [
+        "garmin",
+        "connect-iq",
+        "monkey-c",
+        "wearable"
+      ]
+    },
+    {
       "name": "plan",
       "source": "./plugins/plan",
       "version": "0.2.1",
@@ -295,6 +313,60 @@
         "udm",
         "firewall",
         "vlan"
+      ]
+    },
+    {
+      "name": "vendor-android",
+      "source": "./plugins/vendor-android",
+      "version": "0.1.0",
+      "description": "Google's Android skills for Wear OS Compose Material 3 and the Android Gradle Plugin 9 upgrade, derived from android/skills at a pinned commit.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "Apache-2.0",
+      "keywords": [
+        "android",
+        "wear-os",
+        "compose",
+        "gradle"
+      ]
+    },
+    {
+      "name": "vendor-apple-app-intents",
+      "source": "./plugins/vendor-apple-app-intents",
+      "version": "0.1.0",
+      "description": "Anton Novoselov's App Intents skill for Siri, Shortcuts, Spotlight and Apple Intelligence integration, derived from n0an/App-Intents-Agent-Skill at a pinned commit.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "MIT",
+      "keywords": [
+        "swift",
+        "app-intents",
+        "siri",
+        "shortcuts"
+      ]
+    },
+    {
+      "name": "vendor-apple-swift",
+      "source": "./plugins/vendor-apple-swift",
+      "version": "0.1.0",
+      "description": "Antoine van der Lee's SwiftUI expert skill for state, layout, performance and API migration, derived from AvdLee/SwiftUI-Agent-Skill at a pinned commit.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "MIT",
+      "keywords": [
+        "swift",
+        "swiftui",
+        "ios",
+        "macos"
       ]
     },
     {
