@@ -56,6 +56,116 @@ would let the clients disagree after a partial update. Revisit the selection
 rule if descriptors gain a target identity beyond exact GitHub slugs, or the
 link layout if either client changes how it discovers repository skills.
 
+### Excuse a vendor scanner finding only for the exact commit and bytes reviewed
+
+The vendor security scan (`.github/workflows/vendor-security-scan.yml`,
+cisco-ai-skill-scanner 2.3.3) reported eight HIGH or CRITICAL findings in
+two of the twelve derived packs added for issue #416: one in
+`vendor-impeccable` and seven in `vendor-trailofbits`. Each was read at the
+pinned commit and is benign. Trail of Bits security references show
+`eval(user_input)` as a labelled dangerous example, one skill lists
+"write fetched content to a file and then execute that file" under things
+never to do, and one shell block concatenates its own index files with
+`find -exec awk`.
+
+`schemas/vendor-scanner-waivers.json` records each reviewed exception with
+its package, upstream commit, file, SHA-256 digest of that file, rule, line
+and reason. The scanner still runs in full with the same arguments and still
+writes complete JSON and SARIF reports. The workflow then fails on every HIGH
+or CRITICAL finding unless one entry names the same package, file, rule and
+line, carries the commit `PROVENANCE.json` records, and carries the digest of
+the file on disk. An entry that matches no finding also fails the run.
+`scripts/ci/check_vendor_license_isolation.py` refuses an entry whose commit
+or digest disagrees with `PROVENANCE.json` or the checkout, or that names a
+file this repository authored, before the scanner is installed.
+
+Rejected: a scanner policy file or disabled rules, which would silence the
+same rule in every future file; dropping the two packs, which loses reviewed
+security skills over text that teaches the patterns the scanner looks for;
+and a waiver keyed on package and rule alone, which would keep applying after
+the upstream text changed. Binding to the commit and the digest means a pin
+update or a one-byte edit removes the exception until a person reads the new
+text. A waived finding makes the scanner exit non-zero, so the workflow no
+longer trusts the exit status alone: it also fails when a skill directory on
+disk is absent from the report.
+
+Revisit when the scanner version changes, because rule names and reported
+line numbers may move, or when the scanner gains inline suppressions that
+can be bound to a content digest.
+
+### Leave out an upstream file that trips a credential check instead of relaxing the check
+
+`vendor-grafana` ships seven of the eight Grafana skills planned for issue
+#416, and its `alerting-irm` skill ships without `references/alerting.md`.
+The upstream `loki` skill and that reference file each show a "credential
+leak detection" query: a LogQL regular expression that finds URLs carrying
+a password. The pattern is itself shaped like `user:password@`, so
+`scripts/check_repo.py` reports "credential embedded in a URL". That is one
+of the literal credential formats the check keeps for verified upstream
+text. The descriptor leaves `loki` outside `source.included_prefixes` and
+lists the reference file under `custody.dropped_from_source`.
+
+Rejected: teaching the credential pattern to ignore regular-expression
+syntax, which loosens a safety check for every file to carry two examples;
+and rewriting the two lines with a transform, which alters third-party
+text. The cost is real: Loki guidance is absent, and `alerting-irm` points
+at a reference file that is not carried. Revisit if `check_repo.py` gains an
+exception bound to a commit and a file digest, as the scanner waivers are.
+Both files can then return unchanged.
+
+### Refuse a copy of share-alike bytes by digest as well as by license marker
+
+`scripts/ci/check_vendor_license_isolation.py` kept CC-BY-SA material inside
+`plugins/vendor-trailofbits/` by searching every other file under `plugins/`
+for the text `cc-by-sa`. Most Trail of Bits reference files do not contain
+that text, so a copy of one in another package passed. The check now also
+computes the SHA-256 digest of every file `PROVENANCE.json` classifies as an
+upstream byte copy or a deterministic transform in that package, and refuses
+any other file under `plugins/` with the same digest. Files under 128 bytes
+are not compared, because a few bytes match by accident. The package's
+`LICENSE`, `README.md`, `CHANGELOG.md` and manifests are not compared either:
+the marker check covers the license text, and this repository writes the
+rest. When the manifest cannot be read, every file in the package counts as
+derived, so a broken manifest widens the check and never switches it off.
+
+Rejected: the marker alone, which misses any file without a license line;
+comparing every file in the package, which would refuse files this
+repository generated; and similarity matching, which needs a threshold and
+cannot be explained from an error message. The digest check catches whole
+copied files only. An excerpt pasted into another file is not caught.
+Revisit when a second share-alike package arrives, or when an excerpt is
+found outside the package.
+
+### Carry an upstream helper only when the skill can use it from this package
+
+Review of pull request #423 asked whether two packs left out files their
+skills need. The answer differs by pack, and the test is whether the skill,
+with its text unedited, can reach the file from where this catalog installs
+it.
+
+`vendor-blender-kiln` now carries `tools/review_renders.py`. The skill runs
+it by a path relative to the skill directory, it is one Python file that
+imports only Blender's modules, NumPy and the standard library, and it
+passes `scripts/check_repo.py` and the vendor security scan with no finding
+above INFO. The other upstream tools, the studio application and the
+reference files stay out; the README names them.
+
+`vendor-trailofbits` still carries only the `rust-review` skill document.
+Upstream it is a Claude Code plugin named `rust-review`. The skill starts
+subagents as `rust-review:rust-review-worker` and two judges, and finds its
+planner scripts and prompt files by the path
+`plugins/rust-review/prompts/clusters/unsafe-boundary.md`. This package is
+named `vendor-trailofbits`, so those names would not resolve even with the
+upstream `agents`, `prompts` and `scripts` directories copied in. The README
+says a full run needs the upstream plugin installed under its own name.
+
+Rejected: copying the three `rust-review` directories anyway, which adds 83
+share-alike files that cannot run; and editing the skill text to rename the
+subagents, which alters third-party instructions. The 400-line limit for a
+skill document is also unchanged: the upstream document is 406 lines and
+stays cut at a heading. Revisit if the sync tool gains a way to install a
+derived skill under its upstream plugin name.
+
 ## 2026-12-02
 
 ### Claude Code and Codex run the same safety checks before tool use

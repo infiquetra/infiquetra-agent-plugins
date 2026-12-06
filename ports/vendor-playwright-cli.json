@@ -1,0 +1,85 @@
+{
+  "schema_version": "5",
+  "package": "vendor-playwright-cli",
+  "package_root": "plugins/vendor-playwright-cli",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/campps-web-app",
+      "infiquetra/campps-marketing",
+      "infiquetra/caliber-marketing-site",
+      "infiquetra/caliber-web",
+      "infiquetra/caliber-ops-console",
+      "infiquetra/caliber-e2e",
+      "infiquetra/infiquetra-website",
+      "infiquetra/galdris"
+    ],
+    "explicit_only_skills": [
+      "playwright-cli"
+    ]
+  },
+  "source": {
+    "repository": "https://github.com/microsoft/playwright-cli",
+    "package_path": ".",
+    "layout": "agent-skills",
+    "pinned_version": "0.1.25",
+    "included_prefixes": {
+      "skills/playwright-cli": "skills/playwright-cli",
+      "LICENSE": "LICENSE"
+    },
+    "semver_pins": {
+      "@playwright/cli": "0.1.25"
+    }
+  },
+  "custody": {
+    "byte_copies": [
+      "LICENSE",
+      "skills/playwright-cli/references/element-attributes.md",
+      "skills/playwright-cli/references/playwright-tests.md",
+      "skills/playwright-cli/references/pr-attachments.md",
+      "skills/playwright-cli/references/request-mocking.md",
+      "skills/playwright-cli/references/running-code.md",
+      "skills/playwright-cli/references/session-management.md",
+      "skills/playwright-cli/references/storage-state.md",
+      "skills/playwright-cli/references/test-generation.md",
+      "skills/playwright-cli/references/tracing.md",
+      "skills/playwright-cli/references/video-recording.md"
+    ],
+    "entrypoint_transforms": [
+      {
+        "path": "skills/playwright-cli/SKILL.md",
+        "rule": "normalize-vendor-skill"
+      }
+    ],
+    "client_byte_copies": [],
+    "superseded_by_target_owned": [],
+    "dropped_from_source": []
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [],
+    "mutating_operations": [],
+    "entrypoints": [],
+    "skill_units": [
+      "skills/playwright-cli"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "package_scripts",
+      "mutating_operations",
+      "entrypoints"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Derived from microsoft/playwright-cli at the commit recorded in PROVENANCE.json, under the Apache-2.0 license. Issue #416.",
+      "The global install command is pinned to @playwright/cli 0.1.25, the version published on npm and declared by the upstream package.json at the pinned commit. The local probe npx --no-install playwright-cli --version is left as upstream wrote it.",
+      "The upstream skill document is longer than this catalog's 400-line limit, so it is cut at a heading and ends with a footer naming the upstream file that holds the rest.",
+      "One command is not pinned: references/test-generation.md is a byte copy and keeps the upstream line npm init playwright@latest, which installs whatever version is current when it runs."
+    ]
+  }
+}

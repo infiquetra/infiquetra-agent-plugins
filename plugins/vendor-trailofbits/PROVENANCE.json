@@ -1,0 +1,418 @@
+{
+  "source_repository": "https://github.com/trailofbits/skills",
+  "source_commit": "149d7b21f4067765b82e67029730b42d228ef4b4",
+  "source_version": "0.0.0+g149d7b21f406",
+  "source_package_path": ".",
+  "generated_by": "scripts/sync_vendor_source.py",
+  "notes": [
+    "Derived from trailofbits/skills at the commit recorded in PROVENANCE.json, under the CC-BY-SA-4.0 license. Issue #416.",
+    "Every file in this package other than the manifests, README.md, CHANGELOG.md and PROVENANCE.json is licensed CC-BY-SA-4.0 by Trail of Bits. The full license text is in LICENSE. Share-alike material stays inside this package and is never copied into another.",
+    "Reference files, agent metadata, images and LICENSE are byte copies. The six skill documents are changed only in their frontmatter: disable-model-invocation: true is added, and a top-level key this catalog does not accept is moved under metadata. The instruction text is not edited, except that the rust-review document is cut short as the next paragraph describes.",
+    "The upstream rust-review skill document is 406 lines, past this catalog's 400-line limit for a skill document. It is cut at a heading to 378 lines and ends with a footer naming the upstream file. The cut removes Phase 9 (Return Report) and the three closing sections: Finding file frontmatter, Bug classes / clusters, and Success Criteria. Read those in plugins/rust-review/skills/rust-review/SKILL.md in trailofbits/skills at the pinned commit.",
+    "rust-review does not run a full review from this package. Upstream it is a Claude Code plugin named rust-review, and the skill depends on that name in two ways. It starts three subagents as rust-review:rust-review-worker, rust-review:rust-review-dedup-judge and rust-review:rust-review-fp-judge, and it looks for its planner scripts and prompt files in a plugin directory it finds by the path plugins/rust-review/prompts/clusters/unsafe-boundary.md. This package is named vendor-trailofbits, so those subagent names would not resolve even if the upstream agents, prompts and scripts directories were copied here, and the skill text is not edited to rename them. Those three directories are therefore not carried. The skill document is carried as a reference for the review method; a full run needs the upstream rust-review plugin installed under its own name."
+  ],
+  "removed_from_source": [
+    {
+      "source_path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/agents/openai.yaml",
+      "reason": "The upstream agents/openai.yaml files are not carried: this catalog generates each skill's Codex invocation policy at that path, and refuses any other file there."
+    },
+    {
+      "source_path": "plugins/dwarf-expert/skills/dwarf-expert/agents/openai.yaml",
+      "reason": "The upstream agents/openai.yaml files are not carried: this catalog generates each skill's Codex invocation policy at that path, and refuses any other file there."
+    },
+    {
+      "source_path": "plugins/fp-check/skills/fp-check/agents/openai.yaml",
+      "reason": "The upstream agents/openai.yaml files are not carried: this catalog generates each skill's Codex invocation policy at that path, and refuses any other file there."
+    },
+    {
+      "source_path": "plugins/property-based-testing/skills/property-based-testing/agents/openai.yaml",
+      "reason": "The upstream agents/openai.yaml files are not carried: this catalog generates each skill's Codex invocation policy at that path, and refuses any other file there."
+    },
+    {
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/agents/openai.yaml",
+      "reason": "The upstream agents/openai.yaml files are not carried: this catalog generates each skill's Codex invocation policy at that path, and refuses any other file there."
+    }
+  ],
+  "files": [
+    {
+      "path": "LICENSE",
+      "classification": "upstream-byte-copy",
+      "source_path": "LICENSE",
+      "sha256": "7abe19ec9bb73b36141b999b861d24ad855e808bafe0f81e84cce28556f6c297"
+    },
+    {
+      "path": "skills/agentic-actions-auditor/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/SKILL.md",
+      "source_sha256": "b2bdb88d559bc37e6c2c8314e28e7a2eb47e7cdd9da51e77da347d3517326dc0",
+      "sha256": "02dbc93b29c0b03b9fe1ac1e9c489ebaf9fd6b832eb661eb698150c0cde031cd",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/agentic-actions-auditor/assets/trail-of-bits-mark.svg",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/assets/trail-of-bits-mark.svg",
+      "sha256": "4bf74c789b38dcf6ad762c136b6832363d27ae19fbaa9a18ec18d66ecce6ca05"
+    },
+    {
+      "path": "skills/agentic-actions-auditor/references/action-profiles.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/action-profiles.md",
+      "sha256": "bbfaf6abe69b57e6289948340aa649482378b53f752a25cba92e7d4a740c4324"
+    },
+    {
+      "path": "skills/agentic-actions-auditor/references/cross-file-resolution.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/cross-file-resolution.md",
+      "sha256": "b7d0d31fa24f1b987953ef0c11dc22ad48e81675b34de65c65ff79a74a3e6084"
+    },
+    {
+      "path": "skills/agentic-actions-auditor/references/foundations.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/foundations.md",
+      "sha256": "722ee7ea1dc06af8fa8cbb6cacb62f3c7c70139c8ed402752dd12c851a195d0e"
+    },
+    {
+      "path": "skills/agentic-actions-auditor/references/vector-a-env-var-intermediary.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-a-env-var-intermediary.md",
+      "sha256": "7903992f54409760aae64ddb45bb3c26032223443f746ac6e3d8fd281bda877d"
+    },
+    {
+      "path": "skills/agentic-actions-auditor/references/vector-b-direct-expression-injection.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-b-direct-expression-injection.md",
+      "sha256": "be6e5baff68d6770665ce6c7b7995c92dfdec3866b96ea21330c94b340499631"
+    },
+    {
+      "path": "skills/agentic-actions-auditor/references/vector-c-cli-data-fetch.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-c-cli-data-fetch.md",
+      "sha256": "f11d2333f2b3800215311047c0b0ad35a1020c79dbb77614ff66a8c1fef16252"
+    },
+    {
+      "path": "skills/agentic-actions-auditor/references/vector-d-pr-target-checkout.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-d-pr-target-checkout.md",
+      "sha256": "fc029037bb219aed5e130708eb4911ad235e47f1394e2155b5e40175ddb2d187"
+    },
+    {
+      "path": "skills/agentic-actions-auditor/references/vector-e-error-log-injection.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-e-error-log-injection.md",
+      "sha256": "2c93623d96f49c4ab70bc2dd92e111b2cfca68ff70aaf579efd86812b0df15a9"
+    },
+    {
+      "path": "skills/agentic-actions-auditor/references/vector-f-subshell-expansion.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-f-subshell-expansion.md",
+      "sha256": "d6ede1d6a7769e1b75faed3dfeba7d212e0115fb9ddb09d39145bf65d062ba7f"
+    },
+    {
+      "path": "skills/agentic-actions-auditor/references/vector-g-eval-of-ai-output.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-g-eval-of-ai-output.md",
+      "sha256": "b9a47a41dd1470cc469cc030cd6cd6059b35741c78ba9f494c1d18b2fd65b686"
+    },
+    {
+      "path": "skills/agentic-actions-auditor/references/vector-h-dangerous-sandbox-configs.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-h-dangerous-sandbox-configs.md",
+      "sha256": "892cb478d91c2e155b4084c5cf707bea5045bb4e2a11c7a5a1131b6212690b86"
+    },
+    {
+      "path": "skills/agentic-actions-auditor/references/vector-i-wildcard-allowlists.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor/references/vector-i-wildcard-allowlists.md",
+      "sha256": "68a4cd774ad829e535a8ec15ee492caefbae8e46f115f345b7f2bf2fecf88f86"
+    },
+    {
+      "path": "skills/dwarf-expert/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "plugins/dwarf-expert/skills/dwarf-expert/SKILL.md",
+      "source_sha256": "c4623d2d9c5a31c7722a293a96038817631e7d511f256613b4cbfa417c24466a",
+      "sha256": "88504487ffbcb176000ec7d3de694f47871e096282e8a6dc8903ea2e7f0c6e86",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/dwarf-expert/assets/trail-of-bits-mark.svg",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/dwarf-expert/skills/dwarf-expert/assets/trail-of-bits-mark.svg",
+      "sha256": "4bf74c789b38dcf6ad762c136b6832363d27ae19fbaa9a18ec18d66ecce6ca05"
+    },
+    {
+      "path": "skills/fp-check/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "plugins/fp-check/skills/fp-check/SKILL.md",
+      "source_sha256": "129223b79b8cb1e7c289c90cbe4ba288d9b210e318a0d1464f319e30329481b3",
+      "sha256": "2731a0938e3b304a801b289c4521e8b4b911d8e4cbba6358e981053f7d2cff84",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/fp-check/assets/trail-of-bits-mark.svg",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/fp-check/skills/fp-check/assets/trail-of-bits-mark.svg",
+      "sha256": "4bf74c789b38dcf6ad762c136b6832363d27ae19fbaa9a18ec18d66ecce6ca05"
+    },
+    {
+      "path": "skills/fp-check/references/bug-class-verification.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/fp-check/skills/fp-check/references/bug-class-verification.md",
+      "sha256": "b687b0fddb945354175b653a86653087110717ffe21f0bb6b8ce95535643fdde"
+    },
+    {
+      "path": "skills/fp-check/references/deep-verification.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/fp-check/skills/fp-check/references/deep-verification.md",
+      "sha256": "653ee21c3ab73f8ca6aa0a7c8e51a9195c90bcfa76533cb966c41d16baa52ffa"
+    },
+    {
+      "path": "skills/fp-check/references/evidence-templates.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/fp-check/skills/fp-check/references/evidence-templates.md",
+      "sha256": "340346b9c6b3b43aa7edc71ff09351c910bc8aefec62647d2284bdf637a59e3d"
+    },
+    {
+      "path": "skills/fp-check/references/false-positive-patterns.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/fp-check/skills/fp-check/references/false-positive-patterns.md",
+      "sha256": "868c4e3f794c95a11c177ff4999c30eb71ebafcbc0e30ab826761b0d17b17a7e"
+    },
+    {
+      "path": "skills/fp-check/references/gate-reviews.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/fp-check/skills/fp-check/references/gate-reviews.md",
+      "sha256": "de4fd3680496b6f622b25dd5d8459eee1fe95e2cf61aa533c5ff86c548d6acc9"
+    },
+    {
+      "path": "skills/fp-check/references/standard-verification.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/fp-check/skills/fp-check/references/standard-verification.md",
+      "sha256": "09032334d472b0fd796fc13f6d95cf6f0ae98cce34f1aa8dbd0c3fdce2854710"
+    },
+    {
+      "path": "skills/property-based-testing/README.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/property-based-testing/skills/property-based-testing/README.md",
+      "sha256": "ffbe30eec09cc64fb1eae836b07ca1d82939bda3f1e6f0dceadcdd78793a3112"
+    },
+    {
+      "path": "skills/property-based-testing/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "plugins/property-based-testing/skills/property-based-testing/SKILL.md",
+      "source_sha256": "9448cacb65c6237a7c22dc59602667177ecae405524079ae9ff92240590b995a",
+      "sha256": "6933bc3beb31393e0bcde0e4a6374dd79a6f8631262561851a717e38fb3a3710",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/property-based-testing/assets/trail-of-bits-mark.svg",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/property-based-testing/skills/property-based-testing/assets/trail-of-bits-mark.svg",
+      "sha256": "4bf74c789b38dcf6ad762c136b6832363d27ae19fbaa9a18ec18d66ecce6ca05"
+    },
+    {
+      "path": "skills/property-based-testing/references/generating.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/property-based-testing/skills/property-based-testing/references/generating.md",
+      "sha256": "c0e72dfc89babe3c32de718b81b94044362c85e776d7475e950dfeaab78bb58e"
+    },
+    {
+      "path": "skills/property-based-testing/references/interpreting-failures.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/property-based-testing/skills/property-based-testing/references/interpreting-failures.md",
+      "sha256": "dbae7db8773712ba03268a3d56ea5aa6720af0650a5189580bfd88aa2edc3f9a"
+    },
+    {
+      "path": "skills/property-based-testing/references/libraries.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/property-based-testing/skills/property-based-testing/references/libraries.md",
+      "sha256": "f7218acf8e668130ef3048983472579d04e12030c5401926f666363e5f69c686"
+    },
+    {
+      "path": "skills/property-based-testing/references/refactoring.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/property-based-testing/skills/property-based-testing/references/refactoring.md",
+      "sha256": "6eb5c206f575704791f089608bb06e41d6eed91b9d3c7fb27912f969aed07a18"
+    },
+    {
+      "path": "skills/property-based-testing/references/reviewing.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/property-based-testing/skills/property-based-testing/references/reviewing.md",
+      "sha256": "110b08118a1e7b1a2566def6e9d2a0bf43fc2deefce857d2ce3b4382b07bc774"
+    },
+    {
+      "path": "skills/rust-review/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "plugins/rust-review/skills/rust-review/SKILL.md",
+      "source_sha256": "52ee8b08876b0ad90ecdf4a58de8d41fb2d8627f1e4d259a806a35a6e187ae91",
+      "sha256": "651ce00305cd48440940b8f3a11ac95de3e8edd83b7451d7e08f642114a1d3e3",
+      "transform": "normalize-vendor-skill",
+      "transform_version": "2",
+      "transform_rule": "Prepare a third-party skill document for this repository in one pass. Version 2 applies, in this order: the frontmatter normalization of normalize-agent-skill-frontmatter version 2; then, only when the port descriptor states source.semver_pins, the @latest rewrite of pin-npx-package-version version 1; then the line-budget trim of trim-skill-to-line-budget version 1. Pinning runs before trimming so that an install command the trim removes is already at its audited version when the trim footer records it. One difference from selecting the pinning rule on its own: here a file with no invocation to pin passes through that step unchanged instead of stopping the synchronization, because source.semver_pins is stated once for a whole package and not every skill in it carries an install command. An @latest package with no pin, and an @latest spec in a shape the pinning step does not describe, still stop it. A second application returns the output byte-identical."
+    },
+    {
+      "path": "skills/sharp-edges/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/SKILL.md",
+      "source_sha256": "3b69a709c2f8f0cfcf57d40a3186e166f307865cc8ed924be4098e549a121e9c",
+      "sha256": "6ff6e3d0fa5dd5e82c6528c00df5ff73b0adce8869f778b5b64671a882681579",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/sharp-edges/assets/trail-of-bits-mark.svg",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/assets/trail-of-bits-mark.svg",
+      "sha256": "4bf74c789b38dcf6ad762c136b6832363d27ae19fbaa9a18ec18d66ecce6ca05"
+    },
+    {
+      "path": "skills/sharp-edges/references/auth-patterns.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/auth-patterns.md",
+      "sha256": "1fbf526ca1db7204f9ebb1bf4eb3c48c544676623d23e5d28e01f6f63c355be2"
+    },
+    {
+      "path": "skills/sharp-edges/references/case-studies.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/case-studies.md",
+      "sha256": "2e81a320728b4597bf84c490176d5bf212f1e6ba6f87aafba61ad1734de35332"
+    },
+    {
+      "path": "skills/sharp-edges/references/config-patterns.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/config-patterns.md",
+      "sha256": "1d99f2716f7bef18efe71015ce0c56e0f4961c042faa503d796d6d4d1626fdc6"
+    },
+    {
+      "path": "skills/sharp-edges/references/crypto-apis.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/crypto-apis.md",
+      "sha256": "8baddc83a1f964d6d8b15678d60a37c93029c18dc162bd7c00895e585ff1a825"
+    },
+    {
+      "path": "skills/sharp-edges/references/lang-c.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-c.md",
+      "sha256": "d077d711c73749c924eae81c06018b14bbf1ec9b93d71723c472b43df5d7d5ae"
+    },
+    {
+      "path": "skills/sharp-edges/references/lang-csharp.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-csharp.md",
+      "sha256": "8fa9e93d36c0e1397b7ca81307163370fc43cf700215b7c6d7aa1b09fdb91fb4"
+    },
+    {
+      "path": "skills/sharp-edges/references/lang-go.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-go.md",
+      "sha256": "839c0e7b4e3fa2f3b37c651e926aa59d69d20bfef5e67f569eedacf11354844d"
+    },
+    {
+      "path": "skills/sharp-edges/references/lang-java.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-java.md",
+      "sha256": "3b93b6049f7e0e356a1ffebc0b4642f3cef315d90be45b63e15c8c4814f9ebeb"
+    },
+    {
+      "path": "skills/sharp-edges/references/lang-javascript.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-javascript.md",
+      "sha256": "cf72f55d31318666942a8d1d64340befc3c4e7223afc2ca196e6a776ffa4c895"
+    },
+    {
+      "path": "skills/sharp-edges/references/lang-kotlin.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-kotlin.md",
+      "sha256": "c891148c10a4941c3396416a10ac64512eb3a9e13ea5eeaec3902da4b51501dd"
+    },
+    {
+      "path": "skills/sharp-edges/references/lang-php.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-php.md",
+      "sha256": "7960d9773874cf06c5b470a5ca3ab406d896e66b71e713d809bc1ecfcab63485"
+    },
+    {
+      "path": "skills/sharp-edges/references/lang-python.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-python.md",
+      "sha256": "36543becc25b4e3f41eaedcab62e9b204657e6742b8ac95e405bcd040d33bf03"
+    },
+    {
+      "path": "skills/sharp-edges/references/lang-ruby.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-ruby.md",
+      "sha256": "d9ba749caaccb8a3bb39e2199b2062c0957cf48739218ba8022d49be5cba2088"
+    },
+    {
+      "path": "skills/sharp-edges/references/lang-rust.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-rust.md",
+      "sha256": "3d14993ea70b2b2df3fc0f388cbd1631470895c27ccbd9d764296d1da8f5b6ee"
+    },
+    {
+      "path": "skills/sharp-edges/references/lang-swift.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-swift.md",
+      "sha256": "a64ab8692db0f3e43526088c63c7fdcb7354d1b24e6fe7ca759aea3260890e04"
+    },
+    {
+      "path": "skills/sharp-edges/references/language-specific.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/references/language-specific.md",
+      "sha256": "4522b4a37cfd7d3aa689209dfd4569f3b39074bd1f5987a36a6e819f501141b6"
+    },
+    {
+      "path": ".claude-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": ".codex-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "README.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/agentic-actions-auditor/agents/openai.yaml",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/dwarf-expert/agents/openai.yaml",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/fp-check/agents/openai.yaml",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/property-based-testing/agents/openai.yaml",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/rust-review/agents/openai.yaml",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/sharp-edges/agents/openai.yaml",
+      "classification": "target-owned"
+    }
+  ]
+}

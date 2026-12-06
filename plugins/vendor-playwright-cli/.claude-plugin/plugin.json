@@ -1,0 +1,10 @@
+{
+  "name": "vendor-playwright-cli",
+  "version": "0.1.0",
+  "description": "Microsoft's Playwright command line skill for browser automation and end-to-end testing, pinned from microsoft/playwright-cli.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

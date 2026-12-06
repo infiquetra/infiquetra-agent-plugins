@@ -1,0 +1,23 @@
+{
+  "name": "vendor-vercel-react",
+  "version": "0.1.0",
+  "description": "Vercel's React performance rules, composition patterns, and web interface guidelines, pinned from vercel-labs/agent-skills.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+  "license": "MIT",
+  "keywords": [
+    "react",
+    "nextjs",
+    "performance",
+    "design",
+    "vendor"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Vendor Vercel React",
+    "shortDescription": "Vercel's React performance rules, composition patterns, and web interface guidelines, pinned from vercel-labs/agent-skills."
+  }
+}

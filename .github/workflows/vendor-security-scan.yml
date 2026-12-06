@@ -14,6 +14,7 @@ on:
       - 'ports/**'
       - 'plugins/**'
       - 'schemas/vendor-pins.json'
+      - 'schemas/vendor-scanner-waivers.json'
       - 'scripts/ci/check_vendor_license_isolation.py'
       - '.github/workflows/vendor-security-scan.yml'
   push:
@@ -23,6 +24,7 @@ on:
       - 'ports/**'
       - 'plugins/**'
       - 'schemas/vendor-pins.json'
+      - 'schemas/vendor-scanner-waivers.json'
       - 'scripts/ci/check_vendor_license_isolation.py'
       - '.github/workflows/vendor-security-scan.yml'
   workflow_dispatch:
@@ -48,9 +50,10 @@ jobs:
           persist-credentials: false
 
       # Standard library only, so it runs before anything is installed. It
-      # refuses CC-BY-SA material outside plugins/vendor-trailofbits/ and a
-      # vendor pin that disagrees with its descriptor or PROVENANCE.json.
-      - name: Check vendor license isolation and pin parity
+      # refuses CC-BY-SA material outside plugins/vendor-trailofbits/, a vendor
+      # pin that disagrees with its descriptor or PROVENANCE.json, and a
+      # scanner waiver whose commit or file digest no longer matches.
+      - name: Check vendor license isolation, pin parity and scanner waivers
         run: python3 scripts/ci/check_vendor_license_isolation.py
 
       - name: Set up Python 3.12
@@ -80,6 +83,19 @@ jobs:
       # still exits 0 and records the failure inside its JSON report. The last
       # part of this step reads every report, so a scan that lost an analyzer
       # is reported as incomplete and fails the job instead of passing as clean.
+      #
+      # That last part also decides what a HIGH or CRITICAL finding means. The
+      # scanner always runs in full and always writes its complete JSON and
+      # SARIF reports. Each such finding then fails the job unless one entry
+      # in schemas/vendor-scanner-waivers.json names its package, file, rule
+      # and line, and is bound to the commit PROVENANCE.json records and to
+      # the SHA-256 digest of the file as it is on disk. A waiver that matches
+      # no finding fails the job too, so the list cannot outlive its reasons.
+      #
+      # A waiver excuses a finding, never a scan that did not finish. A scanner
+      # exit status other than 0 or 1 fails the job whatever the report holds,
+      # and so does a skill whose report does not list both the static and the
+      # behavioral analyzer.
       - name: Scan vendor skill directories
         env:
           SKILL_SCANNER_LLM_API_KEY: ${{ secrets.SKILL_SCANNER_LLM_API_KEY }}
@@ -104,7 +120,7 @@ jobs:
 
           if [ "${#directories[@]}" -eq 0 ]; then
             echo "::notice title=Vendor skill scan::No plugins/vendor-*/skills directories exist yet, so there is nothing to scan."
-            printf '{"status": "clean", "scanned_directories": [], "failed_directories": [], "incomplete_directories": [], "analyzer_failures": [], "llm_analysis": "skipped", "reason": "no vendor skill directories exist"}\n' > "$reports/summary.json"
+            printf '{"status": "clean", "scanned_directories": [], "failed_directories": [], "incomplete_directories": [], "analyzer_failures": [], "llm_analysis": "skipped", "waived_findings": [], "unwaived_findings": [], "stale_waivers": [], "waiver_errors": [], "unexpected_exits": [], "reason": "no vendor skill directories exist"}\n' > "$reports/summary.json"
             exit 0
           fi
 
@@ -132,19 +148,101 @@ jobs:
           done
 
           python3 - "$reports" "$llm_requested" <<'PY'
+          import hashlib
           import json
+          import re
           import sys
           from pathlib import Path
 
           reports, llm_requested = Path(sys.argv[1]), sys.argv[2] == "true"
           scanned, failed, incomplete, analyzer_failures = [], [], [], []
+          waived, unwaived, waiver_errors, unexpected_exits = [], [], [], []
           llm_failed = False
+
+          # Severities that never block. Anything else, a severity this step has never
+          # seen included, needs a waiver.
+          NOT_BLOCKING = {"MEDIUM", "LOW", "INFO", "SAFE"}
+          WAIVER_FILE = Path("schemas") / "vendor-scanner-waivers.json"
+          # The two analyzers every scan asks for, as scanner 2.3.3 names them in
+          # analyzers_used. A skill whose report does not list both was not fully scanned.
+          REQUIRED_ANALYZERS = ("static_analyzer", "behavioral_analyzer")
+          # The scanner exits 0 when nothing reached HIGH and 1 when something did. Any
+          # other status means the scanner itself stopped: a usage error, a crash, or
+          # the runner killing it (137).
+          EXPECTED_EXITS = {"0", "1"}
+
+
+          def plain(value):
+              """A report value made safe to print: nothing that could start a workflow command."""
+              return re.sub(r"[^A-Za-z0-9 ._/@()-]", "?", str(value))[:200]
+
+
+          def waiver_key(entry):
+              return tuple(entry[field] for field in ("package", "file_path", "rule_id", "line_number"))
+
+
+          waivers = {}
+          if WAIVER_FILE.is_symlink() or WAIVER_FILE.exists():
+              try:
+                  if WAIVER_FILE.is_symlink() or not WAIVER_FILE.is_file():
+                      raise ValueError("not a regular file")
+                  for entry in json.loads(WAIVER_FILE.read_text(encoding="utf-8"))["waivers"]:
+                      if waiver_key(entry) in waivers:
+                          raise ValueError("an entry is repeated")
+                      waivers[waiver_key(entry)] = entry
+              except (OSError, ValueError, KeyError, TypeError):
+                  # An unreadable list waives nothing.
+                  waivers = {}
+                  waiver_errors.append(f"{WAIVER_FILE.as_posix()} could not be read as a waiver list")
+          # Waivers that named a finding, whether or not they still covered its bytes.
+          matched = set()
+
+
+          def source_commit(package):
+              """The upstream commit the package's PROVENANCE.json records, or None."""
+              try:
+                  manifest = json.loads(
+                      (Path("plugins") / package / "PROVENANCE.json").read_text(encoding="utf-8")
+                  )
+                  commit = manifest["source_commit"]
+              except (OSError, ValueError, KeyError, TypeError):
+                  return None
+              return commit if isinstance(commit, str) and commit else None
+
+
+          def refusal(package, skill, finding):
+              """The file a finding names, and why it blocks: None when a waiver covers these bytes."""
+              try:
+                  package_root = (Path("plugins") / package).resolve()
+                  target = (Path(skill["skill_path"]) / finding["file_path"]).resolve()
+                  relative = target.relative_to(package_root).as_posix()
+              except (OSError, ValueError, KeyError, TypeError):
+                  return None, "it names no file inside the package, so no waiver can cover it"
+              key = (package, relative, finding.get("rule_id"), finding.get("line_number"))
+              try:
+                  entry = waivers.get(key)
+              except TypeError:
+                  entry = None
+              if entry is None:
+                  return relative, "no waiver names this package, file, rule and line"
+              matched.add(key)
+              commit = source_commit(package)
+              if commit is None or entry.get("source_commit") != commit:
+                  return relative, "its waiver is bound to a different upstream commit"
+              try:
+                  if not target.is_file():
+                      raise OSError("not a regular file")
+                  digest = hashlib.sha256(target.read_bytes()).hexdigest()
+              except OSError:
+                  return relative, "the file its waiver names could not be read"
+              if entry.get("file_sha256") != digest:
+                  return relative, "its waiver is bound to different file bytes"
+              return relative, None
+
 
           for row in (reports / "scan-results.tsv").read_text(encoding="utf-8").splitlines():
               directory, package, exit_status = row.split("\t")
               scanned.append(directory)
-              if exit_status != "0":
-                  failed.append(directory)
               try:
                   report = json.loads((reports / f"{package}.json").read_text(encoding="utf-8"))
                   skills = report["results"]
@@ -152,39 +250,100 @@ jobs:
                       raise ValueError("no scanned skill is recorded")
               except (OSError, ValueError, KeyError, TypeError):
                   # Without a readable report nothing shows which analyzers ran.
+                  if exit_status != "0":
+                      failed.append(directory)
+                  if exit_status not in EXPECTED_EXITS:
+                      unexpected_exits.append({"directory": directory, "exit_status": exit_status})
                   incomplete.append(directory)
                   llm_failed = llm_failed or llm_requested
                   continue
               lost = False
+              blocking_seen = blocked = 0
+              reported = set()
               for skill in skills:
                   skill = skill if isinstance(skill, dict) else {}
                   name = str(skill.get("skill_name", "unknown"))
-                  used = [str(item) for item in skill.get("analyzers_used") or []]
+                  if isinstance(skill.get("skill_path"), str):
+                      reported.add(Path(skill["skill_path"]).resolve())
+                  used_analyzers = [str(item) for item in skill.get("analyzers_used") or []]
                   broken = {
                       str(item.get("analyzer", "unknown")) if isinstance(item, dict) else str(item)
                       for item in skill.get("analyzers_failed") or []
                   }
+                  findings = skill.get("findings") or []
                   if any(
                       isinstance(finding, dict) and finding.get("rule_id") == "LLM_ANALYSIS_FAILED"
-                      for finding in skill.get("findings") or []
+                      for finding in findings
                   ):
                       broken.add("llm_analyzer")
-                  if llm_requested and not any("llm" in item.lower() for item in used):
+                  if llm_requested and not any("llm" in item.lower() for item in used_analyzers):
                       broken.add("llm_analyzer")
+                  # Static and behavioral analysis are asked for on every scan, so a skill
+                  # that does not list both was not fully scanned, whatever else it reports.
+                  broken.update(set(REQUIRED_ANALYZERS) - set(used_analyzers))
                   for analyzer in sorted(broken):
                       analyzer_failures.append(
                           {"directory": directory, "skill": name, "analyzer": analyzer}
                       )
                       lost = True
                       llm_failed = llm_failed or "llm" in analyzer.lower()
+                  for finding in findings:
+                      finding = finding if isinstance(finding, dict) else {}
+                      severity = str(finding.get("severity", "")).upper()
+                      if severity in NOT_BLOCKING:
+                          continue
+                      blocking_seen += 1
+                      relative, reason = refusal(package, skill, finding)
+                      record = {
+                          "directory": directory,
+                          "skill": name,
+                          "file_path": relative,
+                          "rule_id": finding.get("rule_id"),
+                          "line_number": finding.get("line_number"),
+                          "severity": severity,
+                      }
+                      if reason is None:
+                          waived.append(record)
+                      else:
+                          blocked += 1
+                          unwaived.append({**record, "reason": reason})
+              # A skill on disk that the report leaves out was not scanned. This matters
+              # because a non-zero exit is accepted below when waivers explain it.
+              if any(
+                  path.parent.resolve() not in reported for path in Path(directory).glob("*/SKILL.md")
+              ):
+                  lost = True
+                  analyzer_failures.append(
+                      {"directory": directory, "skill": "unknown", "analyzer": "skill missing from report"}
+                  )
+              # Status 1 is expected exactly when the report holds a blocking finding.
+              # Without one, the scanner failed for a reason the report hides. Any status
+              # other than 0 or 1 fails the directory even when every finding is waived:
+              # a waiver excuses a finding, never a scanner that did not finish.
+              unexpected = exit_status not in EXPECTED_EXITS
+              if unexpected:
+                  unexpected_exits.append({"directory": directory, "exit_status": exit_status})
+              if blocked or unexpected or (exit_status != "0" and not blocking_seen):
+                  failed.append(directory)
               if lost:
                   incomplete.append(directory)
+
+          # A waiver no finding answers to is stale: its finding is gone, so the entry
+          # has to go as well. A package whose scan is incomplete is not judged.
+          stale = [
+              dict(zip(("package", "file_path", "rule_id", "line_number"), key))
+              for key in waivers
+              if key not in matched and f"plugins/{key[0]}/skills" not in incomplete
+          ]
 
           if not llm_requested:
               llm_analysis = "skipped"
           else:
               llm_analysis = "failed" if llm_failed else "completed"
-          status = "failed" if failed else "incomplete" if incomplete else "clean"
+          if failed or stale or waiver_errors:
+              status = "failed"
+          else:
+              status = "incomplete" if incomplete else "clean"
           summary = {
               "status": status,
               "scanned_directories": scanned,
@@ -192,15 +351,49 @@ jobs:
               "incomplete_directories": incomplete,
               "analyzer_failures": analyzer_failures,
               "llm_analysis": llm_analysis,
+              "waived_findings": waived,
+              "unwaived_findings": unwaived,
+              "stale_waivers": stale,
+              "waiver_errors": waiver_errors,
+              "unexpected_exits": unexpected_exits,
           }
           (reports / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
+          for item in unwaived:
+              print(
+                  "::error title=Vendor skill scan::Unwaived "
+                  f"{plain(item['severity'])} finding {plain(item['rule_id'])} in "
+                  f"{plain(item['directory'])}, skill {plain(item['skill'])}, file "
+                  f"{plain(item['file_path'])}, line {plain(item['line_number'])}: {item['reason']}."
+              )
+          for item in stale:
+              print(
+                  "::error title=Vendor skill scan::The waiver for "
+                  f"{plain(item['rule_id'])} in plugins/{plain(item['package'])}/"
+                  f"{plain(item['file_path'])}, line {plain(item['line_number'])}, matched no "
+                  "finding. Remove it from schemas/vendor-scanner-waivers.json."
+              )
+          for message in waiver_errors:
+              print(f"::error title=Vendor skill scan::{message}, so no finding is waived.")
+          if waived:
+              print(
+                  f"::notice title=Vendor skill scan::{len(waived)} HIGH or CRITICAL finding(s) are "
+                  "covered by reviewed waivers in schemas/vendor-scanner-waivers.json, each bound "
+                  "to its upstream commit and file digest. They are listed in summary.json."
+              )
+          for item in unexpected_exits:
+              print(
+                  "::error title=Vendor skill scan::The scanner exited with status "
+                  f"{plain(item['exit_status'])} for {plain(item['directory'])}. Only 0 and 1 are "
+                  "scan verdicts, so this scan did not finish and no waiver applies to it."
+              )
           if failed:
               print(f"::error title=Vendor skill scan::The scan failed for {', '.join(failed)}")
           if incomplete:
               print(
                   "::error title=Vendor skill scan::The scan is incomplete for "
-                  f"{', '.join(incomplete)}: an analyzer that was asked to run did not finish. "
+                  f"{', '.join(incomplete)}: an analyzer that was asked to run did not finish, "
+                  "or a skill is missing from the report. "
                   "See summary.json in the report artifact."
               )
           sys.exit(0 if status == "clean" else 1)

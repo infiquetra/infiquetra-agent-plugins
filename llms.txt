@@ -2,7 +2,7 @@
 
 > Portable Agent Skills, Agent Plugins, and vendor adapters for Infiquetra engineering workflows.
 
-The catalog holds 21 packages in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22. Eighteen are authored here; the three `vendor-*` packages are derived from pinned upstream commits.
+The catalog holds 33 packages in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22. Eighteen are authored here; the fifteen `vendor-*` packages are derived from pinned upstream commits.
 
 ## Core
 
@@ -45,6 +45,18 @@ The catalog holds 21 packages in `infiquetra/infiquetra-agent-plugins`, the sole
 - [vendor-android](plugins/vendor-android/README.md) carries Google's Wear Compose Material 3 skill and the explicit-only AGP 9 upgrade skill to the Android repositories.
 - [vendor-apple-app-intents](plugins/vendor-apple-app-intents/README.md) carries the explicit-only App Intents skill to the Apple and Swift repositories.
 - [vendor-apple-swift](plugins/vendor-apple-swift/README.md) carries the SwiftUI expert skill and its trace scripts to the Apple and Swift repositories.
+- [vendor-aws-iam](plugins/vendor-aws-iam/README.md) carries AWS's IAM corrections for the 24 cloud repositories. Invoke aws-iam explicitly.
+- [vendor-bevy](plugins/vendor-bevy/README.md) carries six Bevy engine skills for the ai-native-engine repository.
+- [vendor-blender-kiln](plugins/vendor-blender-kiln/README.md) carries the Blender Kiln 3D asset skill for the ai-native-engine repository. Invoke blender-kiln explicitly.
+- [vendor-deepmind-mujoco](plugins/vendor-deepmind-mujoco/README.md) carries Google DeepMind's MuJoCo Python and model-editing skills for the ai-research-lab repository.
+- [vendor-gamedev-skills](plugins/vendor-gamedev-skills/README.md) carries nineteen game development skills for the four game repositories. Sixteen run only when named.
+- [vendor-grafana](plugins/vendor-grafana/README.md) carries seven Grafana Labs operating skills for the home-lab repository. Invoke each explicitly.
+- [vendor-hf-ml](plugins/vendor-hf-ml/README.md) carries three Hugging Face skills for the machine learning repositories. Invoke each explicitly.
+- [vendor-impeccable](plugins/vendor-impeccable/README.md) carries the Impeccable frontend design skill for the eight web repositories. Invoke impeccable explicitly.
+- [vendor-playwright-cli](plugins/vendor-playwright-cli/README.md) carries Microsoft's Playwright command line skill for the eight web end-to-end repositories. Invoke playwright-cli explicitly.
+- [vendor-stripe](plugins/vendor-stripe/README.md) carries Stripe's integration guidance for the campps-payments repository only.
+- [vendor-trailofbits](plugins/vendor-trailofbits/README.md) carries six Trail of Bits security review skills under the CC-BY-SA-4.0 license. Invoke each explicitly.
+- [vendor-vercel-react](plugins/vendor-vercel-react/README.md) carries Vercel's React and web interface skills for four web repositories. Invoke each explicitly.
 - [web-and-prototype](plugins/web-and-prototype/README.md) guides browser work, checks frontend designs, and validates throwaway spike briefs in matching repositories.
 
 ## Package references

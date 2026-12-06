@@ -1,0 +1,10 @@
+{
+  "name": "vendor-blender-kiln",
+  "version": "0.1.0",
+  "description": "Elithril's Blender Kiln skill for producing, fixing, and exporting 3D assets through a Blender MCP server, pinned from elithril/blender-kiln.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

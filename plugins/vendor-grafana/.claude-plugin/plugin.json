@@ -1,0 +1,10 @@
+{
+  "name": "vendor-grafana",
+  "version": "0.1.0",
+  "description": "Grafana Labs' operating skills for Grafana, PromQL, alerting, dashboards, Prometheus, Tempo, and Mimir, pinned from grafana/skills.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

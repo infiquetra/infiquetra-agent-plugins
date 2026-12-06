@@ -1,0 +1,10 @@
+{
+  "name": "vendor-stripe",
+  "version": "0.1.0",
+  "description": "Stripe's integration guidance for Checkout Sessions, PaymentIntents, Connect, and billing, pinned from stripe/ai.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

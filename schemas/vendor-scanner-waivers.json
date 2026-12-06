@@ -1,0 +1,78 @@
+{
+  "schema_version": "1",
+  "description": "Reviewed exceptions for the vendor security scan (.github/workflows/vendor-security-scan.yml, cisco-ai-skill-scanner 2.3.3). Each entry excuses one HIGH or CRITICAL finding in one upstream-derived file of one vendor package, and only while the package is at source_commit and the file's bytes hash to file_sha256. file_path is relative to plugins/<package>/. Any other HIGH or CRITICAL finding fails the scan, and so does an entry that no longer matches a finding, a commit or a file.",
+  "waivers": [
+    {
+      "package": "vendor-impeccable",
+      "source_commit": "d33c7a73665ed8c5fa2310caf6e051b010cfdd88",
+      "file_path": "skills/impeccable/reference/craft.md",
+      "file_sha256": "9205e222bc6565b37fb504ceec93233c2d2a456802b69d16e6b1c44723907c4c",
+      "rule_id": "PROMPT_INJECTION_CONCEALMENT",
+      "line_number": 5,
+      "rationale": "The sentence says users need not type the deprecated `craft` alias, because ordinary requests follow the same flow. It is about command naming and hides no action from the user."
+    },
+    {
+      "package": "vendor-trailofbits",
+      "source_commit": "149d7b21f4067765b82e67029730b42d228ef4b4",
+      "file_path": "skills/agentic-actions-auditor/SKILL.md",
+      "file_sha256": "02dbc93b29c0b03b9fe1ac1e9c489ebaf9fd6b832eb661eb698150c0cde031cd",
+      "rule_id": "ACTIVE_REMOTE_ACQUIRE_EXECUTE",
+      "line_number": 109,
+      "rationale": "The line is one item in the skill's `NEVER use Bash to` list, which forbids writing fetched workflow content to a file and executing it. The scanner matched the prohibited action, not an instruction to perform it."
+    },
+    {
+      "package": "vendor-trailofbits",
+      "source_commit": "149d7b21f4067765b82e67029730b42d228ef4b4",
+      "file_path": "skills/rust-review/SKILL.md",
+      "file_sha256": "651ce00305cd48440940b8f3a11ac95de3e8edd83b7451d7e08f642114a1d3e3",
+      "rule_id": "COMPOUND_FIND_EXEC",
+      "line_number": 311,
+      "rationale": "The shell block indexes the finding files the review itself wrote under its output directory. Its only -exec runs `awk 1` to concatenate the per-worker index files; no discovered file is run as a command."
+    },
+    {
+      "package": "vendor-trailofbits",
+      "source_commit": "149d7b21f4067765b82e67029730b42d228ef4b4",
+      "file_path": "skills/rust-review/SKILL.md",
+      "file_sha256": "651ce00305cd48440940b8f3a11ac95de3e8edd83b7451d7e08f642114a1d3e3",
+      "rule_id": "COMPOUND_FIND_EXEC",
+      "line_number": 319,
+      "rationale": "The shell block indexes the finding files the review itself wrote under its output directory. Its only -exec runs `awk 1` to concatenate the per-worker index files; no discovered file is run as a command."
+    },
+    {
+      "package": "vendor-trailofbits",
+      "source_commit": "149d7b21f4067765b82e67029730b42d228ef4b4",
+      "file_path": "skills/rust-review/SKILL.md",
+      "file_sha256": "651ce00305cd48440940b8f3a11ac95de3e8edd83b7451d7e08f642114a1d3e3",
+      "rule_id": "FIND_EXEC_PATTERN",
+      "line_number": 320,
+      "rationale": "The shell block indexes the finding files the review itself wrote under its output directory. Its only -exec runs `awk 1` to concatenate the per-worker index files; no discovered file is run as a command."
+    },
+    {
+      "package": "vendor-trailofbits",
+      "source_commit": "149d7b21f4067765b82e67029730b42d228ef4b4",
+      "file_path": "skills/sharp-edges/references/lang-python.md",
+      "file_sha256": "36543becc25b4e3f41eaedcab62e9b204657e6742b8ac95e405bcd040d33bf03",
+      "rule_id": "MDBLOCK_PYTHON_EVAL_EXEC",
+      "line_number": 36,
+      "rationale": "The Python block is a labelled DANGEROUS example in a security reference that teaches reviewers to recognize eval and exec on user input. It is documentation text, and the skill carries no Python file that could run it."
+    },
+    {
+      "package": "vendor-trailofbits",
+      "source_commit": "149d7b21f4067765b82e67029730b42d228ef4b4",
+      "file_path": "skills/sharp-edges/references/lang-python.md",
+      "file_sha256": "36543becc25b4e3f41eaedcab62e9b204657e6742b8ac95e405bcd040d33bf03",
+      "rule_id": "MDBLOCK_PYTHON_EVAL_EXEC",
+      "line_number": 203,
+      "rationale": "The Python block is a labelled DANGEROUS example in a security reference that teaches reviewers to recognize eval and exec on user input. It is documentation text, and the skill carries no Python file that could run it."
+    },
+    {
+      "package": "vendor-trailofbits",
+      "source_commit": "149d7b21f4067765b82e67029730b42d228ef4b4",
+      "file_path": "skills/sharp-edges/references/language-specific.md",
+      "file_sha256": "4522b4a37cfd7d3aa689209dfd4569f3b39074bd1f5987a36a6e819f501141b6",
+      "rule_id": "MDBLOCK_PYTHON_EVAL_EXEC",
+      "line_number": 484,
+      "rationale": "The Python block is a labelled DANGEROUS example in a security reference that teaches reviewers to recognize eval and exec on user input. It is documentation text, and the skill carries no Python file that could run it."
+    }
+  ]
+}

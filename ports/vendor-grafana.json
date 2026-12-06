@@ -1,0 +1,125 @@
+{
+  "schema_version": "5",
+  "package": "vendor-grafana",
+  "package_root": "plugins/vendor-grafana",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/home-lab"
+    ],
+    "explicit_only_skills": [
+      "grafana-oss",
+      "promql",
+      "alerting-irm",
+      "dashboarding",
+      "prometheus",
+      "tempo",
+      "mimir"
+    ]
+  },
+  "source": {
+    "repository": "https://github.com/grafana/skills",
+    "package_path": ".",
+    "layout": "agent-skills",
+    "pinned_version": "0.0.0+g8fb72a527961",
+    "included_prefixes": {
+      "skills/grafana-core/grafana-oss": "skills/grafana-oss",
+      "skills/grafana-core/promql": "skills/promql",
+      "skills/grafana-core/alerting-irm": "skills/alerting-irm",
+      "skills/grafana-core/dashboarding": "skills/dashboarding",
+      "skills/grafana-lgtm/prometheus": "skills/prometheus",
+      "skills/grafana-lgtm/tempo": "skills/tempo",
+      "skills/grafana-lgtm/mimir": "skills/mimir",
+      "LICENSE": "LICENSE"
+    }
+  },
+  "custody": {
+    "byte_copies": [
+      "LICENSE",
+      "skills/grafana-core/alerting-irm/references/irm.md",
+      "skills/grafana-core/alerting-irm/references/slo.md",
+      "skills/grafana-core/dashboarding/references/json-schema.md",
+      "skills/grafana-core/grafana-oss/references/alerting.md",
+      "skills/grafana-core/grafana-oss/references/api.md",
+      "skills/grafana-core/grafana-oss/references/config.md",
+      "skills/grafana-core/grafana-oss/references/dashboard-json.md",
+      "skills/grafana-core/grafana-oss/references/dashboards.md",
+      "skills/grafana-core/grafana-oss/references/datasources.md",
+      "skills/grafana-core/grafana-oss/references/panel-types.md",
+      "skills/grafana-core/grafana-oss/references/panels.md",
+      "skills/grafana-core/promql/references/patterns.md",
+      "skills/grafana-lgtm/mimir/references/architecture.md",
+      "skills/grafana-lgtm/mimir/references/storage.md",
+      "skills/grafana-lgtm/tempo/references/architecture-and-operations.md",
+      "skills/grafana-lgtm/tempo/references/traceql.md"
+    ],
+    "entrypoint_transforms": [
+      {
+        "path": "skills/grafana-core/alerting-irm/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/grafana-core/dashboarding/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/grafana-core/grafana-oss/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/grafana-core/promql/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/grafana-lgtm/mimir/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/grafana-lgtm/prometheus/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/grafana-lgtm/tempo/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      }
+    ],
+    "client_byte_copies": [],
+    "superseded_by_target_owned": [],
+    "dropped_from_source": [
+      "skills/grafana-core/alerting-irm/references/alerting.md"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [],
+    "mutating_operations": [],
+    "entrypoints": [],
+    "skill_units": [
+      "skills/alerting-irm",
+      "skills/dashboarding",
+      "skills/grafana-oss",
+      "skills/mimir",
+      "skills/prometheus",
+      "skills/promql",
+      "skills/tempo"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "package_scripts",
+      "mutating_operations",
+      "entrypoints"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Derived from grafana/skills at the commit recorded in PROVENANCE.json, under the Apache-2.0 license. Issue #416.",
+      "The upstream grafana-plugins, grafana-datasources and grafana-cloud skill groups are left out on purpose. They sit outside source.included_prefixes and are never read: home-lab runs self-hosted Grafana and builds no plugins.",
+      "The upstream loki skill is left out as well, for the same reason as the alerting reference file below: its SKILL.md shows a log search pattern shaped like a URL with a password in it. Loki guidance returns when that example can be carried."
+    ],
+    "dropped_reason": "The alerting-irm reference file references/alerting.md is not carried: one of its example alert rules is a log search pattern shaped like a URL with a password in it, which this catalog's credential check refuses in every file. The alerting-irm skill still points at that file; read it upstream at the pinned commit."
+  }
+}

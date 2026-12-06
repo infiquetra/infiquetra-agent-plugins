@@ -1,0 +1,231 @@
+{
+  "schema_version": "5",
+  "package": "vendor-gamedev-skills",
+  "package_root": "plugins/vendor-gamedev-skills",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/sovereign-circuit",
+      "infiquetra/sovereign-circuit-context-library",
+      "infiquetra/ai-native-engine",
+      "infiquetra/galdris"
+    ],
+    "explicit_only_skills": [
+      "audio-design",
+      "camera-systems",
+      "create-game-assets",
+      "dialogue-systems",
+      "game-ai",
+      "performance-optimization",
+      "procedural-gen",
+      "save-systems",
+      "shader-programming",
+      "ai-behavior-trees-utility-ai",
+      "prototype-fast",
+      "survival-crafting",
+      "unity-build-pipeline",
+      "unity-build-size",
+      "unity-csharp-scripting",
+      "unity-input-system"
+    ]
+  },
+  "source": {
+    "repository": "https://github.com/gamedev-skills/awesome-gamedev-agent-skills",
+    "package_path": ".",
+    "layout": "agent-skills",
+    "pinned_version": "0.0.0+g523eb36dee00",
+    "included_prefixes": {
+      "skills/disciplines/game-feel": "skills/game-feel",
+      "skills/disciplines/game-ui-ux": "skills/game-ui-ux",
+      "skills/disciplines/audio-design": "skills/audio-design",
+      "skills/disciplines/camera-systems": "skills/camera-systems",
+      "skills/disciplines/create-game-assets": "skills/create-game-assets",
+      "skills/disciplines/dialogue-systems": "skills/dialogue-systems",
+      "skills/disciplines/game-ai": "skills/game-ai",
+      "skills/disciplines/performance-optimization": "skills/performance-optimization",
+      "skills/disciplines/procedural-gen": "skills/procedural-gen",
+      "skills/disciplines/save-systems": "skills/save-systems",
+      "skills/disciplines/shader-programming": "skills/shader-programming",
+      "skills/disciplines/ai-behavior-trees-utility-ai": "skills/ai-behavior-trees-utility-ai",
+      "skills/workflows/game-docs": "skills/game-docs",
+      "skills/workflows/prototype-fast": "skills/prototype-fast",
+      "skills/genres/survival-crafting": "skills/survival-crafting",
+      "skills/unity/unity-build-pipeline": "skills/unity-build-pipeline",
+      "skills/unity/unity-build-size": "skills/unity-build-size",
+      "skills/unity/unity-csharp-scripting": "skills/unity-csharp-scripting",
+      "skills/unity/unity-input-system": "skills/unity-input-system",
+      "LICENSE": "LICENSE",
+      "NOTICE": "NOTICE"
+    }
+  },
+  "custody": {
+    "byte_copies": [
+      "LICENSE",
+      "NOTICE",
+      "skills/disciplines/ai-behavior-trees-utility-ai/references/behavior-tree-core.md",
+      "skills/disciplines/ai-behavior-trees-utility-ai/references/best-practices-and-pitfalls.md",
+      "skills/disciplines/ai-behavior-trees-utility-ai/references/practical-examples.md",
+      "skills/disciplines/ai-behavior-trees-utility-ai/references/utility-ai-system.md",
+      "skills/disciplines/audio-design/references/adaptive-music.md",
+      "skills/disciplines/camera-systems/references/follow-and-framing.md",
+      "skills/disciplines/create-game-assets/assets/art-direction-brief.md",
+      "skills/disciplines/create-game-assets/assets/asset-manifest.json",
+      "skills/disciplines/create-game-assets/references/art-direction.md",
+      "skills/disciplines/create-game-assets/references/provenance.md",
+      "skills/disciplines/create-game-assets/references/raster-pipeline.md",
+      "skills/disciplines/create-game-assets/references/three-d-pipeline.md",
+      "skills/disciplines/create-game-assets/scripts/asset_report.py",
+      "skills/disciplines/create-game-assets/scripts/build_preview_sheet.py",
+      "skills/disciplines/create-game-assets/scripts/requirements.txt",
+      "skills/disciplines/dialogue-systems/references/ink-and-yarn.md",
+      "skills/disciplines/dialogue-systems/references/runner.md",
+      "skills/disciplines/game-ai/references/fsm-perception-steering.md",
+      "skills/disciplines/game-ai/references/pathfinding.md",
+      "skills/disciplines/game-feel/SKILL.md",
+      "skills/disciplines/game-feel/references/feedback-recipes.md",
+      "skills/disciplines/game-ui-ux/SKILL.md",
+      "skills/disciplines/game-ui-ux/references/layout-and-flow.md",
+      "skills/disciplines/performance-optimization/references/profiling-and-budgets.md",
+      "skills/disciplines/procedural-gen/references/dungeon-generation.md",
+      "skills/disciplines/procedural-gen/references/noise.md",
+      "skills/disciplines/save-systems/references/versioning-and-migration.md",
+      "skills/disciplines/shader-programming/references/effects.md",
+      "skills/genres/survival-crafting/references/needs-and-crafting.md",
+      "skills/unity/unity-build-pipeline/references/ci-build-script.md",
+      "skills/unity/unity-build-size/references/gltf-textures.md",
+      "skills/unity/unity-build-size/references/platform-android.md",
+      "skills/unity/unity-build-size/references/platform-desktop-steam.md",
+      "skills/unity/unity-build-size/references/platform-ios.md",
+      "skills/unity/unity-build-size/references/platform-web.md",
+      "skills/unity/unity-build-size/scripts/build_report.py",
+      "skills/unity/unity-build-size/scripts/check_unity_build_size.py",
+      "skills/unity/unity-csharp-scripting/references/agent-checks.md",
+      "skills/unity/unity-csharp-scripting/references/lifecycle-and-coroutines.md",
+      "skills/unity/unity-csharp-scripting/scripts/check_unity_project.py",
+      "skills/unity/unity-input-system/references/rebinding.md",
+      "skills/workflows/game-docs/SKILL.md",
+      "skills/workflows/game-docs/references/architecture-template.md",
+      "skills/workflows/game-docs/references/doc-rules.md",
+      "skills/workflows/game-docs/references/feature-templates.md",
+      "skills/workflows/game-docs/references/gdd-template.md",
+      "skills/workflows/game-docs/references/workflow-modes.md",
+      "skills/workflows/game-docs/scripts/check_docs.py"
+    ],
+    "entrypoint_transforms": [
+      {
+        "path": "skills/disciplines/ai-behavior-trees-utility-ai/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/disciplines/audio-design/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/disciplines/camera-systems/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/disciplines/create-game-assets/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/disciplines/dialogue-systems/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/disciplines/game-ai/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/disciplines/performance-optimization/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/disciplines/procedural-gen/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/disciplines/save-systems/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/disciplines/shader-programming/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/genres/survival-crafting/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/unity/unity-build-pipeline/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/unity/unity-build-size/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/unity/unity-csharp-scripting/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/unity/unity-input-system/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/workflows/prototype-fast/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      }
+    ],
+    "client_byte_copies": [],
+    "superseded_by_target_owned": [],
+    "dropped_from_source": [
+      "skills/disciplines/create-game-assets/agents/openai.yaml",
+      "skills/unity/unity-build-size/agents/openai.yaml",
+      "skills/workflows/game-docs/agents/openai.yaml"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [],
+    "mutating_operations": [],
+    "entrypoints": [],
+    "skill_units": [
+      "skills/ai-behavior-trees-utility-ai",
+      "skills/audio-design",
+      "skills/camera-systems",
+      "skills/create-game-assets",
+      "skills/dialogue-systems",
+      "skills/game-ai",
+      "skills/game-docs",
+      "skills/game-feel",
+      "skills/game-ui-ux",
+      "skills/performance-optimization",
+      "skills/procedural-gen",
+      "skills/prototype-fast",
+      "skills/save-systems",
+      "skills/shader-programming",
+      "skills/survival-crafting",
+      "skills/unity-build-pipeline",
+      "skills/unity-build-size",
+      "skills/unity-csharp-scripting",
+      "skills/unity-input-system"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "package_scripts",
+      "mutating_operations",
+      "entrypoints"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Derived from gamedev-skills/awesome-gamedev-agent-skills at the commit recorded in PROVENANCE.json, under the Apache-2.0 license. Issue #416."
+    ],
+    "dropped_reason": "The upstream agents/openai.yaml files are not carried: this catalog generates each skill's Codex invocation policy at that path, and refuses any other file there."
+  }
+}

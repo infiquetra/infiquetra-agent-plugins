@@ -1,0 +1,13 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "vendor-trailofbits",
+  "version": "0.1.0",
+  "description": "Six Trail of Bits security review skills for sharp edges, Rust, DWARF, property-based testing, false positives, and CI agents, pinned from trailofbits/skills.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+  "license": "CC-BY-SA-4.0",
+  "keywords": ["security", "audit", "rust", "testing", "vendor"]
+}

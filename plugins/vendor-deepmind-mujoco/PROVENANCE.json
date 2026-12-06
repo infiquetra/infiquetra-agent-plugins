@@ -1,0 +1,60 @@
+{
+  "source_repository": "https://github.com/google-deepmind/mujoco",
+  "source_commit": "c571a981a6549447924cde0926f028b065726a44",
+  "source_version": "0.0.0+gc571a981a654",
+  "source_package_path": ".",
+  "generated_by": "scripts/sync_vendor_source.py",
+  "notes": [
+    "Derived from google-deepmind/mujoco at the commit recorded in PROVENANCE.json, under the Apache-2.0 license. Issue #416.",
+    "Both upstream skill documents are longer than this catalog's 400-line limit, so each is cut at a heading and ends with a footer naming the upstream file that holds the rest."
+  ],
+  "removed_from_source": [],
+  "files": [
+    {
+      "path": "LICENSE",
+      "classification": "upstream-byte-copy",
+      "source_path": "LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "skills/mujoco-python/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "doc/skills/python/SKILL.md",
+      "source_sha256": "11b85723df8d3f74041008f426a997d70e2e318aa00ec2f9633b18a1493d20f4",
+      "sha256": "d0152f1b9aa5a7958321861d8ab980cb45cd406ab86fb0d0f55b812f763aab9c",
+      "transform": "normalize-vendor-skill",
+      "transform_version": "2",
+      "transform_rule": "Prepare a third-party skill document for this repository in one pass. Version 2 applies, in this order: the frontmatter normalization of normalize-agent-skill-frontmatter version 2; then, only when the port descriptor states source.semver_pins, the @latest rewrite of pin-npx-package-version version 1; then the line-budget trim of trim-skill-to-line-budget version 1. Pinning runs before trimming so that an install command the trim removes is already at its audited version when the trim footer records it. One difference from selecting the pinning rule on its own: here a file with no invocation to pin passes through that step unchanged instead of stopping the synchronization, because source.semver_pins is stated once for a whole package and not every skill in it carries an install command. An @latest package with no pin, and an @latest spec in a shape the pinning step does not describe, still stop it. A second application returns the output byte-identical."
+    },
+    {
+      "path": "skills/mujoco-spec-editing/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "doc/skills/spec_editing/SKILL.md",
+      "source_sha256": "449684bc97dd6a2d7e69674db015d8b8c743a37f5d14b75595c391c4293d900c",
+      "sha256": "c290982cfe09f3d817da0a5786a5db86200a81e1309b3013a963a971fbe86566",
+      "transform": "normalize-vendor-skill",
+      "transform_version": "2",
+      "transform_rule": "Prepare a third-party skill document for this repository in one pass. Version 2 applies, in this order: the frontmatter normalization of normalize-agent-skill-frontmatter version 2; then, only when the port descriptor states source.semver_pins, the @latest rewrite of pin-npx-package-version version 1; then the line-budget trim of trim-skill-to-line-budget version 1. Pinning runs before trimming so that an install command the trim removes is already at its audited version when the trim footer records it. One difference from selecting the pinning rule on its own: here a file with no invocation to pin passes through that step unchanged instead of stopping the synchronization, because source.semver_pins is stated once for a whole package and not every skill in it carries an install command. An @latest package with no pin, and an @latest spec in a shape the pinning step does not describe, still stop it. A second application returns the output byte-identical."
+    },
+    {
+      "path": ".claude-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": ".codex-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "README.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "plugin.json",
+      "classification": "target-owned"
+    }
+  ]
+}

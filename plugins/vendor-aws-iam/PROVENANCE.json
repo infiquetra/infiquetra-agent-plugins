@@ -1,0 +1,134 @@
+{
+  "source_repository": "https://github.com/aws/agent-toolkit-for-aws",
+  "source_commit": "903433d67cc4eeab334355620373f33a0c162dd4",
+  "source_version": "0.0.0+g903433d67cc4",
+  "source_package_path": ".",
+  "generated_by": "scripts/sync_vendor_source.py",
+  "notes": [
+    "Derived from aws/agent-toolkit-for-aws at the commit recorded in PROVENANCE.json, under the Apache-2.0 license. Issue #416.",
+    "Only skills/core-skills/aws-iam is carried from the upstream toolkit. Every other upstream skill sits outside source.included_prefixes and is never read.",
+    "One command is not pinned: references/aws-iam-policy-generation.md is a byte copy and keeps the upstream command uvx iam-policy-autopilot@latest, which runs whatever version is current at that moment."
+  ],
+  "removed_from_source": [
+    {
+      "source_path": "skills/core-skills/aws-serverless/SKILL.md",
+      "reason": "The upstream aws-serverless skill is not carried: the authored aws-serverless-polyglot package is this catalog's only Lambda and CDK authority."
+    },
+    {
+      "source_path": "skills/core-skills/aws-serverless/assets/powertools-handler.py",
+      "reason": "The upstream aws-serverless skill is not carried: the authored aws-serverless-polyglot package is this catalog's only Lambda and CDK authority."
+    },
+    {
+      "source_path": "skills/core-skills/aws-serverless/references/api-gateway.md",
+      "reason": "The upstream aws-serverless skill is not carried: the authored aws-serverless-polyglot package is this catalog's only Lambda and CDK authority."
+    },
+    {
+      "source_path": "skills/core-skills/aws-serverless/references/architecture.md",
+      "reason": "The upstream aws-serverless skill is not carried: the authored aws-serverless-polyglot package is this catalog's only Lambda and CDK authority."
+    },
+    {
+      "source_path": "skills/core-skills/aws-serverless/references/compute-decision-edge-cases.md",
+      "reason": "The upstream aws-serverless skill is not carried: the authored aws-serverless-polyglot package is this catalog's only Lambda and CDK authority."
+    },
+    {
+      "source_path": "skills/core-skills/aws-serverless/references/concurrency.md",
+      "reason": "The upstream aws-serverless skill is not carried: the authored aws-serverless-polyglot package is this catalog's only Lambda and CDK authority."
+    },
+    {
+      "source_path": "skills/core-skills/aws-serverless/references/deployment.md",
+      "reason": "The upstream aws-serverless skill is not carried: the authored aws-serverless-polyglot package is this catalog's only Lambda and CDK authority."
+    },
+    {
+      "source_path": "skills/core-skills/aws-serverless/references/event-sources.md",
+      "reason": "The upstream aws-serverless skill is not carried: the authored aws-serverless-polyglot package is this catalog's only Lambda and CDK authority."
+    },
+    {
+      "source_path": "skills/core-skills/aws-serverless/references/lambda.md",
+      "reason": "The upstream aws-serverless skill is not carried: the authored aws-serverless-polyglot package is this catalog's only Lambda and CDK authority."
+    },
+    {
+      "source_path": "skills/core-skills/aws-serverless/references/orchestration.md",
+      "reason": "The upstream aws-serverless skill is not carried: the authored aws-serverless-polyglot package is this catalog's only Lambda and CDK authority."
+    },
+    {
+      "source_path": "skills/core-skills/aws-serverless/references/production.md",
+      "reason": "The upstream aws-serverless skill is not carried: the authored aws-serverless-polyglot package is this catalog's only Lambda and CDK authority."
+    },
+    {
+      "source_path": "skills/core-skills/aws-serverless/references/troubleshooting.md",
+      "reason": "The upstream aws-serverless skill is not carried: the authored aws-serverless-polyglot package is this catalog's only Lambda and CDK authority."
+    }
+  ],
+  "files": [
+    {
+      "path": "LICENSE",
+      "classification": "upstream-byte-copy",
+      "source_path": "LICENSE",
+      "sha256": "09e8a9bcec8067104652c168685ab0931e7868f9c8284b66f5ae6edae5f1130b"
+    },
+    {
+      "path": "NOTICE",
+      "classification": "upstream-byte-copy",
+      "source_path": "NOTICE",
+      "sha256": "d4290ed64c2edd0fce1d84e3f9dfb2881240fe534def76b8cd29ed6af683e287"
+    },
+    {
+      "path": "skills/aws-iam/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "skills/core-skills/aws-iam/SKILL.md",
+      "source_sha256": "27f4733539913bf46e6ab23cc4aee00e7973c15e876c25bf86bac6dc9cb5057f",
+      "sha256": "288b36207bbba62fc1b2ec3e824ec68fedde346aa118539f9b33fad07f62e6c2",
+      "transform": "normalize-agent-skill-frontmatter",
+      "transform_version": "2",
+      "transform_rule": "Normalize a third-party skill's YAML frontmatter to the fields this repository's gate permits. Version 2 reads the frontmatter line by line -- the tooling is standard library only and ships no YAML parser -- and does three things. It moves every top-level key that is not name, description, license, metadata, or disable-model-invocation under metadata, re-indenting the key and every line of its value; a metadata mapping the file already carries receives the moved keys after its own entries, and a file with none gains one where the first moved key stood. Two moved keys are also renamed: allowed-tools becomes upstream-allowed-tools, so that no derived skill grants itself tools, and compatibility becomes upstream-compatibility, so that an upstream list of supported clients is never read as this catalog's metadata.compatibility. When the portable path is skills/<directory>/SKILL.md it sets name to <directory>. When that directory is listed in installation.explicit_only_skills it sets disable-model-invocation to true. The body below the frontmatter is never touched, and a file that already conforms comes back byte-identical, which is what a second application returns. Refused rather than guessed: an unterminated frontmatter, a top-level line that is not a key, a comment, or a blank, a key stated twice, a moved key that an existing metadata entry or another moved key already names, an existing metadata key written with an inline value, and mixed line endings inside the frontmatter. A skill that upstream marks disable-model-invocation: true but the descriptor does not list is left as it is, so the repository gate reports the disagreement instead of this rule quietly making an explicit-only skill implicit."
+    },
+    {
+      "path": "skills/aws-iam/references/aws-iam-policy-generation.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/core-skills/aws-iam/references/aws-iam-policy-generation.md",
+      "sha256": "86a29411bcfad42be7e4fba1c5b1821404dcef7978f719dd318683d1da413971"
+    },
+    {
+      "path": "skills/aws-iam/references/aws-iam-role-management.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/core-skills/aws-iam/references/aws-iam-role-management.md",
+      "sha256": "77be16ee747569264ed42bf9f8ce56641cc1eb9fa7aed7f438466939836d9518"
+    },
+    {
+      "path": "skills/aws-iam/references/common-pitfalls.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/core-skills/aws-iam/references/common-pitfalls.md",
+      "sha256": "f8dcfbbc7b71d6b02c0f57822dc3b43bdca0b949abfea889f18ce2869a946c55"
+    },
+    {
+      "path": "skills/aws-iam/references/service-authorization.md",
+      "classification": "upstream-byte-copy",
+      "source_path": "skills/core-skills/aws-iam/references/service-authorization.md",
+      "sha256": "0368bfcd3a30a438e47b81042a89746d5990298f599ac00400d4f7a90d6c24e8"
+    },
+    {
+      "path": ".claude-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": ".codex-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "README.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/aws-iam/agents/openai.yaml",
+      "classification": "target-owned"
+    }
+  ]
+}

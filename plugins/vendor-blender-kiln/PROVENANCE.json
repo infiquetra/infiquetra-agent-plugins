@@ -1,0 +1,61 @@
+{
+  "source_repository": "https://github.com/elithril/blender-kiln",
+  "source_commit": "63c229f7c2179c0e0557e1557914c16e20c55b4c",
+  "source_version": "0.0.0+g63c229f7c217",
+  "source_package_path": ".",
+  "generated_by": "scripts/sync_vendor_source.py",
+  "notes": [
+    "Derived from elithril/blender-kiln at the commit recorded in PROVENANCE.json, under the MIT license. Issue #416.",
+    "The upstream skill document is longer than this catalog's 400-line limit, so it is cut at a heading and ends with a footer naming the upstream file that holds the rest.",
+    "The skill is read from plugin/SKILL.md, the file the upstream root SKILL.md links to. Three files are carried: the skill document, LICENSE, and tools/review_renders.py, the helper the skill runs inside Blender to render review views when no Blender session is connected. The helper is a byte copy; it needs Blender 4.4 or newer and imports only Blender's own Python modules, NumPy and the standard library. The other upstream tools the skill names (open_blender.py, review_sheet.py, uv_check.py, autorig.py, quadruped.py, presets.py), the studio directory and the references directory sit outside source.included_prefixes, so each of those is read or run from the upstream repository."
+  ],
+  "removed_from_source": [],
+  "files": [
+    {
+      "path": "LICENSE",
+      "classification": "upstream-byte-copy",
+      "source_path": "LICENSE",
+      "sha256": "541535ce34cf663d31aad4b93b07ff25a3e92d7ee4576e23dd16e709f302f877"
+    },
+    {
+      "path": "skills/blender-kiln/SKILL.md",
+      "classification": "deterministic-transform",
+      "source_path": "plugin/SKILL.md",
+      "source_sha256": "a1bb6dd4485e0c5aca95041f9c9698f6b184d99672c8ea23db835dc30811071f",
+      "sha256": "23cb31861417f34b4c4377833a6665dc4d6fbe879965992316b61b77968cd76b",
+      "transform": "normalize-vendor-skill",
+      "transform_version": "2",
+      "transform_rule": "Prepare a third-party skill document for this repository in one pass. Version 2 applies, in this order: the frontmatter normalization of normalize-agent-skill-frontmatter version 2; then, only when the port descriptor states source.semver_pins, the @latest rewrite of pin-npx-package-version version 1; then the line-budget trim of trim-skill-to-line-budget version 1. Pinning runs before trimming so that an install command the trim removes is already at its audited version when the trim footer records it. One difference from selecting the pinning rule on its own: here a file with no invocation to pin passes through that step unchanged instead of stopping the synchronization, because source.semver_pins is stated once for a whole package and not every skill in it carries an install command. An @latest package with no pin, and an @latest spec in a shape the pinning step does not describe, still stop it. A second application returns the output byte-identical."
+    },
+    {
+      "path": "skills/blender-kiln/tools/review_renders.py",
+      "classification": "upstream-byte-copy",
+      "source_path": "plugin/tools/review_renders.py",
+      "sha256": "ab2129ef8b68229ec0632652d05873db9b168a20e10b840b44e0ac914c908624"
+    },
+    {
+      "path": ".claude-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": ".codex-plugin/plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "README.md",
+      "classification": "target-owned"
+    },
+    {
+      "path": "plugin.json",
+      "classification": "target-owned"
+    },
+    {
+      "path": "skills/blender-kiln/agents/openai.yaml",
+      "classification": "target-owned"
+    }
+  ]
+}

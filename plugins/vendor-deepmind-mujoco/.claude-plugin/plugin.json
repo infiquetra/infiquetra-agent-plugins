@@ -1,0 +1,10 @@
+{
+  "name": "vendor-deepmind-mujoco",
+  "version": "0.1.0",
+  "description": "Google DeepMind's MuJoCo skills for the Python simulation API and for editing models with MjSpec, pinned from google-deepmind/mujoco.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

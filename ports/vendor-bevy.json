@@ -1,0 +1,106 @@
+{
+  "schema_version": "5",
+  "package": "vendor-bevy",
+  "package_root": "plugins/vendor-bevy",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/ai-native-engine"
+    ],
+    "explicit_only_skills": [
+      "bevy-ecs-components",
+      "bevy-ecs-queries",
+      "bevy-ecs-systems",
+      "bevy-assets",
+      "bevy-diagnostics-profiling"
+    ]
+  },
+  "source": {
+    "repository": "https://github.com/chrisgliddon/bevy-skills",
+    "package_path": ".",
+    "layout": "agent-skills",
+    "pinned_version": "0.0.0+g475ed421de04",
+    "included_prefixes": {
+      "skills/bevy-core-concepts": "skills/bevy-core-concepts",
+      "skills/bevy-ecs-components": "skills/bevy-ecs-components",
+      "skills/bevy-ecs-queries": "skills/bevy-ecs-queries",
+      "skills/bevy-ecs-systems": "skills/bevy-ecs-systems",
+      "skills/bevy-assets": "skills/bevy-assets",
+      "skills/bevy-diagnostics-profiling": "skills/bevy-diagnostics-profiling",
+      "LICENSE": "LICENSE"
+    }
+  },
+  "custody": {
+    "byte_copies": [
+      "LICENSE",
+      "skills/bevy-assets/references/gltf-scenes.md",
+      "skills/bevy-diagnostics-profiling/references/budgets-and-telemetry.md",
+      "skills/bevy-diagnostics-profiling/references/diagnostics-and-tracing.md",
+      "skills/bevy-diagnostics-profiling/references/render-and-platform-profiling.md",
+      "skills/bevy-ecs-systems/references/ordering.md",
+      "skills/bevy-ecs-systems/references/run-conditions.md",
+      "skills/bevy-ecs-systems/references/runtime-removal.md",
+      "skills/bevy-ecs-systems/references/state-schedules.md",
+      "skills/bevy-ecs-systems/references/system-params.md",
+      "skills/bevy-ecs-systems/references/system-sets.md"
+    ],
+    "entrypoint_transforms": [
+      {
+        "path": "skills/bevy-assets/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/bevy-core-concepts/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/bevy-diagnostics-profiling/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/bevy-ecs-components/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/bevy-ecs-queries/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      },
+      {
+        "path": "skills/bevy-ecs-systems/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      }
+    ],
+    "client_byte_copies": [],
+    "superseded_by_target_owned": [],
+    "dropped_from_source": []
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [],
+    "mutating_operations": [],
+    "entrypoints": [],
+    "skill_units": [
+      "skills/bevy-assets",
+      "skills/bevy-core-concepts",
+      "skills/bevy-diagnostics-profiling",
+      "skills/bevy-ecs-components",
+      "skills/bevy-ecs-queries",
+      "skills/bevy-ecs-systems"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "package_scripts",
+      "mutating_operations",
+      "entrypoints"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Derived from chrisgliddon/bevy-skills at the commit recorded in PROVENANCE.json, under the MIT license. Issue #416."
+    ]
+  }
+}

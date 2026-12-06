@@ -1,0 +1,108 @@
+{
+  "schema_version": "5",
+  "package": "vendor-aws-iam",
+  "package_root": "plugins/vendor-aws-iam",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "scope": "repo",
+    "target_repos": [
+      "infiquetra/campps-platform",
+      "infiquetra/campps-contracts",
+      "infiquetra/campps-identity-access",
+      "infiquetra/campps-tenant-setup",
+      "infiquetra/campps-coppa-consent",
+      "infiquetra/campps-registration",
+      "infiquetra/campps-payments",
+      "infiquetra/campps-health-forms",
+      "infiquetra/campps-activities-achievements",
+      "infiquetra/campps-staff-management",
+      "infiquetra/campps-web-app",
+      "infiquetra/campps-marketing",
+      "infiquetra/campps-e2e-canary",
+      "infiquetra/campps-support",
+      "infiquetra/caliber-contracts",
+      "infiquetra/caliber-core",
+      "infiquetra/caliber-content",
+      "infiquetra/caliber-platform",
+      "infiquetra/caliber-minor-vault",
+      "infiquetra/caliber-connectors",
+      "infiquetra/caliber-ai-gateway",
+      "infiquetra/caliber-data-graph",
+      "infiquetra/caliber-infra",
+      "infiquetra/infiquetra-aws-infra"
+    ],
+    "explicit_only_skills": [
+      "aws-iam"
+    ]
+  },
+  "source": {
+    "repository": "https://github.com/aws/agent-toolkit-for-aws",
+    "package_path": ".",
+    "layout": "agent-skills",
+    "pinned_version": "0.0.0+g903433d67cc4",
+    "included_prefixes": {
+      "skills/core-skills/aws-iam": "skills/aws-iam",
+      "skills/core-skills/aws-serverless": "skills/aws-serverless",
+      "LICENSE": "LICENSE",
+      "NOTICE": "NOTICE"
+    }
+  },
+  "custody": {
+    "byte_copies": [
+      "LICENSE",
+      "NOTICE",
+      "skills/core-skills/aws-iam/references/aws-iam-policy-generation.md",
+      "skills/core-skills/aws-iam/references/aws-iam-role-management.md",
+      "skills/core-skills/aws-iam/references/common-pitfalls.md",
+      "skills/core-skills/aws-iam/references/service-authorization.md"
+    ],
+    "entrypoint_transforms": [
+      {
+        "path": "skills/core-skills/aws-iam/SKILL.md",
+        "rule": "normalize-agent-skill-frontmatter"
+      }
+    ],
+    "client_byte_copies": [],
+    "superseded_by_target_owned": [],
+    "dropped_from_source": [
+      "skills/core-skills/aws-serverless/SKILL.md",
+      "skills/core-skills/aws-serverless/assets/powertools-handler.py",
+      "skills/core-skills/aws-serverless/references/api-gateway.md",
+      "skills/core-skills/aws-serverless/references/architecture.md",
+      "skills/core-skills/aws-serverless/references/compute-decision-edge-cases.md",
+      "skills/core-skills/aws-serverless/references/concurrency.md",
+      "skills/core-skills/aws-serverless/references/deployment.md",
+      "skills/core-skills/aws-serverless/references/event-sources.md",
+      "skills/core-skills/aws-serverless/references/lambda.md",
+      "skills/core-skills/aws-serverless/references/orchestration.md",
+      "skills/core-skills/aws-serverless/references/production.md",
+      "skills/core-skills/aws-serverless/references/troubleshooting.md"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [],
+    "mutating_operations": [],
+    "entrypoints": [],
+    "skill_units": [
+      "skills/aws-iam"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "package_scripts",
+      "mutating_operations",
+      "entrypoints"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Derived from aws/agent-toolkit-for-aws at the commit recorded in PROVENANCE.json, under the Apache-2.0 license. Issue #416.",
+      "Only skills/core-skills/aws-iam is carried from the upstream toolkit. Every other upstream skill sits outside source.included_prefixes and is never read.",
+      "One command is not pinned: references/aws-iam-policy-generation.md is a byte copy and keeps the upstream command uvx iam-policy-autopilot@latest, which runs whatever version is current at that moment."
+    ],
+    "dropped_reason": "The upstream aws-serverless skill is not carried: the authored aws-serverless-polyglot package is this catalog's only Lambda and CDK authority."
+  }
+}

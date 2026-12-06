@@ -1,0 +1,10 @@
+{
+  "name": "vendor-impeccable",
+  "version": "0.1.0",
+  "description": "Paul Bakaus's Impeccable frontend design skill and its reference guides, pinned from pbakaus/impeccable.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}
