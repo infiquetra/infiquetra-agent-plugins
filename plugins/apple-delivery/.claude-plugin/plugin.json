@@ -1,0 +1,10 @@
+{
+  "name": "apple-delivery",
+  "version": "0.1.0",
+  "description": "Guarded Apple delivery: local Pre-CI on the Mac mini bench, Internal TestFlight release, Xcode Cloud budget checks, and device-lab readiness, with an offline guard script.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

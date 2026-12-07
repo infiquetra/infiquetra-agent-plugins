@@ -2343,6 +2343,7 @@ elif args[:2] == ['plugins', 'list']:
 
 FULL_PACKAGES = (
     "agent-launcher",
+    "apple-delivery",
     "brainstorm",
     "deploy",
     "ideate",

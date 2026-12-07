@@ -2,6 +2,52 @@
 
 ## 2026-12-06
 
+### The apple-delivery package installs globally, and all four of its skills run only when named
+
+Issue #424 adds `plugins/apple-delivery`: four skills (`pre-ci-apple-verify`,
+`testflight-release`, `xcode-cloud-ops`, `apple-device-lab`) and one offline
+guard, `scripts/apple_delivery_guard.py`. Its port descriptor declares global
+scope and lists every skill in `explicit_only_skills`.
+
+The guard sits at the package root because all four skills call it, and the
+Phase 2 contract shared with home-lab and the Daily Operations runbooks names
+that path. A repository-scoped package places only its skill directories in a
+checkout (`scripts/install_client.py` copies each one to `.agents/skills`), so
+a package-root script would never arrive there. Only a whole-package install
+carries it, and that means global scope.
+
+Global skills that a model may select on its own would add four descriptions
+to every session's listing. Three root tests pin that listing at exactly 1,800
+characters. Explicit-only skills add nothing to it.
+
+The cost is that an agent in an Apple repository does not select these skills
+unprompted. The Daily Operations runbooks and seat briefs have to name them.
+The fail-closed checks live in the guard, so a skill that is never invoked
+protects nothing.
+
+Rejected:
+
+- Repository scope with the guard moved into one skill directory, the
+  `macos-guest-uat` layout. It keeps automatic selection in the Apple
+  repositories, but it changes a path that three repositories' contracts and
+  an independently written test file already use.
+- Global scope with automatic selection. It breaks the pinned listing size and
+  charges every unrelated session for Apple guidance.
+- Bundling an App Store Connect Model Context Protocol server. The package is
+  command-line first (`asc`, `AXe`), and its own test fails if a server
+  definition appears anywhere in it.
+
+The guard makes no network calls and reads no credentials. It checks inputs
+that other tools produced, and every external command it starts (`git`,
+`xattr`, `plutil`) goes through one replaceable function so the tests run on
+Linux. The approval value for the store-account hold is exactly `true`,
+matching the `campps-ios` Fastfile; `1` is refused by name.
+
+Revisit when agents in Apple repositories skip Pre-CI or the release guard
+because nothing named the skill, or when the installer can place a package-root
+script in a repository-scoped install. Either makes repository scope with
+automatic selection the better choice.
+
 ### Agent Plugins 3.3 closes with one custody model for nine harnesses and no per-repository skill cap
 
 Agent Plugins 3.3 is issue #419 and its six parts: #412, #413, #415, #416, #417,
