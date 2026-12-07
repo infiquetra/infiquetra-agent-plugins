@@ -2,6 +2,31 @@
 
 ## 2026-12-06
 
+### A check that could not look must not report that it found nothing
+
+**Evidence.** Pull request #428, review findings 1 to 4 on
+`plugins/apple-delivery/scripts/apple_delivery_guard.py`. On Python 3.12.3,
+`Path.glob("asc-*.p8")` on a directory without read permission returned an empty
+list, and `os.scandir` on the same directory raised `PermissionError`. The
+repaired functions are `directory_names`, `hold_marker_line`, `load_probe`, and
+`quarantine_present`. `plugins/apple-delivery/tests/test_guard_fail_closed.py`
+covers each one and fails on the commit before the repair.
+
+**Mechanism.** Four checks turned a failed read into a pass. `Path.glob`
+swallows directory read errors, so a folder that could not be listed gave "zero
+leftover key files". An `except OSError` around the Fastfile read treated a file
+that exists but cannot be read like a file that is not there, so the
+store-account hold did not apply. A bench probe with no `host_guard_ok` field
+was read as a healthy host. Apple's `xattr -r -p` prints "No such xattr" for
+every file that lacks the attribute and then exits 1, so asking whether that
+phrase appeared anywhere in the error output hid a "Permission denied" line for
+a different file.
+
+**Generalizable rule.** In a guard, give "absent" exactly one cause that can be
+named: the file does not exist, or the tool said this attribute is missing on
+this file. Stop on every other failure to read, and choose library calls that
+raise on a failed read over ones that return an empty result.
+
 ### A count quoted in an issue is a summary; the audit file is the source
 
 **Evidence.** Issue #417 and its plan gave 19 purges, 29 adoptions, and 16

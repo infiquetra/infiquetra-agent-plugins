@@ -22,6 +22,7 @@ always go to stderr.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import plistlib
@@ -237,9 +238,18 @@ def load_json_object(path: str, ctx: Context) -> dict[str, Any]:
 
 def load_probe(path: str, ctx: Context) -> dict[str, Any]:
     probe = load_json_object(path, ctx)
+    label = "The probe report on stdin" if path == "-" else path
     if probe.get("schema") != PROBE_SCHEMA:
         raise GuardInputError(
-            f"{path} has schema {probe.get('schema')!r}; expected {PROBE_SCHEMA!r}",
+            f"{label} has schema {probe.get('schema')!r}; expected {PROBE_SCHEMA!r}",
+            code="PROBE_SCHEMA_MISMATCH",
+            path=path,
+        )
+    # Routing and readiness both depend on the host guard. A report that does not
+    # state it as true or false cannot be read as "the host is healthy".
+    if not isinstance(probe.get("host_guard_ok"), bool):
+        raise GuardInputError(
+            f"{label} does not state host_guard_ok as true or false, so host health is unknown",
             code="PROBE_SCHEMA_MISMATCH",
             path=path,
         )
@@ -266,10 +276,34 @@ def repo_slug(repo: Path, ctx: Context) -> str | None:
 
 
 def hold_marker_line(repo: Path) -> int | None:
+    """The line of fastlane/Fastfile that carries the hold marker, or None.
+
+    Only a Fastfile that does not exist means "no marker". One that exists but
+    cannot be read or decoded might carry the marker, so it stops the run.
+    """
+
+    def unreadable(reason: str) -> GuardInputError:
+        return GuardInputError(
+            f"{HOLD_MARKER_FILE} exists but cannot be read ({reason}), so the store-account hold "
+            f"{HOLD_MARKER} cannot be ruled out.",
+            path=HOLD_MARKER_FILE,
+        )
+
+    path = repo / HOLD_MARKER_FILE
     try:
-        text = (repo / HOLD_MARKER_FILE).read_text(encoding="utf-8", errors="replace")
-    except OSError:
+        data = path.read_bytes()
+    except (FileNotFoundError, NotADirectoryError):
+        if path.is_symlink():
+            raise unreadable("it is a link to a file that does not exist") from None
         return None
+    except OSError as exc:
+        raise unreadable(exc.strerror or str(exc)) from exc
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise unreadable("it is not UTF-8 text") from exc
+    if "\x00" in text:
+        raise unreadable("it holds NUL bytes, so it is not UTF-8 text")
     for number, line in enumerate(text.splitlines(), start=1):
         if HOLD_MARKER in line:
             return number
@@ -424,31 +458,41 @@ def check_sdk(info: Mapping[str, Any], report: Report, path: str) -> dict[str, A
 def quarantine_present(path: str, ctx: Context) -> bool:
     """True when any file under the path carries the quarantine attribute.
 
-    `xattr -r -p` prints one line per file that has the attribute and nothing
-    otherwise, so the output decides the answer and the exit status does not.
+    `xattr -r -p` prints one stdout line for each file that has the attribute.
+    Apple's current xattr (file_cmds, xattr.c) also prints one "No such xattr"
+    line on stderr for each file that lacks it and then exits 1, so neither of
+    those means trouble. Any other stderr line is a file the tool could not
+    inspect, and so is a failure with no explanation. The answer is then
+    unknown, which is not the same as "absent".
     """
     done = ctx.run(["xattr", "-r", "-p", QUARANTINE_ATTRIBUTE, path])
-    if str(done.stdout).strip():
+    if str(done.stdout or "").strip():
         return True
-    error = str(done.stderr or "").strip()
-    if done.returncode != 0 and error and "No such xattr" not in error:
-        raise GuardInputError(f"xattr could not read {path}: {error}", path=path)
+    lines = [line.strip() for line in str(done.stderr or "").splitlines() if line.strip()]
+    problems = [line for line in lines if "No such xattr" not in line]
+    if problems or (done.returncode != 0 and not lines):
+        detail = "; ".join(problems[:3]) or f"xattr exited {done.returncode} without saying why"
+        raise GuardInputError(
+            f"The quarantine check on {path} is incomplete: {detail}",
+            code="QUARANTINE_CHECK_INCOMPLETE",
+            path=path,
+        )
     return False
 
 
 def check_quarantine(path: str, strip: bool, ctx: Context, report: Report) -> str:
+    # Stays in the result when an inspection below fails; the caller replaces it otherwise.
+    report.result["quarantine"] = "incomplete"
     if not quarantine_present(path, ctx):
         return "absent"
+    after = ". Run again with --strip-quarantine."
     if strip:
-        ctx.run(["xattr", "-dr", QUARANTINE_ATTRIBUTE, path])
+        removal = ctx.run(["xattr", "-dr", QUARANTINE_ATTRIBUTE, path])
         if not quarantine_present(path, ctx):
             return "stripped"
-    report.add(
-        "QUARANTINE_PRESENT",
-        f"{path} carries {QUARANTINE_ATTRIBUTE}"
-        + (" after the strip." if strip else ". Run again with --strip-quarantine."),
-        path=path,
-    )
+        errors = str(removal.stderr or "").strip().splitlines()
+        after = f" after the strip ({errors[0].strip()})." if errors else " after the strip."
+    report.add("QUARANTINE_PRESENT", f"{path} carries {QUARANTINE_ATTRIBUTE}{after}", path=path)
     return "present"
 
 
@@ -484,24 +528,50 @@ def cmd_artifact_check(args: argparse.Namespace, ctx: Context, report: Report) -
 # --- p8-leftover -------------------------------------------------------------
 
 
+def directory_names(directory: str) -> list[str] | None:
+    """The entry names in a directory, or None when the directory does not exist.
+
+    os.scandir raises when a directory cannot be read. Path.glob does not: it
+    yields nothing, which would read as "no key files here".
+    """
+    try:
+        with os.scandir(directory) as entries:
+            return [entry.name for entry in entries]
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise GuardInputError(
+            f"cannot list {directory} ({exc.strerror or exc}), so leftover key files cannot be "
+            "ruled out",
+            path=directory,
+        ) from exc
+
+
 def cmd_p8_leftover(args: argparse.Namespace, ctx: Context, report: Report) -> int:
-    if args.scan_dir:
-        for given in args.scan_dir:
-            if not Path(given).is_dir():
-                raise GuardInputError(f"--scan-dir {given} is not a directory", path=given)
-        candidates = list(args.scan_dir)
-    else:
-        candidates = [
-            ctx.env.get("TMPDIR", "") if entry == "$TMPDIR" else entry for entry in P8_SCAN_DIRS
-        ]
-    directories: list[Path] = []
+    explicit = bool(args.scan_dir)
+    candidates = list(args.scan_dir) if explicit else [
+        ctx.env.get("TMPDIR", "") if entry == "$TMPDIR" else entry for entry in P8_SCAN_DIRS
+    ]
+    scanned: dict[str, list[str]] = {}
     for candidate in candidates:
-        if not candidate or not Path(candidate).is_dir():
-            continue
-        resolved = Path(candidate).resolve()
-        if resolved not in directories:
-            directories.append(resolved)
-    leftovers = sorted(str(path) for folder in directories for path in folder.glob(P8_GLOB))
+        names = directory_names(os.path.realpath(candidate)) if candidate else None
+        if names is None:
+            if explicit:
+                raise GuardInputError(f"--scan-dir {candidate!r} does not exist", path=candidate)
+            continue  # TMPDIR is unset, or this machine has no such default folder
+        scanned.setdefault(os.path.realpath(candidate), names)
+    if not scanned:
+        raise GuardInputError(
+            "None of the default scan directories exists, so nothing was checked. "
+            "Give --scan-dir DIR."
+        )
+    directories = list(scanned)
+    leftovers = sorted(
+        os.path.join(folder, name)
+        for folder, names in scanned.items()
+        for name in names
+        if fnmatch.fnmatchcase(name, P8_GLOB)
+    )
     for leftover in leftovers:
         report.add(
             "P8_LEFTOVER",
@@ -510,8 +580,7 @@ def cmd_p8_leftover(args: argparse.Namespace, ctx: Context, report: Report) -> i
             path=leftover,
         )
     report.result.update(
-        {"scan_dirs": [str(path) for path in directories], "count": len(leftovers),
-         "leftovers": leftovers}
+        {"scan_dirs": directories, "count": len(leftovers), "leftovers": leftovers}
     )
     return EXIT_FAIL if leftovers else EXIT_PASS
 
@@ -600,7 +669,7 @@ def cmd_pre_ci_route(args: argparse.Namespace, ctx: Context, report: Report) -> 
     if args.probe:
         probe = load_probe(args.probe, ctx)
         simulator = as_dict(probe.get("envs")).get(SIMULATOR_ENV_TAG)
-        if simulator != "ok" or probe.get("host_guard_ok") is False:
+        if simulator != "ok" or not probe["host_guard_ok"]:
             mini_ready = False
 
     liquid_allowed = not args.no_liquid
@@ -670,6 +739,128 @@ def array_entries(text: str, name: str) -> tuple[list[str], int] | None:
     return entries, text.count("\n", 0, match.start()) + 1
 
 
+DESTINATION_ENV = "CI_TEST_DESTINATION_DEVICE_TYPE"
+QUOTED_SPAN = re.compile(r'"(?:\\.|[^"\\])*"|\'[^\']*\'')
+SHELL_OPENERS = frozenset({"if", "for", "while", "until", "select", "case", "{"})
+SHELL_CLOSERS = frozenset({"fi", "done", "esac", "}"})
+SHELL_ASSIGNMENT = re.compile(r"(?:^|[\s;(])([A-Za-z_]\w*)=")
+FUNCTION_START = re.compile(r"\s*(?:function\s+([A-Za-z_]\w*)|([A-Za-z_]\w*)\s*\(\s*\))")
+EXIT_NONZERO = re.compile(r"\bexit\s+[1-9]\d*\b")
+TIME_SOURCE = re.compile(r"\bSECONDS\b|\bdate\s+\+%s")
+
+
+@dataclass
+class ShellStatement:
+    """One top-level statement of a script: a single command, or a whole block."""
+
+    text: str  # as written, continuation lines joined
+    lines: list[str]  # the same lines with quoted text and trailing comments removed
+    words: list[str]
+    defines: str | None  # the function this statement defines, if it defines one
+
+    @property
+    def bare(self) -> str:
+        return "\n".join(self.lines)
+
+
+def shell_statements(numbered: list[tuple[int, str]]) -> list[ShellStatement] | None:
+    """Split script lines into top-level statements, or None when blocks do not balance.
+
+    This counts block keywords; it is not a shell parser. It follows if/fi,
+    loops, case, and braces well enough to keep a guard block in one piece, so
+    a check can ask whether the block that tests a value also stops the run.
+    """
+    logical: list[str] = []
+    for _, line in numbered:
+        if logical and logical[-1].endswith("\\"):
+            logical[-1] = f"{logical[-1][:-1]} {line.strip()}"
+        else:
+            logical.append(line)
+
+    statements: list[ShellStatement] = []
+    raw: list[str] = []
+    bare: list[str] = []
+    words: list[str] = []
+    depth = 0
+    for line in logical:
+        stripped = re.sub(r"(^|\s)#.*$", "", QUOTED_SPAN.sub('""', line))
+        line_words = [word for word in re.split(r"[\s;]+", stripped) if word]
+        if not line_words and not raw:
+            continue
+        for word in line_words:
+            if word in SHELL_OPENERS or word.endswith("){"):
+                depth += 1
+            elif word in SHELL_CLOSERS:
+                depth -= 1
+        if depth < 0:
+            return None
+        raw.append(line)
+        bare.append(stripped)
+        words.extend(line_words)
+        if depth == 0:
+            defined = FUNCTION_START.match(bare[0])
+            statements.append(
+                ShellStatement(
+                    text="\n".join(raw),
+                    lines=bare,
+                    words=words,
+                    defines=(defined.group(1) or defined.group(2)) if defined else None,
+                )
+            )
+            raw, bare, words = [], [], []
+    return None if raw else statements
+
+
+def exiting_functions(statements: list[ShellStatement]) -> set[str]:
+    """Names of functions that end the script with a non-zero status, directly or by a call."""
+    exiting: set[str] = set()
+    while True:
+        found = {
+            statement.defines
+            for statement in statements
+            if statement.defines
+            and statement.defines not in exiting
+            and (EXIT_NONZERO.search(statement.bare) or exiting.intersection(statement.words))
+        }
+        if not found:
+            return exiting
+        exiting |= found
+
+
+def reads_variable(text: str, names: set[str]) -> bool:
+    return any(re.search(rf"\$\{{?{re.escape(name)}\b", text) for name in names)
+
+
+def compares_with_budget(statement: ShellStatement, time_names: set[str]) -> bool:
+    """True when the statement compares an elapsed-time value with budget_seconds numerically.
+
+    Only (( ... )) with a comparison operator and [ ... ] or [[ ... ]] with
+    -gt, -ge, -lt, or -le count. A bare > or < elsewhere is a redirection.
+    """
+
+    def timed(expression: str) -> bool:
+        return bool(TIME_SOURCE.search(expression)) or any(
+            re.search(rf"\b{re.escape(name)}\b", expression) for name in time_names
+        )
+
+    for expression in re.findall(r"\(\((.*?)\)\)", statement.bare, re.DOTALL):
+        if (
+            re.search(r"\bbudget_seconds\b", expression)
+            and re.search(r"(?<![<>])(?:<=|>=|<|>)(?![<>])", expression)
+            and timed(expression)
+        ):
+            return True
+    # Operands inside a test are usually quoted, so this reads the text as written.
+    for expression in re.findall(r"\[\[?\s(.*?)\s\]", statement.text, re.DOTALL):
+        if (
+            re.search(r"\bbudget_seconds\b", expression)
+            and re.search(r"\s-(?:gt|ge|lt|le)\s", expression)
+            and timed(expression)
+        ):
+            return True
+    return False
+
+
 def lint_post_clone(path: str, report: Report) -> dict[str, Any]:
     text = read_bytes(path).decode("utf-8", errors="replace")
     numbered = [
@@ -677,7 +868,6 @@ def lint_post_clone(path: str, report: Report) -> dict[str, Any]:
         for number, line in enumerate(text.splitlines(), start=1)
         if not line.lstrip().startswith("#")
     ]
-    code = "\n".join(line for _, line in numbered)
     before = len(report.findings)
 
     def first_line(pattern: str) -> int | None:
@@ -706,12 +896,48 @@ def lint_post_clone(path: str, report: Report) -> dict[str, Any]:
                 path=path,
                 line=array_line,
             )
-    tests_destination = first_line(r"CI_TEST_DESTINATION_DEVICE_TYPE.*(==|!=|=~)")
-    if tests_destination is None or not re.search(r"\$\{allowed_test_devices\[[@*]\]", code):
+
+    parsed = shell_statements(numbered)
+    statements = parsed or []
+    exiting = exiting_functions(statements)
+
+    def stops_the_run(statement: ShellStatement) -> bool:
+        """The statement can exit non-zero, and it runs: a function nobody calls does not."""
+        exits = bool(EXIT_NONZERO.search(statement.bare) or exiting.intersection(statement.words))
+        called = statement.defines is None or any(
+            statement.defines in other.words for other in statements if other is not statement
+        )
+        return exits and called
+
+    # The device guard is every statement that reads the destination, or a value
+    # set while reading it (the usual `allowed=true` flag).
+    guard_names = {DESTINATION_ENV}
+    while True:
+        grown = set(guard_names)
+        for statement in statements:
+            if reads_variable(statement.text, guard_names):
+                grown.update(SHELL_ASSIGNMENT.findall(statement.bare))
+        if grown == guard_names:
+            break
+        guard_names = grown
+    guard = [statement for statement in statements if reads_variable(statement.text, guard_names)]
+    if parsed is None:
+        missing = "The lint could not follow the script's if, loop, case, and brace blocks."
+    elif not any(re.search(r"==|!=|=~", statement.bare) for statement in guard):
+        missing = f"The script never compares {DESTINATION_ENV} with anything."
+    elif not any(
+        re.search(r"\$\{allowed_test_devices\[[@*]\]", statement.text) for statement in guard
+    ):
+        missing = f"The script does not check {DESTINATION_ENV} against allowed_test_devices."
+    elif not any(stops_the_run(statement) for statement in guard):
+        missing = "The script never exits non-zero for a device outside allowed_test_devices."
+    else:
+        missing = ""
+    if missing:
         report.add(
             "XC_DESTINATION_GUARD_MISSING",
-            "The script must compare CI_TEST_DESTINATION_DEVICE_TYPE with allowed_test_devices and "
-            "stop a run on any other device.",
+            f"{missing} It must compare {DESTINATION_ENV} with allowed_test_devices and stop the "
+            "run with a non-zero exit on any other device.",
             path=path,
         )
 
@@ -720,23 +946,38 @@ def lint_post_clone(path: str, report: Report) -> dict[str, Any]:
     if budget_line is not None:
         assigned = dict(numbered)[budget_line]
         budget = int(re.search(r"budget_seconds=[\"']?(\d+)", assigned).group(1))  # type: ignore[union-attr]
-    compared = any(
-        number != budget_line
-        and "budget_seconds" in line
-        and re.search(r"<=|>=|<|>|-le\b|-lt\b|-ge\b|-gt\b", line)
-        for number, line in numbered
+    # A value is elapsed time when it is set from the clock, or from a value that was.
+    time_names: set[str] = set()
+    while True:
+        grown = set(time_names)
+        for statement in statements:
+            for line in statement.lines:
+                if TIME_SOURCE.search(line) or any(
+                    re.search(rf"\b{re.escape(name)}\b", line) for name in time_names
+                ):
+                    grown.update(SHELL_ASSIGNMENT.findall(line))
+        if grown == time_names:
+            break
+        time_names = grown
+    enforced = any(
+        compares_with_budget(statement, time_names) and stops_the_run(statement)
+        for statement in statements
     )
-    if budget is None or budget > XC_POST_CLONE_BUDGET_MAX or not compared:
+    if budget is None or budget > XC_POST_CLONE_BUDGET_MAX or not enforced:
         if budget is None:
             reason = "The script sets no fixed budget_seconds=<N>."
         elif budget > XC_POST_CLONE_BUDGET_MAX:
             reason = f"budget_seconds is {budget}."
+        elif parsed is None:
+            reason = "The lint could not follow the script's if, loop, case, and brace blocks."
         else:
-            reason = "The script never compares elapsed time with budget_seconds."
+            reason = (
+                "The script never exits non-zero when elapsed time is compared with budget_seconds."
+            )
         report.add(
             "XC_POST_CLONE_BUDGET_OVER",
-            f"{reason} The post-clone step must enforce a budget of "
-            f"{XC_POST_CLONE_BUDGET_MAX} seconds or less.",
+            f"{reason} The post-clone step must stop with a non-zero exit when it runs longer than "
+            f"a budget of {XC_POST_CLONE_BUDGET_MAX} seconds or less.",
             path=path,
             line=budget_line,
         )
@@ -802,10 +1043,16 @@ def cmd_device_lab(args: argparse.Namespace, ctx: Context, report: Report) -> in
     blocked: list[dict[str, Any]] = []
     needed: list[dict[str, Any]] = []
 
-    guard_breached = probe.get("host_guard_ok") is False
+    guard_breached = not probe["host_guard_ok"]
     if guard_breached:
-        breaches = [probe_target(probe, tag) for tag in PROBE_HOST_TAGS]
-        breaches = [item for item in breaches if item["status"] != "ok"] or [
+        # Name the host check the probe reports as failing. When it reports none,
+        # say so once instead of blaming every host check.
+        envs = as_dict(probe.get("envs"))
+        breaches = [
+            probe_target(probe, tag)
+            for tag in PROBE_HOST_TAGS
+            if isinstance(envs.get(tag), str) and envs[tag] != "ok"
+        ] or [
             {"env": "host:guard", "reason": "host_guard_breach",
              "action": "Clear the host guard breach the probe reports, then run it again."}
         ]

@@ -42,8 +42,8 @@ python3 "$G" xcode-cloud-lint --post-clone <path/to/ci_scripts/ci_post_clone.sh>
 |---|---|
 | `XC_POST_CLONE_NOT_STRICT` | run under `set -euo pipefail` |
 | `XC_DESTINATIONS_OVER_CAP` | define `allowed_test_devices=( ... )` with one or two devices |
-| `XC_DESTINATION_GUARD_MISSING` | compare `CI_TEST_DESTINATION_DEVICE_TYPE` with that list and stop on any other device |
-| `XC_POST_CLONE_BUDGET_OVER` | set `budget_seconds=<N>` with N of 60 or less and compare elapsed time with it |
+| `XC_DESTINATION_GUARD_MISSING` | compare `CI_TEST_DESTINATION_DEVICE_TYPE` with that list and exit non-zero on any other device |
+| `XC_POST_CLONE_BUDGET_OVER` | set `budget_seconds=<N>` with N of 60 or less, compare elapsed time with it, and exit non-zero when over |
 | `XC_POST_CLONE_BREW_INSTALL` | contain no `brew install` |
 
 A passing shape:
@@ -65,6 +65,8 @@ elapsed=$((SECONDS - started))
 ```
 
 ## What the lint cannot see
+
+The lint reads the script's structure; it does not run it. It accepts a device guard and a budget check only when the block that makes the comparison can also end the script: an `exit` with a non-zero number, or a call to a function that has one. Use `(( ... ))` or `[ ... -gt ... ]` for the time comparison. Keep both checks in the shape above, because an unusual shape that works can still be reported.
 
 The real destination list lives in the Xcode Cloud workflow in App Store Connect, not in the repository. The lint proves the in-repository guard that fails a run on a third device. It cannot read the App Store Connect setting. When you change a workflow there, choose the two devices by name and never a "Recommended" destination set, which fans out to several devices.
 

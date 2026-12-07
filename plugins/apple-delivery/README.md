@@ -38,8 +38,10 @@ With `--json` the guard prints one object with `schema` (`apple-delivery-guard/v
 ## Limits
 
 - The guard cannot read the SDK of a `.pkg`. It checks only the quarantine flag there.
-- The quarantine check and `--strip-quarantine` need `xattr`, so they run on macOS only. Elsewhere they exit 2.
+- The quarantine check and `--strip-quarantine` need `xattr`, so they run on macOS only. Elsewhere they exit 2. They also exit 2, with `QUARANTINE_CHECK_INCOMPLETE`, when `xattr` cannot inspect a file in the bundle.
+- Input that exists but cannot be read stops a run with exit 2. That covers a `fastlane/Fastfile` that might carry the store-account hold, a scan directory that might hold a key file, and a bench probe that does not state `host_guard_ok`.
 - `xcode-cloud-lint` checks the script in the repository. The real test destination list is a setting in App Store Connect that the guard cannot read.
+- `xcode-cloud-lint` reads the script's structure and does not run it. It can report a guard written in an unusual shape, and it cannot prove a guard's logic is right.
 - The Liquid visual review itself belongs to the [reviews](../reviews/README.md) package. This package only decides whether and where it may run.
 
 ## Tests
