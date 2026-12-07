@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "apple-delivery",
+  "version": "0.1.0",
+  "description": "Guarded Apple delivery: local Pre-CI on the Mac mini bench, Internal TestFlight release, Xcode Cloud budget checks, and device-lab readiness, with an offline guard script.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+  "license": "MIT",
+  "keywords": [
+    "apple",
+    "testflight",
+    "xcode-cloud",
+    "pre-ci",
+    "device-lab"
+  ]
+}

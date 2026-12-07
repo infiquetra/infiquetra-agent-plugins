@@ -58,7 +58,7 @@ How a harness on a machine installs the catalog is
 (`scripts/install_client.py`, with `--check` readback and a legacy uninstall
 for placements that recorded the old repository).
 
-The default global Full tier includes nine packages. The eight skills in
+The default global Full tier includes ten packages. The eight skills in
 `home-lab-ops` and `unifi` target the `infiquetra/home-lab` checkout.
 Preview their installation with `python3 scripts/install_client.py --target-repo ../home-lab`.
 The three skills in `web-and-prototype` target web and prototype repositories.
@@ -118,6 +118,7 @@ The record of the work, in the order a new reader should take it:
 | Package | Version | Description | Installable surfaces |
 |---|---|---|---|
 | [`plugins/agent-launcher/`](plugins/agent-launcher/README.md) | `3.2.0` | Headless sandboxed review, the SDLC roles library, and the herdr-app plus hc session workflow | Claude, Codex, Muse, 1 skill |
+| [`plugins/apple-delivery/`](plugins/apple-delivery/README.md) | `0.1.0` | Guarded Apple Pre-CI, Internal TestFlight release, Xcode Cloud checks, and device-lab readiness | Claude, Codex, Muse, 4 skills |
 | [`plugins/aws-serverless-polyglot/`](plugins/aws-serverless-polyglot/README.md) | `0.1.0` | Polyglot Lambda layout, synthesized template checks, and tenant-isolated DynamoDB access | Claude, Codex, Muse, 2 skills |
 | [`plugins/brainstorm/`](plugins/brainstorm/README.md) | `0.2.0` | Pressure-tests one chosen idea into a right-sized requirements document | Claude, Codex, Muse, 1 skill |
 | [`plugins/deploy/`](plugins/deploy/README.md) | `0.2.6` | Tag-promotion deployment operations for Infiquetra repositories | Claude, Codex, Muse, 1 skill |

@@ -17,6 +17,17 @@
       }
     },
     {
+      "name": "apple-delivery",
+      "source": {
+        "source": "local",
+        "path": "./plugins/apple-delivery"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
       "name": "aws-serverless-polyglot",
       "source": {
         "source": "local",

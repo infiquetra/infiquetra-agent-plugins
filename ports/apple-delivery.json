@@ -1,0 +1,46 @@
+{
+  "schema_version": "5",
+  "package": "apple-delivery",
+  "package_root": "plugins/apple-delivery",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "explicit_only_skills": [
+      "apple-device-lab",
+      "pre-ci-apple-verify",
+      "testflight-release",
+      "xcode-cloud-ops"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [
+      "APPLE_",
+      "ASC_",
+      "LIQUID_"
+    ],
+    "package_scripts": [
+      "apple_delivery_guard.py"
+    ],
+    "mutating_operations": [
+      "--strip-quarantine"
+    ],
+    "entrypoints": [
+      "scripts/apple_delivery_guard.py"
+    ],
+    "skill_units": [
+      "skills/apple-device-lab",
+      "skills/pre-ci-apple-verify",
+      "skills/testflight-release",
+      "skills/xcode-cloud-ops"
+    ],
+    "declared_none": []
+  },
+  "provenance": {
+    "notes": [
+      "Authored in this repository for issue #424 from the mechanics proven in infiquetra/galdris#164 and infiquetra/home-lab#675.",
+      "Global scope with every skill explicit-only: the guard script sits at the package root, which only a whole-package install carries."
+    ]
+  }
+}

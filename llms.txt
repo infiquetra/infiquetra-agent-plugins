@@ -2,7 +2,7 @@
 
 > Portable Agent Skills, Agent Plugins, and vendor adapters for Infiquetra engineering workflows.
 
-The catalog holds 33 packages in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22. Eighteen are authored here; the fifteen `vendor-*` packages are derived from pinned upstream commits.
+The catalog holds 34 packages in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22. Nineteen are authored here; the fifteen `vendor-*` packages are derived from pinned upstream commits.
 
 ## Core
 
@@ -28,6 +28,7 @@ The catalog holds 33 packages in `infiquetra/infiquetra-agent-plugins`, the sole
 ## Packages
 
 - [agent-launcher](plugins/agent-launcher/README.md) runs sandboxed reviews, ships cross-harness host and control-plane safety hooks, and documents agent roles and Herdr sessions.
+- [apple-delivery](plugins/apple-delivery/README.md) guards Apple Pre-CI, Internal TestFlight release, Xcode Cloud, and device-lab checks. Invoke each skill explicitly.
 - [aws-serverless-polyglot](plugins/aws-serverless-polyglot/README.md) checks synthesized cloud templates and guides polyglot Lambda development and tenant-isolated DynamoDB access.
 - [brainstorm](plugins/brainstorm/README.md) turns a selected idea into requirements.
 - [deploy](plugins/deploy/README.md) manages tag-based deployment.

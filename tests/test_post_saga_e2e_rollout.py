@@ -46,6 +46,7 @@ EXPECTED_FULL_PACKAGES = frozenset(
         "mission-control",
         "deploy",
         "agent-launcher",
+        "apple-delivery",
     }
 )
 EXPECTED_LEAN_PACKAGES = frozenset(LEAN_PACKAGES)
