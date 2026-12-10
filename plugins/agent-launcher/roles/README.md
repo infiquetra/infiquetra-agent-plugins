@@ -10,7 +10,7 @@ its own: no role that repository does not name, no contract it does not define, 
 threshold. When this directory and that repository disagree, that repository is right and this
 directory is stale.
 
-Read from `infiquetra-sdlc` revision `1d2e33e`.
+Read from `infiquetra-sdlc` revision `e3e2dad`.
 
 **One thing here is copied rather than referenced, and it is worth naming.** Each prompt lists the
 required field names of the contract it posts. Those names are the lifecycle's, transcribed — a
@@ -42,7 +42,7 @@ Frontmatter keys, all four required:
 |---|---|
 | `role` | The readable role name, spelled as the role catalogue at `infiquetra-sdlc` `docs/roles/run-roles.md` spells it — Title Case. The lifecycle disagrees with itself here: its run model spells some role names in sentence case (`Initial implementation worker`), its role catalogue in Title Case (`Initial Implementation Worker`). The catalogue is the page a person reads, so these files follow it, and the test compares the two without regard to case |
 | `role_id` | The lifecycle's stable identifier for the role |
-| `emits` | A YAML **list** of the handoff contract identifiers this role produces. Always a list, never a bare string — the Planner produces two and the Delivery Manager five. The list is empty for a role whose result is aggregated into another role's contract rather than posted as its own; the Targeted Reviewer is the only such role, and each prompt says where its result goes |
+| `emits` | A YAML **list** of the handoff contract identifiers this role produces. Always a list, never a bare string — the Planner produces two and the Delivery Manager six. The list is empty for a role whose result is aggregated into another role's contract rather than posted as its own; the Targeted Reviewer is the only such role, and each prompt says where its result goes |
 | `source` | Where the content came from, so a reader can check it |
 
 Required sections, in this order and with these exact headings:
@@ -51,7 +51,7 @@ Required sections, in this order and with these exact headings:
 |---|---|
 | `## Role` | What the role is, what it may decide, and what it must never do |
 | `## Inputs from the run record` | The named inputs the session is given, and where each comes from |
-| `## Output contract` | The handoff comment the role posts, in the lifecycle's shape, naming each contract in `emits` by the name the lifecycle gives it and listing its required fields. The Targeted Reviewer posts no handoff of its own; its empty `emits` and output section say where its answer goes instead |
+| `## Output contract` | How the role emits each contract in `emits`, naming it by the lifecycle's name and listing its required fields: a Markdown handoff comment for issue-comment handoffs, or a `lead-report.v1` JSON write via `herdr-ops reports write` for the Delivery Manager's `progress-report` (with any companion issue comment optional). The Targeted Reviewer posts no handoff of its own; its empty `emits` and output section say where its answer goes instead |
 | `### Stop rule` | The condition on which this role stops working and hands off |
 
 `### Stop rule` is a level-three heading inside the output-contract section on purpose: the card that
@@ -64,15 +64,16 @@ heading here and the field there are the same idea under two names.
 
 ## The output contract, once
 
-Every role posts its result as a handoff comment on the issue record, in the shape
-`infiquetra-sdlc` `docs/process/run-contracts.md` fixes, at revision `1d2e33e`. The comment opens with a heading naming the contract:
+Sixteen of the seventeen lifecycle contracts are posted as handoff comments on the issue record, in
+the shape `infiquetra-sdlc` `docs/process/run-contracts.md` fixes, at revision `e3e2dad`. Each
+issue-comment handoff opens with a heading naming the contract:
 
 ```markdown
 ### Handoff: <contract name> (<contract-id>)
 ```
 
-and then carries one bolded field label per line. Four fields come first on every contract, whatever
-else follows:
+and then carries one bolded field label per line. For issue-comment handoffs (and any optional
+companion issue comment), four fields come first, whatever else follows:
 
 ```markdown
 **Revision.** <the commit the work is bound to>
@@ -81,8 +82,8 @@ else follows:
 **Next.** <the action they take>
 ```
 
-Each role prompt then names its own contract's required fields, one per line, in the same bolded
-form — the field's identifier, capitalised and spaced, then a full stop:
+Each role prompt that posts an issue-comment handoff then names its contract's required fields, one
+per line, in the same bolded form — the field's identifier, capitalised and spaced, then a full stop:
 
 ```markdown
 **Work unit.** <the unit this result covers>
@@ -95,11 +96,18 @@ So `work_unit` is written `**Work unit.**`, and `unexplained_behaviour` is
 three spellings of the same field, and the first thing that tries to read these comments has to
 accept all three or reject two.
 
-Nothing parses this convention today. That is a real gap and not a small one: a session can post a
+The seventeenth contract — the Delivery Manager's `progress-report` — is **not** delivered as a
+mandatory issue comment. Its mandatory delivery is writing a `lead-report.v1` JSON record through
+`herdr-ops reports write`, which validates every payload on write with `additionalProperties: false`
+and never accepts the four Markdown issue-comment labels as top-level JSON keys. A companion
+Markdown issue comment for `progress-report` is optional and is only posted when mirroring a note
+onto the issue record.
+
+Nothing parses the sixteen issue-comment contracts today. That is a real gap and not a small one: a session can post a
 handoff missing a required field and no step notices, because the only check in this repository
 reads the *prompts* and asserts they mention each field — it says nothing about what a session
 actually emitted. A validator over the posted comment belongs with whatever first consumes these
-handoffs.
+handoffs; `progress-report` is currently the only contract with a write-time consumer validator.
 
 ## Role to file map
 

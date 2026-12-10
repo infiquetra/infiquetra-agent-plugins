@@ -45,7 +45,7 @@ ROLES_DIR = PACKAGE / "roles"
 
 #: The ``infiquetra-sdlc`` revision the pinned fallbacks and the prompts' ``source:`` were taken
 #: from. Asserted against every prompt, so a prompt cannot drift to another revision unnoticed.
-SDLC_PIN = "1d2e33e"
+SDLC_PIN = "e3e2dad"
 
 #: The one file exempt from the per-prompt rules, by name. The README is the directory's contract
 #: document: it carries no stop rule and it is the only file allowed to name the retired plugin,
@@ -63,7 +63,7 @@ INDEX_NAME = "index.json"
 
 #: What issue #161 retired, spelled by concatenation so a repository-wide search for the retired
 #: names stays empty. The lens roster, its lens-sliced reviewer prompt and the escalated repair
-#: implementer left with the lifecycle's lens catalogue (infiquetra-sdlc 1d2e33e).
+#: implementer left with the lifecycle's lens catalogue.
 _LENS = "lens"
 _EXPERT = "expert"
 RETIRED_PROMPT_FILES = (f"{_LENS}-reviewer.md", f"{_EXPERT}-repair-implementer.md")
@@ -1318,7 +1318,42 @@ def test_planner_and_delivery_manager_emit_several_contracts() -> None:
     planner = parse_frontmatter(ROLES_DIR / "planner.md")["emits"]
     delivery_manager = parse_frontmatter(ROLES_DIR / "delivery-manager.md")["emits"]
     assert isinstance(planner, list) and len(planner) == 2
-    assert isinstance(delivery_manager, list) and len(delivery_manager) == 5
+    assert isinstance(delivery_manager, list) and len(delivery_manager) == 6
+    assert "progress-report" in delivery_manager
+
+
+def test_delivery_manager_progress_report_matches_lead_report_v1_contract() -> None:
+    """Unit 13 (#429): progress-report is owned by controller and documents lead-report.v1."""
+    assert emits_violations("controller", ["progress-report"], "delivery-manager.md") == []
+    assert emits_violations("planner", ["progress-report"], "planner.md") != []
+
+    text = (ROLES_DIR / "delivery-manager.md").read_text(encoding="utf-8")
+    output_contract = text.split("## Output contract", 1)[1].split("### Stop rule", 1)[0]
+    stop_rule = text.split("### Stop rule", 1)[1]
+
+    for token in (
+        "herdr-ops reports write",
+        "lead-report.v1",
+        "workspaceId",
+        "neededInput",
+        "gateKind",
+        "deploy_go_ahead",
+        '"local"',
+        "detectedBy",
+        "openedAt",
+        "closedAt",
+    ):
+        assert token in output_contract, f"delivery-manager.md output contract omits {token!r}"
+
+    assert "herdr-ops reports write" in stop_rule
+    assert (
+        "name the gate kind (`neededInput.gateKind`) and the machine (`neededInput.host`)"
+        in stop_rule
+    )
+    assert "companion Markdown issue comment is optional" in " ".join(output_contract.split())
+    readme_text = " ".join((ROLES_DIR / README_NAME).read_text(encoding="utf-8").split())
+    assert "Sixteen of the seventeen lifecycle contracts are posted as handoff comments" in readme_text
+    assert "companion Markdown issue comment for `progress-report` is optional" in readme_text
 
 
 # --- seeded fixtures: each one calls the same checker the real test calls ----------------
