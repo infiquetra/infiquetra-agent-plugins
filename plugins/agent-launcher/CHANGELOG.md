@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.3.0] - 2026-12-09
+
+### Added
+
+- Add the Delivery Manager `progress-report` contract to `roles/delivery-manager.md` and `roles/index.json`, documenting `herdr-ops reports write` and `lead-report.v1` wire fields (including conditional `neededInput`, `deploy_go_ahead` target, Job `"local"` host/terminal isolation, and incident open/close lifecycle) and updating the Delivery Manager stop rule to name the gate kind and machine (#429).
+- Re-pin the roles library and regenerate `roles/lifecycle-snapshot.json` from `infiquetra-sdlc` revision `e3e2dad`.
+
 ## [3.2.0] - 2026-12-02
 
 - Claude Code and Codex now block local macOS desktop and audio commands on operator hosts,

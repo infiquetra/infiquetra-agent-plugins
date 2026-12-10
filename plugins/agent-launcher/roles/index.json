@@ -1,6 +1,6 @@
 {
   "schema": "roles_index.v1",
-  "sdlc_revision": "1d2e33e",
+  "sdlc_revision": "e3e2dad",
   "roles": [
     {
       "role": "Architect",
@@ -19,7 +19,8 @@
         "dispatch",
         "investigation-request",
         "release-handoff",
-        "run-record"
+        "run-record",
+        "progress-report"
       ]
     },
     {
