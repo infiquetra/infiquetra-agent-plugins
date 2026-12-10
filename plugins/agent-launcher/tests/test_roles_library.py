@@ -1346,8 +1346,14 @@ def test_delivery_manager_progress_report_matches_lead_report_v1_contract() -> N
         assert token in output_contract, f"delivery-manager.md output contract omits {token!r}"
 
     assert "herdr-ops reports write" in stop_rule
-    assert "gateKind" in stop_rule
-    assert "host" in stop_rule and "machine" in stop_rule
+    assert (
+        "name the gate kind (`neededInput.gateKind`) and the machine (`neededInput.host`)"
+        in stop_rule
+    )
+    assert "companion Markdown issue comment is optional" in " ".join(output_contract.split())
+    readme_text = " ".join((ROLES_DIR / README_NAME).read_text(encoding="utf-8").split())
+    assert "Sixteen of the seventeen lifecycle contracts are posted as handoff comments" in readme_text
+    assert "companion Markdown issue comment for `progress-report` is optional" in readme_text
 
 
 # --- seeded fixtures: each one calls the same checker the real test calls ----------------
