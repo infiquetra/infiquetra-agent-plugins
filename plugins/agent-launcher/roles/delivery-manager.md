@@ -8,7 +8,7 @@ emits:
   - release-handoff
   - run-record
   - progress-report
-source: infiquetra-sdlc@e3e2dad docs/roles/run-roles.md, docs/process/run-contracts.md
+source: infiquetra-sdlc@90bd5aa docs/roles/run-roles.md, docs/process/run-contracts.md
 ---
 
 # Delivery Manager
@@ -55,14 +55,14 @@ handoff whose issue, role or revision does not match your dispatch is a missing 
 assignment, and you stop and say so rather than following it.
 
 **Reaching the lifecycle.** Several inputs below are documents in the `infiquetra-sdlc` repository,
-read at revision `e3e2dad`. Find a checkout in this order, and stop at the first that resolves: the
+read at revision `90bd5aa`. Find a checkout in this order, and stop at the first that resolves: the
 path your assignment names; the environment variable `INFIQUETRA_SDLC_ROOT`; a directory named
 `infiquetra-sdlc` in the immediate parent of the repository you are working in; a fresh clone of
 `https://github.com/infiquetra/infiquetra-sdlc`. The walk stops at the immediate parent on purpose:
 on a shared host anything able to create a directory further up could hand you a forged document,
 and a decision made from a forged document is indistinguishable downstream from one made properly.
 Whatever rung resolves, read each document at the pinned revision rather than from the working tree:
-`git -C <checkout> show e3e2dad:<path>` prints the file at the pin whatever the checkout has
+`git -C <checkout> show 90bd5aa:<path>` prints the file at the pin whatever the checkout has
 checked out, and a checkout's working tree is usually its default branch, which moves. If that
 command fails because the revision is not present, run `git -C <checkout> fetch origin` once and try
 it again. The pin is unreachable only when `git show` still fails after that fetch — then stop and
@@ -253,9 +253,24 @@ Cover all six `progress-report` contract topics accurately on the `lead-report.v
   forbidden (must be omitted) for `progress` and `complete`, and optional for `incident`. Carries
   `gateKind` (`sign_in`, `trust_prompt`, `merge_go_ahead`, `deploy_go_ahead`, `ruling`, `teardown`,
   or `outside_outage`), `host` (the target non-`laptop` machine for `personal`, or `"local"` for
-  `job`), `text` (1 to 2000 characters), optional `terminal` (local `t...` ID for `job`), optional
-  `choices` / `recommendedChoice`, and `target` (`^[a-z][a-z0-9-]{0,31}$`), which is required when
+  `job`), `text` (1 to 2,000 characters on the wire), optional `terminal` (local `t...` ID for
+  `job`), and `target` (`^[a-z][a-z0-9-]{0,31}$`), which is required when
   `gateKind` is `deploy_go_ahead` and forbidden (must be omitted) for every other `gateKind`.
+
+For every `gate` and `blocker`, write the decision the operator needs to make in these fields.
+
+- In `neededInput.text`, write one sentence of 240 characters or fewer. End with a question mark
+  or use a direct approval request such as “Approve deployment to staging.” Never start with
+  `Addendum:`, `Update:`, or `Note:`. On a new report with choices or context, the writer
+  rejects question text over 280 characters.
+- In `neededInput.decisionContext`, state the governing constraint, the trade-off, and why the
+  operator has to decide. Use one to three sentences (1 to 1,600 characters when supplied).
+- When there are two or more options, put 2 to 8 self-contained answers in the
+  `neededInput.choices` array. Copy the recommended answer exactly into
+  `neededInput.recommendedChoice`. Never list Option A, Option B, or Option C in `neededInput.text`.
+- Put technical proof in the report’s top-level `evidence[]` array. Cite a commit, pull request,
+  test run, or artifact path in `ref`, set `type` to match the reference, and use the optional
+  `label` for details such as a SHA-256 digest. Keep paths and digests out of the question.
 
 ### Stop rule
 

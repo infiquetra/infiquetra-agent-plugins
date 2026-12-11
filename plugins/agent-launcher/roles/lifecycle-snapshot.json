@@ -1,7 +1,7 @@
 {
   "schema": "lifecycle_snapshot.v1",
   "source_repo": "https://github.com/infiquetra/infiquetra-sdlc",
-  "sdlc_revision": "e3e2dad",
+  "sdlc_revision": "90bd5aa",
   "note": "Vendored from infiquetra-sdlc at the revision above. This is the data the suite checks the prompts against when no sibling checkout is reachable, which is the normal case in continuous integration. When a checkout IS reachable, test_vendored_snapshot_matches_the_live_lifecycle compares every field here against it and fails on any drift. Regenerate deliberately when the pin moves; never hand-edit.",
   "roles": {
     "product": "Product",
@@ -328,7 +328,7 @@
         "workspace_id"
       ],
       "field_descriptions": {
-        "needed_input": "Conditional on the wire (`neededInput`): required for `gate` and `blocker`, forbidden (must be omitted) for `progress` and `complete`, optional for `incident`; required prompt topic. Carries `gateKind` (`sign_in`, `trust_prompt`, `merge_go_ahead`, `deploy_go_ahead`, `ruling`, `teardown`, or `outside_outage`), `host` (the target non-`laptop` machine for `area: \"personal\"`, or the literal `\"local\"` for `area: \"job\"`), `text` (operator prompt, 1 to 2000 characters), optional `terminal` (local `^t[A-Za-z0-9]+$` ID when `area` is `job`), optional `choices` / `recommendedChoice`, and `target` (`^[a-z][a-z0-9-]{0,31}$`), which is required when `gateKind` is `deploy_go_ahead` and forbidden (must be omitted) for every other `gateKind`.",
+        "needed_input": "Conditional on the wire (`neededInput`): required for `gate` and `blocker`, forbidden (must be omitted) for `progress` and `complete`, optional for `incident`. The role prompt must cover this topic. Supply `gateKind` (`sign_in`, `trust_prompt`, `merge_go_ahead`, `deploy_go_ahead`, `ruling`, `teardown`, or `outside_outage`), `host` (the target non-`laptop` machine for `area: \"personal\"`, or the literal `\"local\"` for `area: \"job\"`), `text`, optional `terminal` (local `^t[A-Za-z0-9]+$` ID when `area` is `job`), and `target` (`^[a-z][a-z0-9-]{0,31}$`), which is required when `gateKind` is `deploy_go_ahead` and forbidden (must be omitted) for every other `gateKind`. Ask one decision question in `neededInput.text` and aim for 240 characters or fewer. The schema allows 1 to 2,000 characters. On a new report, the writer rejects a question over 280 characters when `choices` or `decisionContext` is present. Use optional `neededInput.decisionContext` (1 to 1,600 characters) for the governing constraint and trade-off. The `choices` and `recommendedChoice` fields are optional on the wire. When alternatives exist, put 2 to 8 self-contained answers in `neededInput.choices` and copy the recommended answer into `neededInput.recommendedChoice`. The writer rejects successive inline option labels such as `Option A: \u2026 Option B: \u2026` in a new question without choices. Cite technical proof in top-level `evidence[]` entries with `type`, `ref` and an optional `label`.",
         "report_id": "Always required on the wire (`schema`, `id`). Sets the fixed discriminator `schema: \"lead-report.v1\"` and a sender-chosen unique slug `id` written through `herdr-ops reports write`; writing the same `id` again is a no-op, except that an open incident accepts one closing update carrying `closedAt`.",
         "report_kind": "Always required on the wire (`kind`, `at`); incident-only conditional wire fields (`detectedBy`, `openedAt`, optional `closedAt`). Names `kind` (`progress`, `gate`, `blocker`, `complete`, or `incident`) and the RFC 3339 timestamp (`at`, with `Z` or UTC offset). When `kind` is `incident`, `detectedBy` (`console`, `callback`, `daily_operations`, or `operator`) and `openedAt` are required on the wire; closing an open incident is a one-time update reusing the same `id` with `closedAt` added (keeping `detectedBy` and `openedAt`). On every non-`incident` kind, `detectedBy`, `openedAt`, and `closedAt` are forbidden and must be omitted.",
         "summary": "Always required on the wire (`summary`). A concise operator-readable summary of current status or the decision needed (`summary` in `lead-report.v1`, 1 to 280 characters).",
@@ -337,5 +337,5 @@
       }
     }
   },
-  "content_sha256": "4486a5dc0f5e117a2a8aacc9e0347607cc38621386f4ecc808e1d26f602aa310"
+  "content_sha256": "ba17d10c35b7c867ca4d11e0a939c7dd82f79468db6ec048fbe0c22f1488d531"
 }
