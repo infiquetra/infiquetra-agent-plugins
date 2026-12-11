@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.3.1] - 2026-12-11
+
+### Changed
+
+- Delivery Manager gate and blocker reports now ask one short question and give the operator the
+  governing constraint, structured choices with a recommendation, and separate evidence references.
+  The roles library follows `infiquetra-sdlc` revision `90bd5aa` (#431).
+
 ## [3.3.0] - 2026-12-09
 
 ### Added

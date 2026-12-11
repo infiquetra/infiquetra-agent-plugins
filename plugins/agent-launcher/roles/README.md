@@ -10,7 +10,7 @@ its own: no role that repository does not name, no contract it does not define, 
 threshold. When this directory and that repository disagree, that repository is right and this
 directory is stale.
 
-Read from `infiquetra-sdlc` revision `e3e2dad`.
+Read from `infiquetra-sdlc` revision `90bd5aa`.
 
 **One thing here is copied rather than referenced, and it is worth naming.** Each prompt lists the
 required field names of the contract it posts. Those names are the lifecycle's, transcribed — a
@@ -65,7 +65,7 @@ heading here and the field there are the same idea under two names.
 ## The output contract, once
 
 Sixteen of the seventeen lifecycle contracts are posted as handoff comments on the issue record, in
-the shape `infiquetra-sdlc` `docs/process/run-contracts.md` fixes, at revision `e3e2dad`. Each
+the shape `infiquetra-sdlc` `docs/process/run-contracts.md` fixes, at revision `90bd5aa`. Each
 issue-comment handoff opens with a heading naming the contract:
 
 ```markdown

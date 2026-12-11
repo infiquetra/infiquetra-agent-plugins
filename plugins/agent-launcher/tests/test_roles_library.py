@@ -45,7 +45,7 @@ ROLES_DIR = PACKAGE / "roles"
 
 #: The ``infiquetra-sdlc`` revision the pinned fallbacks and the prompts' ``source:`` were taken
 #: from. Asserted against every prompt, so a prompt cannot drift to another revision unnoticed.
-SDLC_PIN = "e3e2dad"
+SDLC_PIN = "90bd5aa"
 
 #: The one file exempt from the per-prompt rules, by name. The README is the directory's contract
 #: document: it carries no stop rule and it is the only file allowed to name the retired plugin,
@@ -1354,6 +1354,25 @@ def test_delivery_manager_progress_report_matches_lead_report_v1_contract() -> N
     readme_text = " ".join((ROLES_DIR / README_NAME).read_text(encoding="utf-8").split())
     assert "Sixteen of the seventeen lifecycle contracts are posted as handoff comments" in readme_text
     assert "companion Markdown issue comment for `progress-report` is optional" in readme_text
+
+
+def test_delivery_manager_structures_gate_and_blocker_decisions() -> None:
+    text = (ROLES_DIR / "delivery-manager.md").read_text(encoding="utf-8")
+    needed_input = text.split("- `needed_input`", 1)[1].split("### Stop rule", 1)[0]
+    guidance = " ".join(needed_input.split())
+
+    assert "For every `gate` and `blocker`" in guidance
+    assert "In `neededInput.text`, write one sentence of 240 characters or fewer" in guidance
+    assert "Never start with `Addendum:`, `Update:`, or `Note:`" in guidance
+    assert "In `neededInput.decisionContext`, state the governing constraint" in guidance
+    assert "why the operator has to decide" in guidance
+    assert (
+        "two or more options, put 2 to 8 self-contained answers in the `neededInput.choices` array"
+        in guidance
+    )
+    assert "Copy the recommended answer exactly into `neededInput.recommendedChoice`" in guidance
+    assert "Never list Option A, Option B, or Option C in `neededInput.text`" in guidance
+    assert "technical proof in the report’s top-level `evidence[]` array" in guidance
 
 
 # --- seeded fixtures: each one calls the same checker the real test calls ----------------
