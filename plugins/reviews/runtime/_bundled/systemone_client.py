@@ -1,10 +1,10 @@
 # --- generated bundle stamp: do not edit ---
 # generated-by: scripts/bundle_fleet_module.py
-# source-version: 0.37.0
+# source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/systemone_client.py
-# source-sha256: 490c1649e093cce48f3d6060f8c90533deb23395c491e360b918e588882126de
-# output-sha256: 490c1649e093cce48f3d6060f8c90533deb23395c491e360b918e588882126de
+# source-sha256: 6c025fc50d25deb562001c67e408cbd30a37caa6cd3d751df37c59a8d862ef2e
+# output-sha256: 6c025fc50d25deb562001c67e408cbd30a37caa6cd3d751df37c59a8d862ef2e
 # --- end generated bundle stamp ---
 """Multimodal System One client for Liquid Decisions and TypeSafe (issue #382).
 
@@ -114,6 +114,7 @@ _retry_backoff = _load_sibling("retry_backoff")
 PROVIDER_LIQUID = "liquid"
 PROVIDER_TYPESAFE = "typesafe"
 PROVIDERS = (PROVIDER_LIQUID, PROVIDER_TYPESAFE)
+USER_AGENT = "infiquetra-systemone-client/1.0"
 
 LIQUID_ENDPOINT = "https://api.liquid.ai/decisions/v1/systemone"
 LIQUID_KEY_ENV = "LIQUID_API_KEY"
@@ -645,7 +646,7 @@ def build_request(
     budget = check_image_budget(images, provider=provider)
     safe_state = _typesafe.redact(state)
     safe_questions = _typesafe.redact(dict(questions))
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
 
     if provider == PROVIDER_LIQUID:
         body: dict[str, Any] = {

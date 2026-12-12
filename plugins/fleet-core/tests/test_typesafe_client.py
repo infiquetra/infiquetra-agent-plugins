@@ -644,6 +644,12 @@ def test_prepare_state_redacts_credentials_beside_token_counts() -> None:
         assert "privatevalue" not in line
         assert tc.REDACTION_PLACEHOLDER in line
         assert "token_counts: 640000" in line
+    for line in (
+        "token_delta=access_token=privatevalue",
+        "token_usage: 123456&bot_token=privatevalue",
+        "access_tokens: privatevalue",
+    ):
+        assert "privatevalue" not in tc.redact_text(line)
 
 
 def test_metric_exemption_never_disables_value_redaction() -> None:

@@ -356,6 +356,8 @@ def test_a_repeat_sweep_answers_from_the_cache(tmp_path: Path) -> None:
     first = sweep_mod.sweep(bank, [_piece()], {}, _rate(), **kwargs)
     second = sweep_mod.sweep(bank, [_piece()], {}, _rate(), **kwargs)
     assert calls == [1]
+    assert first["requests"] == 1
+    assert second["requests"] == 0
     assert first["items"] == second["items"]
     assert first["items"][0]["classifier"]["model"] == "jev-1.13.0"
 

@@ -1,6 +1,6 @@
 # --- generated bundle stamp: do not edit ---
 # generated-by: scripts/bundle_fleet_module.py
-# source-version: 0.37.0
+# source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/staffing.py
 # source-sha256: 2b37358230d3f20d15080aa846c491b427e1a97a60a7a3fa37fccfce951916b0

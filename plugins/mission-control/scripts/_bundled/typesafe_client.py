@@ -1,10 +1,10 @@
 # --- generated bundle stamp: do not edit ---
 # generated-by: scripts/bundle_fleet_module.py
-# source-version: 0.37.0
+# source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/typesafe_client.py
-# source-sha256: cdb5e6e5f54317c74e3d2cf0ec843eb92e00aa9878cf3603ebe178a7121b65cb
-# output-sha256: cdb5e6e5f54317c74e3d2cf0ec843eb92e00aa9878cf3603ebe178a7121b65cb
+# source-sha256: 1f63624e2f0bf3ddf4d5646056577f017f6ca0bca7d845ef5503d1e5c43b083a
+# output-sha256: 1f63624e2f0bf3ddf4d5646056577f017f6ca0bca7d845ef5503d1e5c43b083a
 # --- end generated bundle stamp ---
 """Client for the TypeSafe System One evaluation endpoint (plan U2 + U3).
 
@@ -97,7 +97,9 @@ STATUS_MALFORMED = "malformed"
 
 DEFAULT_BASE_URL = "https://api.typesafe.ai"
 SYSTEM_ONE_PATH = "/v1/systemone"
+USER_AGENT = "infiquetra-typesafe-client/1.0"
 KEY_ENV = "TYPESAFE_API_KEY"
+_NO_KEY_NOTE = f"{KEY_ENV} is not set in the environment; no request was attempted"
 BASE_URL_ENV = "TYPESAFE_BASE_URL"
 TRANSPORT_ENV = "INFIQUETRA_TYPESAFE_TRANSPORT"
 DEFAULT_MODEL = "jev-latest"
@@ -144,6 +146,14 @@ ENTROPY_MIN_BITS = 4.0
 # nosec B105 - a regex alternation naming credential words, not a credential
 _SECRET_WORD = r"(?:api[_-]?key|secret|token|password|passwd|access[_-]?key)"  # nosec B105
 
+_TOKEN_METRIC = re.compile(
+    r"token[_-](?:counts?|deltas?|budget|usage|limits?|cost|rate|window|total|estimate)",
+    re.IGNORECASE,
+)
+# In text, only exempt known totals. A general *_tokens exception would also
+# pass through an assignment to access_tokens.
+_TOKEN_TOTAL = r"(?:max|prompt|completion|input|output|total|cached)[_-]tokens"
+
 _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{8,}"),
     # A named assignment.  The optional quote before the separator matters: a
@@ -154,8 +164,11 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     # an unanchored `[A-Z0-9_-]*` prefix backtracks over the whole string at
     # every position, which turned a 500 kB state into a quadratic scan that
     # never returned.
+    # Consume only an exempt key, leaving the value in the scan. It can
+    # contain another assignment, e.g. token_limit=123456&access_token=...
     re.compile(
-        rf"(?i)\b[A-Z0-9_\-]{{0,32}}{_SECRET_WORD}[A-Z0-9_\-]{{0,32}}"
+        rf"(?i)\b(?P<metric>{_TOKEN_METRIC.pattern}|{_TOKEN_TOTAL})(?=['\"]?\s*[=:])"
+        rf"|\b(?P<key>[A-Z0-9_\-]{{0,32}}{_SECRET_WORD}[A-Z0-9_\-]{{0,32}})"
         rf"['\"]?\s*[=:]\s*['\"]?[^\s'\",;}}]{{6,}}"
     ),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S),
@@ -212,11 +225,16 @@ class _StatusError(Exception):
     constants happens outside the retry.
     """
 
-    def __init__(self, status: int, note: str, retry_after: str | None = None) -> None:
+    def __init__(
+        self, status: int, note: str, retry_after: str | None = None, *,
+        error_class: str | None = None, attempted: bool = True,
+    ) -> None:
         super().__init__(note)
         self.status_code = status
         self.note = note
         self.retry_after = retry_after
+        self.error_class = error_class
+        self.attempted = attempted
 
 
 class _TimeoutError(Exception):
@@ -244,13 +262,16 @@ class AskResult:
     usage: dict[str, int] = field(default_factory=dict)
     latency_ms: int = 0
     note: str = ""
+    http_status: int | None = None
+    transport_error: str | None = None
+    attempted: bool = True
 
     @property
     def ok(self) -> bool:
         return self.status == STATUS_OK
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        record = {
             "status": self.status,
             "answers": self.answers,
             "model": self.model,
@@ -260,6 +281,18 @@ class AskResult:
             "latency_ms": self.latency_ms,
             "note": self.note,
         }
+        if self.http_status is not None:
+            record["http_status"] = self.http_status
+        if self.transport_error is not None:
+            record["transport_error"] = self.transport_error
+        if not self.attempted:
+            record["attempted"] = False
+        return record
+
+
+def no_key(result: AskResult) -> bool:
+    """Distinguish a missing key from other failures before a request."""
+    return getattr(result, "note", None) == _NO_KEY_NOTE
 
 
 # --------------------------------------------------------------------------- #
@@ -277,10 +310,15 @@ def _shannon_bits(text: str) -> float:
     return -sum((n / length) * math.log2(n / length) for n in counts.values())
 
 
+def _redact_assignment(match: re.Match[str]) -> str:
+    return match["metric"] or REDACTION_PLACEHOLDER
+
+
 def redact_text(text: str) -> str:
     """Replace credential-shaped and high-entropy substrings with a placeholder."""
     for pattern in _SECRET_PATTERNS:
-        text = pattern.sub(REDACTION_PLACEHOLDER, text)
+        replacement = _redact_assignment if "metric" in pattern.groupindex else REDACTION_PLACEHOLDER
+        text = pattern.sub(replacement, text)
 
     def _maybe_redact(match: re.Match[str]) -> str:
         run = match.group(0)
@@ -310,7 +348,7 @@ def names_a_secret(key: Any) -> bool:
     natural thing to pass back in as state.
     """
     name = str(key)
-    if _SECRET_KEY_EXEMPT.match(name):
+    if _SECRET_KEY_EXEMPT.match(name) or _TOKEN_METRIC.fullmatch(name):
         return False
     return bool(_SECRET_KEY_NAME.match(name))
 
@@ -562,9 +600,7 @@ def _resolve_key(getenv: Callable[[str], str | None]) -> str:
     # exception message.  Do not widen its reach.
     key = getenv(KEY_ENV)
     if not key:
-        raise TypeSafeClientError(
-            f"{KEY_ENV} is not set in the environment; no request was attempted"
-        )
+        raise TypeSafeClientError(_NO_KEY_NOTE)
     return key
 
 
@@ -639,6 +675,7 @@ def _urllib_call(
         headers={
             "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
         },
     )
     try:
@@ -657,7 +694,10 @@ def _urllib_call(
         reason = getattr(exc, "reason", None)
         if isinstance(reason, (socket.timeout, TimeoutError)):
             raise _TimeoutError("the request timed out") from None
-        raise _StatusError(0, "the endpoint could not be reached") from None
+        cause = reason if isinstance(reason, BaseException) else exc
+        raise _StatusError(
+            0, "the endpoint could not be reached", error_class=type(cause).__name__
+        ) from None
     except TimeoutError:
         raise _TimeoutError("the request timed out") from None
 
@@ -721,7 +761,8 @@ def _sdk_call(
         client = factory(api_key=key, base_url=base_url, timeout=timeout, **retry_kwargs)
     except Exception as exc:  # noqa: BLE001 - normalized below
         raise _StatusError(
-            0, f"the SDK client could not be constructed ({type(exc).__name__})"
+            0, "the SDK client could not be constructed",
+            error_class=type(exc).__name__, attempted=False,
         ) from None
 
     try:
@@ -764,7 +805,7 @@ def _from_sdk_exception(exc: BaseException) -> Exception:
     if "Timeout" in name:
         return _TimeoutError("the request timed out")
     if "Connection" in name:
-        return _StatusError(0, "the endpoint could not be reached")
+        return _StatusError(0, "the endpoint could not be reached", error_class=name)
     if "ResponseValidation" in name:
         return _MalformedBodyError("the response body did not validate against the SDK schema")
     if isinstance(status, int) and status:
@@ -777,7 +818,7 @@ def _from_sdk_exception(exc: BaseException) -> Exception:
         return _StatusError(422, "HTTP 422 from the evaluation endpoint")
     if "BadRequest" in name:
         return _StatusError(400, "HTTP 400 from the evaluation endpoint")
-    return _StatusError(0, f"the SDK reported a failure ({name})")
+    return _StatusError(0, "the SDK reported a failure", error_class=name)
 
 
 def _normalize_sdk_response(response: Any) -> dict[str, Any]:
@@ -865,7 +906,9 @@ def ask(
         prepared = prepare_state(state, questions)
         body = build_body(prepared, model)
     except TypeSafeClientError as exc:
-        return AskResult(status=STATUS_ERROR, transport=transport or "", note=str(exc))
+        return AskResult(
+            status=STATUS_ERROR, transport=transport or "", note=str(exc), attempted=False,
+        )
 
     # The cache, when the caller asks for one.  Keyed on the REQUESTED alias,
     # because the resolved version only arrives with the response while a lookup
@@ -884,6 +927,7 @@ def ask(
                 answers=dict(cached.get("answers") or {}),
                 model=str(cached.get("model") or ""),
                 transport="cache",
+                attempted=False,
                 truncation=prepared.truncation,
                 usage=dict(cached.get("usage") or {}),
                 latency_ms=0,
@@ -891,8 +935,10 @@ def ask(
 
     started = clock()
     deadline = started + total_deadline
+    attempted = False
 
     def _attempt() -> dict[str, Any]:
+        nonlocal attempted
         remaining = deadline - clock()
         if remaining <= 0:
             raise _DeadlineError("the total retry deadline elapsed")
@@ -900,6 +946,7 @@ def ask(
         # the standalone request timeout: a per-request timeout larger than the
         # deadline means one hanging attempt sails straight past it.
         attempt_timeout = min(timeout, remaining)
+        attempted = True
         if chosen == TRANSPORT_SDK:
             return _sdk_call(
                 body,
@@ -912,13 +959,23 @@ def ask(
             body, prepared=prepared, urlopen=urlopen, getenv=read, timeout=attempt_timeout
         )
 
-    def _finish(status: str, note: str) -> AskResult:
+    def _finish(
+        status: str, note: str, *, http_status: int | None = None,
+        transport_error: str | None = None,
+    ) -> AskResult:
+        if transport_error is not None and not re.fullmatch(
+            r"[A-Za-z_][A-Za-z0-9_]{0,63}", transport_error
+        ):
+            transport_error = None
         return AskResult(
             status=status,
             transport=chosen,
             truncation=prepared.truncation,
             latency_ms=int((clock() - started) * 1000),
             note=note,
+            http_status=http_status,
+            transport_error=transport_error,
+            attempted=attempted,
         )
 
     try:
@@ -930,15 +987,20 @@ def ask(
             sleep=sleep,
         )
     except _TimeoutError as exc:
-        return _finish(STATUS_TIMEOUT, str(exc))
+        return _finish(STATUS_TIMEOUT, str(exc), transport_error="TimeoutError")
     except _MalformedBodyError as exc:
         return _finish(STATUS_MALFORMED, str(exc))
     except _StatusError as exc:
-        return _finish(STATUS_ERROR, exc.note)
+        attempted = exc.attempted
+        return _finish(
+            STATUS_ERROR, exc.note, http_status=exc.status_code or None,
+            transport_error=exc.error_class,
+        )
     except TypeSafeClientError as exc:
+        attempted = False
         return _finish(STATUS_ERROR, str(exc))
     except Exception as exc:  # noqa: BLE001 - never leak an unexamined vendor string
-        return _finish(STATUS_ERROR, f"the request failed ({type(exc).__name__})")
+        return _finish(STATUS_ERROR, "the request failed", transport_error=type(exc).__name__)
 
     answers = parsed.get("answers")
     if not isinstance(answers, dict):
@@ -1013,6 +1075,7 @@ __all__: Sequence[str] = (
     "prepare_state",
     "redact",
     "names_a_secret",
+    "no_key",
     "redact_text",
     "resolve_transport",
     "sdk_available",

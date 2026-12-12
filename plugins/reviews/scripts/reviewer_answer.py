@@ -679,6 +679,10 @@ def _pick(
     *,
     pick: str | None = None,
     request: str | None = None,
+    http_status: int | None = None,
+    transport_error: str | None = None,
+    no_key: bool = False,
+    attempted: bool = True,
     value: Any = None,
     confidence: float | None = None,
     floor: float | None = None,
@@ -687,6 +691,10 @@ def _pick(
         "status": status,
         "pick": pick,
         "request": request,
+        "http_status": http_status,
+        "transport_error": transport_error,
+        "no_key": no_key,
+        "attempted": attempted,
         "value": None if value is None else scrub_text(str(value))[0][:_VALUE_LIMIT],
         "confidence": confidence,
         "floor": floor,
@@ -720,20 +728,26 @@ def jev_pick(finding: Mapping[str, Any], ask: Asker | None = None) -> dict[str, 
     result = caller(state, verb.question_set())
     status = getattr(result, "status", client.STATUS_ERROR)
     floor = verb.confidence_floor
+    request = {
+        "request": str(status), "floor": floor, "attempted": getattr(result, "attempted", True),
+    }
     if status != client.STATUS_OK:
         return _pick(
             PICK_REQUEST_FAILED,
-            getattr(result, "note", "") or f"the request failed with status {status}",
-            request=str(status), floor=floor,
+            f"the request failed with status {status}",
+            http_status=getattr(result, "http_status", None),
+            transport_error=getattr(result, "transport_error", None),
+            no_key=client.no_key(result),
+            **request,
         )
     answer = (getattr(result, "answers", {}) or {}).get(JEV_VERB)
     if not isinstance(answer, Mapping):
-        return _pick(PICK_NO_ANSWER, "Jev gave no consequence", request=str(status), floor=floor)
+        return _pick(PICK_NO_ANSWER, "Jev gave no consequence", **request)
     value = client.answer_value(answer)
     confidence = client.answer_confidence(answer)
     if value is None:
-        return _pick(PICK_NO_ANSWER, "Jev gave no consequence", request=str(status), floor=floor)
-    given = {"request": str(status), "value": value, "confidence": confidence, "floor": floor}
+        return _pick(PICK_NO_ANSWER, "Jev gave no consequence", **request)
+    given = {**request, "value": value, "confidence": confidence}
     if confidence is not None and not formula.is_confidence(confidence):
         # NaN, a percentage, a bool or a string is not a confidence: treated as no usable answer,
         # and not recorded, so the record and the sidecar file stay valid.
@@ -842,7 +856,7 @@ def to_records(
                 }
             outcome = (
                 jev_pick(finding, ask) if use_jev
-                else _pick(PICK_NOT_ASKED, "Jev was not asked")
+                else _pick(PICK_NOT_ASKED, "Jev was not asked", attempted=False)
             )
             jev = outcome["pick"]
             record["consequence_jev"] = jev
@@ -868,6 +882,10 @@ def to_records(
                 "note": outcome["reason"],
                 "jev_status": outcome["status"],
                 "jev_request": outcome["request"],
+                "jev_http_status": outcome["http_status"],
+                "jev_transport_error": outcome["transport_error"],
+                "jev_no_key": outcome["no_key"],
+                "jev_attempted": outcome["attempted"],
                 "jev_value": outcome["value"],
                 "jev_confidence": outcome["confidence"],
                 "jev_floor": outcome["floor"],

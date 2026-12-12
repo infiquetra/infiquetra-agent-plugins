@@ -439,7 +439,10 @@ def test_sweep_accepts_an_empty_threshold_object(tmp_path: Path) -> None:
     payload = json.loads(proc.stdout)
     assert payload["failed"] is True
     assert payload["items"] == []
-    assert payload["degraded"] == [{"reason": "no-key"}]
+    assert payload["requests"] == 0
+    assert payload["degraded"] == [{
+        "reason": "no-key", "request": "error", "http_status": None, "transport_error": None,
+    }]
 
 
 def test_sweep_runs_as_a_subprocess_without_a_network(tmp_path: Path) -> None:

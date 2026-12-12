@@ -1,5 +1,27 @@
 # Learnings - infiquetra-agent-plugins
 
+## 2026-12-12
+
+### A review needs to distinguish an unavailable classifier from an empty result
+
+**Evidence.** Issue #433 reported that the service rejected Python's default
+request identifier with status 403. The offline cases in
+`plugins/reviews/tests/test_jev_transport_diagnostics.py` exercise both review
+commands and read the final packet. They cover a rejected sweep, failed and
+successful consequence requests in the same review, and an outage in which a
+reproduced data loss still blocks the change.
+
+**Mechanism.** The client discarded the connection error class. The review
+command then reduced sweep failures to a grading reason. Since `prepare` and
+`finish` run separately, the latter could no longer tell which requests had
+failed. The client now retains a numeric status or a bounded exception class
+and records whether it sent a request. The review writes `jev-sweep.json` at
+preparation and combines it with the consequence picks after grading. A
+missing key can cause several failed picks with zero requests.
+
+**Generalizable rule.** Capture failure details at the call site and verify
+request and failure counts independently in the final record.
+
 ## 2026-12-06
 
 ### A check that could not look must not report that it found nothing

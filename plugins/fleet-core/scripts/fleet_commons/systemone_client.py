@@ -106,6 +106,7 @@ _retry_backoff = _load_sibling("retry_backoff")
 PROVIDER_LIQUID = "liquid"
 PROVIDER_TYPESAFE = "typesafe"
 PROVIDERS = (PROVIDER_LIQUID, PROVIDER_TYPESAFE)
+USER_AGENT = "infiquetra-systemone-client/1.0"
 
 LIQUID_ENDPOINT = "https://api.liquid.ai/decisions/v1/systemone"
 LIQUID_KEY_ENV = "LIQUID_API_KEY"
@@ -637,7 +638,7 @@ def build_request(
     budget = check_image_budget(images, provider=provider)
     safe_state = _typesafe.redact(state)
     safe_questions = _typesafe.redact(dict(questions))
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
 
     if provider == PROVIDER_LIQUID:
         body: dict[str, Any] = {

@@ -1,6 +1,6 @@
 # --- generated bundle stamp: do not edit ---
 # generated-by: scripts/bundle_fleet_module.py
-# source-version: 0.37.0
+# source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/visual_verdict_log.py
 # source-sha256: 7dc55a29f25d0417fcaa3c7471f16be9aed0283737d2baffe80e22e5b9c65509
