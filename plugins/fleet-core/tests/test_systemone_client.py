@@ -310,6 +310,13 @@ LIQUID_429_BODY = {
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.parametrize("provider", ["liquid", "typesafe"])
+def test_provider_sends_explicit_user_agent(provider: str) -> None:
+    opener = FakeOpener(_ok({"defect": {"type": "noul", "noul": 0.85}}))
+    _ask(opener, NOUL_Q, provider=provider)
+    assert opener.requests[0].get_header("User-agent") == "infiquetra-systemone-client/1.0"
+
+
 def test_liquid_default_request_shape() -> None:
     opener = FakeOpener(_ok({"defect": {"type": "noul", "noul": 0.85}}))
     result = _ask(opener, NOUL_Q, images=[make_png(64, 64)])

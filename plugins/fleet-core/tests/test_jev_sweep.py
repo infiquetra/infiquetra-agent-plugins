@@ -6,6 +6,7 @@ import ast
 import importlib.util
 import json
 import sys
+import urllib.error
 from pathlib import Path
 from typing import Any
 
@@ -355,6 +356,8 @@ def test_a_repeat_sweep_answers_from_the_cache(tmp_path: Path) -> None:
     first = sweep_mod.sweep(bank, [_piece()], {}, _rate(), **kwargs)
     second = sweep_mod.sweep(bank, [_piece()], {}, _rate(), **kwargs)
     assert calls == [1]
+    assert first["requests"] == 1
+    assert second["requests"] == 0
     assert first["items"] == second["items"]
     assert first["items"][0]["classifier"]["model"] == "jev-1.13.0"
 
@@ -382,31 +385,58 @@ def test_a_path_star_does_not_cross_a_slash(tmp_path: Path) -> None:
     assert seen == ["src/a.py"]
 
 
-def test_a_failing_classifier_returns_no_items(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("code", "error"),
+    [(403, None), (None, "ConnectionRefusedError")],
+    ids=["forbidden", "refused"],
+)
+def test_a_failing_classifier_returns_no_items(tmp_path: Path, code, error) -> None:
+    calls = []
+    client = sweep_mod.typesafe_client
+
+    def fail(*args, **kwargs):
+        if code is None:
+            raise urllib.error.URLError(ConnectionRefusedError("private detail"))
+        raise urllib.error.HTTPError("https://example.invalid", code, "denied", {}, None)
+
     def ask(state, questions, **_kwargs):
+        calls.append(state["path"])
         if state["path"] == "b.py":
-            return _Result(status="error", note="boom", usage={})
+            return client.ask(
+                state, questions, transport="urllib", urlopen=fail, max_attempts=1,
+                getenv={client.KEY_ENV: "fixture"}.get,
+            )
         return _Result({key: {"type": "noul", "noul": 0.9} for key in questions})
 
     result = _run(
-        tmp_path, _bank(_yes_no("leak")), [_piece("a.py"), _piece("b.py")], {}, _rate(), ask,
+        tmp_path, _bank(_yes_no("leak")), [_piece("a.py"), _piece("b.py"), _piece("c.py")],
+        {}, _rate(), ask,
     )
+    assert calls == ["a.py", "b.py"]
     assert result["items"] == []
     assert result["failed"] is True
-    assert result["degraded"] == [{"reason": "classifier"}]
+    (entry,) = result["degraded"]
+    assert entry["reason"] == "classifier"
+    assert entry["request"] == "error"
+    assert entry.get("http_status") == code
+    assert entry.get("transport_error") == error
+    assert result["requests"] == 2
     assert _verdicts(tmp_path) == []
 
 
 def test_a_missing_key_is_its_own_reason(tmp_path: Path) -> None:
-    note = f"{sweep_mod.typesafe_client.KEY_ENV} is not set in the environment; no request was attempted"
-
-    def ask(_state, _questions, **_kwargs):
-        return _Result(status="error", note=note, usage={})
+    def ask(state, questions, **_kwargs):
+        return sweep_mod.typesafe_client.ask(
+            state, questions, transport="urllib", getenv=lambda _: None,
+        )
 
     result = _run(tmp_path, _bank(_yes_no("leak")), [_piece()], {}, _rate(), ask)
     assert result["items"] == []
     assert result["failed"] is True
-    assert result["degraded"] == [{"reason": "no-key"}]
+    (entry,) = result["degraded"]
+    assert entry["reason"] == "no-key"
+    assert entry["request"] == "error"
+    assert result["requests"] == 0
     assert _verdicts(tmp_path) == []
 
 

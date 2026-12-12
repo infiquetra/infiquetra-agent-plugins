@@ -9,6 +9,19 @@ describe the derived slice and are left as the record of those releases.
 
 The catalog requires `python>=3.12`.
 
+## [0.37.1] - 2026-12-12
+
+### Fixed
+
+- The TypeSafe and System One clients now send explicit `User-Agent` headers
+  on Python `urllib` requests. Issue #433 reported that the service rejected
+  Python's default identifier.
+- The TypeSafe client keeps token counts and budgets in structured data and
+  text while checking their values for secrets.
+- A failed Jev sweep reports the response status or exception class when
+  available. Its request count includes failed calls and excludes cache hits
+  and calls stopped before sending.
+
 ## [0.37.0] - 2026-12-02
 
 ### Removed

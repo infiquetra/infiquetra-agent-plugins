@@ -92,12 +92,14 @@ _TOOLCHAIN_PREFIXES = (
     "/Applications/Xcode.app",
     "/Library/Developer/CommandLineTools",
 )
+JEV_SWEEP_FILE = "jev-sweep.json"
 _PACKET_FILES = (
     "change.json",
     "diff.patch",
     "findings.json",
     "measurements.json",
     "degraded.json",
+    JEV_SWEEP_FILE,
     "builder-record.json",
     "where-to-look.json",
     "missing-tools.json",
@@ -524,7 +526,7 @@ def _prepare(
         if patch.code != 0:
             detail = (patch.stderr or patch.stdout or "git diff failed").strip()
             raise CommandFailure(2, detail)
-        items, sweep_degraded = _sweep(
+        items, sweep_degraded, sweep_summary = _sweep(
             repo, base, head, args, calibration, home, ask,
         )
         degraded.extend(sweep_degraded)
@@ -568,6 +570,7 @@ def _prepare(
         _write_json(staging / "builder-record.json", builder)
         # Sorted, so two prepares of one change write the same bytes (issue 244).
         _write_json(staging / "degraded.json", review_tools.stable_degraded(degraded))
+        _write_json(staging / JEV_SWEEP_FILE, sweep_summary)
         _write_json(staging / "where-to-look.json", review_tools.stable_order(where))
         _write_json(
             staging / "missing-tools.json",
@@ -592,6 +595,22 @@ def _prepare(
             profile.unlink(missing_ok=True)
 
 
+def _sweep_summary(
+    requests: int | None, *, reason: str | None = None, failure: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Keep transport diagnostics separate from the inputs that affect grades."""
+    detail = failure or {}
+    return {
+        "known": requests is not None,
+        "requests": requests,
+        "failed": int(failure is not None) if requests is not None else None,
+        "reason": detail.get("reason", reason),
+        "request": detail.get("request"),
+        "http_status": detail.get("http_status"),
+        "transport_error": detail.get("transport_error"),
+    }
+
+
 def _sweep(
     repo: Path,
     base: str,
@@ -600,7 +619,11 @@ def _sweep(
     calibration: Path,
     home: Path,
     ask: Ask | None,
-) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, str]], dict[str, Any]]:
+    def not_run(source: str, reason: str):
+        entry = _degraded("correctness", "none", source, "jev", reason)
+        return [], [entry], _sweep_summary(0, reason="not-run")
+
     if args.bank is None:
         # The four approved shipped banks, merged, as the build-loop path merges them (issue 254).
         question_banks = _reviews_load('question_banks')  # noqa: PLC0415
@@ -612,24 +635,24 @@ def _sweep(
                 merged.extend(shipped["questions"])
             bank: Any = {"schema": question_banks.BANK_SCHEMA, "questions": merged}
         except question_banks.BankRefusal as exc:
-            return [], [_degraded("correctness", "none", "question-bank", "jev", _one_line(exc))]
+            return not_run("question-bank", _one_line(exc))
     else:
         bank_path = Path(args.bank)
         if not bank_path.is_file():
-            return [], [_degraded("correctness", "none", "question-bank", "jev", "no-bank")]
+            return not_run("question-bank", "no-bank")
         try:
             bank = json.loads(bank_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            return [], [_degraded("correctness", "none", "question-bank", "jev", _one_line(exc))]
+            return not_run("question-bank", _one_line(exc))
     rate = _jev_rate()
     if rate is None:
-        return [], [_degraded("correctness", "none", "model-prices", "jev", "no-rate")]
+        return not_run("model-prices", "no-rate")
     sweep_pieces = _reviews_load('sweep_pieces')  # noqa: PLC0415
 
     try:
         cut = sweep_pieces.pieces(repo, base, head, bank, calibration=calibration)
     except sweep_pieces.SweepPiecesError as exc:
-        return [], [_degraded("correctness", "none", "sweep", "jev", _one_line(exc))]
+        return not_run("sweep", _one_line(exc))
     questions = bank.get("questions") if isinstance(bank, Mapping) else []
     if not isinstance(questions, list):
         questions = []
@@ -647,19 +670,24 @@ def _sweep(
             bank, pieces, cut.get("thresholds") or {}, rate,
             repo=str(repo), head=head, cache_dir=cache, log_dir=cache / "log", ask=ask,
         )
-    except Exception as exc:  # noqa: BLE001  (a failed sweep degrades; it does not stop the review)
-        return [], [_degraded("correctness", "none", "sweep", "jev", _one_line(exc))]
-    raw_items = result.get("items") if isinstance(result, Mapping) else []
+    except Exception:  # noqa: BLE001  (never copy provider exceptions into the packet)
+        return not_run("sweep", "classifier")
+    if not isinstance(result, Mapping):
+        return not_run("sweep", "classifier")
+    raw_items = result.get("items")
     raw_degraded = []
     if isinstance(cut, Mapping):
         raw_degraded.extend(cut.get("degraded") or [])
-    if isinstance(result, Mapping):
-        raw_degraded.extend(result.get("degraded") or [])
+    sweep_degraded = result.get("degraded") or []
+    raw_degraded.extend(sweep_degraded)
     mapped = [_map_sweep(entry, questions, pieces) for entry in raw_degraded if isinstance(entry, Mapping)]
     items = [item for item in raw_items if isinstance(item, Mapping)] if isinstance(raw_items, list) else []
     for item in items:
         item.pop("_piece", None)
-    return items, mapped
+    # A failed sweep stops at its first failed request. Budget and item caps
+    # can also degrade inputs, but they are not transport failures.
+    failure = sweep_degraded[0] if result.get("failed") else None
+    return items, mapped, _sweep_summary(result.get("requests"), failure=failure)
 
 
 def _map_sweep(
@@ -1396,7 +1424,8 @@ def _finish(
             replay.append(held)
         except reviewer_answer.AnswerRefused as exc:
             raise CommandFailure(1, "\n".join(exc.problems)) from exc
-    _write_json(packet / CONSEQUENCE_PICKS_FILE, _consequence_pick_entries(converted))
+    picks = _consequence_pick_entries(converted)
+    _write_json(packet / CONSEQUENCE_PICKS_FILE, picks)
     degraded = list(_read_json(packet / "degraded.json", "degraded"))
     degraded.extend(_uncited_test_inputs(warnings))
     available = reproduction_available(home, confine)
@@ -1451,11 +1480,35 @@ def _finish(
         raise CommandFailure(2, "\n".join(exc.problems)) from exc
     except review_formula.FormulaError as exc:
         raise CommandFailure(2, str(exc)) from exc
+    run["jev_degraded"] = _jev_degraded(packet, picks)
     _write_json(packet / "review-run.json", run)
     _post_trace(run, results, repo, store, args.issue, home, trace_opener)
 
 
 CONSEQUENCE_PICKS_FILE = "consequence-picks.json"
+
+
+def _jev_degraded(packet: Path, picks: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    path = packet / JEV_SWEEP_FILE
+    # Packets prepared by earlier versions have no sweep counts.
+    sweep = _read_json(path, "Jev sweep") if path.is_file() else _sweep_summary(None)
+    failed = sum(pick["status"] == reviewer_answer.PICK_REQUEST_FAILED for pick in picks)
+    requests = [pick["request"] for pick in picks]
+    return {
+        "degraded": bool(sweep["failed"] or sweep["reason"] or failed),
+        "sweep": sweep,
+        "picks": {
+            "eligible": len(picks),
+            "requests": sum(pick["attempted"] for pick in picks),
+            "failed": failed,
+            "no_key": any(pick["no_key"] for pick in picks),
+            "by_request": {
+                status: requests.count(status) for status in ("ok", "error", "timeout", "malformed")
+            },
+            "http_status": sorted({p["http_status"] for p in picks if p["http_status"] is not None}),
+            "transport_error": sorted({p["transport_error"] for p in picks if p["transport_error"]}),
+        },
+    }
 
 
 def _consequence_pick_entries(converted: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -1476,6 +1529,10 @@ def _consequence_pick_entries(converted: Sequence[Mapping[str, Any]]) -> list[di
                 "jev_pick": pick["jev"],
                 "status": pick["jev_status"],
                 "request": pick["jev_request"],
+                "http_status": pick["jev_http_status"],
+                "transport_error": pick["jev_transport_error"],
+                "no_key": pick["jev_no_key"],
+                "attempted": pick["jev_attempted"],
                 "jev_value": pick["jev_value"],
                 "jev_confidence": pick["jev_confidence"],
                 "floor": pick["jev_floor"],

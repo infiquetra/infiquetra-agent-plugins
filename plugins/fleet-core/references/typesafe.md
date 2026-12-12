@@ -38,8 +38,15 @@ Every match is replaced with the literal `[REDACTED]`.
 | Named assignments | a secret-shaped name, an equals sign, and the value |
 | Private-key blocks | a PEM header and footer around the key material |
 | Vendor key forms | Amazon access key identifiers, GitHub `ghp_`-style tokens, `sk-` prefixed keys |
-| Secret-named mapping keys | any value under a key named `api_key`, `secret`, `token`, `password`, `credential`, `private_key`, or `authorization` |
+| Secret-named mapping keys | values under `api_key`, `secret`, `token`, `password`, `credential`, `private_key`, `authorization` and compound names such as `access_token` |
 | High-entropy runs | 40 or more characters from the base64 alphabet with a Shannon entropy of at least 4.0 bits per character |
+
+Token accounting names survive in mapping keys and text assignments. The client
+recognizes `token_` or `token-` followed by `count`, `counts`, `delta`, `deltas`,
+`budget`, `usage`, `limit`, `limits`, `cost`, `rate`, `window`, `total` or `estimate`,
+regardless of case. It also preserves totals such as `max_tokens`, `prompt_tokens`
+and `completion_tokens`. The client still checks the value for secrets. For
+example, it keeps `token_budget: 640000` and redacts a key placed in that field.
 
 The high-entropy rule deliberately does **not** fire on a line that looks like a lock-file integrity hash. Without that exemption the first real diff sent would arrive as mostly placeholders, and the answer would be wrong in a way no ordinary test catches. This catalog has no `uv.lock`. `test_a_long_repository_path_survives_redaction` keeps a long path from being shredded.
 

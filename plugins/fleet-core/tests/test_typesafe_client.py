@@ -144,6 +144,12 @@ def _ask(**kwargs: Any):
 # --------------------------------------------------------------------------- #
 
 
+def test_urllib_sends_explicit_user_agent() -> None:
+    calls = []
+    assert _ask(urlopen=_capturing_urlopen(calls=calls)).ok
+    assert calls[0]["headers"]["User-agent"] == "infiquetra-typesafe-client/1.0"
+
+
 def test_urllib_transport_returns_ok_with_the_resolved_model() -> None:
     result = _ask()
     assert result.status == tc.STATUS_OK
@@ -260,6 +266,80 @@ def _sdk_factory(calls: list[dict[str, Any]], body: dict[str, Any] = RECORDED_BO
 # --------------------------------------------------------------------------- #
 # Error paths
 # --------------------------------------------------------------------------- #
+
+
+def test_success_keeps_the_original_serialized_shape() -> None:
+    result = _ask()
+    assert result.ok
+    assert (result.http_status, result.transport_error, result.attempted) == (None, None, True)
+    assert not tc.no_key(result)
+    assert set(result.to_dict()) == {
+        "status", "answers", "model", "transport", "truncation", "usage", "latency_ms", "note",
+    }
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "diagnostics"),
+    [
+        pytest.param(_http_error(403), "error", {"http_status": 403}, id="forbidden"),
+        pytest.param(_http_error(503), "error", {"http_status": 503}, id="unavailable"),
+        pytest.param(urllib.error.URLError(ConnectionRefusedError("private detail")),
+                     "error", {"transport_error": "ConnectionRefusedError"}, id="refused"),
+        pytest.param(urllib.error.URLError("private detail"), "error",
+                     {"transport_error": "URLError"}, id="no-cause"),
+        pytest.param(TimeoutError("private detail"), "timeout",
+                     {"transport_error": "TimeoutError"}, id="timeout"),
+        pytest.param(ValueError("private detail"), "error",
+                     {"transport_error": "ValueError"}, id="unexpected"),
+    ],
+)
+def test_transport_diagnostics(error, status, diagnostics) -> None:
+    result = _ask(urlopen=_raising_urlopen(error), max_attempts=1)
+    assert result.status == status
+    assert result.attempted is True
+    assert not tc.no_key(result)
+    assert result.http_status == diagnostics.get("http_status")
+    assert result.transport_error == diagnostics.get("transport_error")
+    record = result.to_dict()
+    assert "private detail" not in json.dumps(record)
+    fields = {"http_status", "transport_error", "attempted"}
+    assert {k: record[k] for k in fields & record.keys()} == diagnostics
+
+
+@pytest.mark.parametrize("name", ["VendorConnectionError", "VendorFailure"])
+def test_sdk_preserves_vendor_exception_class(monkeypatch, name) -> None:
+    monkeypatch.setattr(tc, "sdk_available", lambda: True)
+
+    def fail(*args, **kwargs):
+        raise type(name, (Exception,), {})("private detail")
+
+    monkeypatch.setattr(_FakeSdkClient, "system_one", fail)
+    result = _ask(transport="sdk", sdk_client_factory=_sdk_factory([]), max_attempts=1)
+    assert result.status == "error"
+    assert result.http_status is None
+    assert result.transport_error == name
+    assert "private detail" not in json.dumps(result.to_dict())
+
+
+@pytest.mark.parametrize("name", ["invalid name", "9Error", "A" * 65], ids=["space", "digit", "long"])
+def test_invalid_transport_class_is_dropped(name) -> None:
+    cause = type(name, (Exception,), {})("private detail")
+    result = _ask(urlopen=_raising_urlopen(urllib.error.URLError(cause)), max_attempts=1)
+    assert result.status == "error"
+    assert result.transport_error is None
+    assert "transport_error" not in result.to_dict()
+
+
+def test_no_request_distinguishes_missing_key_from_configuration_error() -> None:
+    missing = _ask(getenv=lambda _: None)
+    invalid = _ask(transport="unknown")
+    for result in (missing, invalid):
+        assert result.status == "error"
+        assert result.attempted is False
+        assert result.to_dict()["attempted"] is False
+        assert result.http_status is result.transport_error is None
+    assert tc.no_key(missing)
+    assert not tc.no_key(invalid)
 
 
 @pytest.mark.parametrize("status", [400, 401, 422])
@@ -531,6 +611,57 @@ def test_genuine_secret_key_names_are_still_caught(key: str) -> None:
     assert tc.redact({key: "supersecretvalue"})[key] == tc.REDACTION_PLACEHOLDER
 
 
+def test_prepare_state_preserves_token_metrics_and_assignments() -> None:
+    suffixes = (
+        "count", "counts", "delta", "deltas", "budget", "usage", "limit", "limits",
+        "cost", "rate", "window", "total", "estimate",
+    )
+    keys = [f"token_{suffix}" for suffix in suffixes]
+    keys.extend(["TOKEN-BUDGET", "max_tokens", "prompt_tokens", "completion_tokens"])
+    state = {
+        "usage": dict.fromkeys(keys, 640000),
+        "lines": [f"{key}: 640000" for key in keys] + [
+            "let token_delta = previous_total - current_total;",
+            '"token_budget": "640000"',
+        ],
+    }
+    assert tc.prepare_state(state, QUESTIONS).state == state
+
+
+def test_prepare_state_redacts_credentials_beside_token_counts() -> None:
+    keys = (
+        "access_token", "refresh_token", "api_token", "auth_token", "bearer_token",
+        "csrf_token", "id_token", "session_token", "secret_token", "tap_token",
+        "github_token", "bot_token", "HOMEBREW_TAP_TOKEN", "token", "token_budget_secret",
+    )
+    state = {
+        "fields": dict.fromkeys(keys, "privatevalue"),
+        "lines": [f"token_counts: 640000, {key}=privatevalue" for key in keys],
+    }
+    clean = tc.prepare_state(state, QUESTIONS).state
+    assert clean["fields"] == dict.fromkeys(keys, tc.REDACTION_PLACEHOLDER)
+    for line in clean["lines"]:
+        assert "privatevalue" not in line
+        assert tc.REDACTION_PLACEHOLDER in line
+        assert "token_counts: 640000" in line
+    for line in (
+        "token_delta=access_token=privatevalue",
+        "token_usage: 123456&bot_token=privatevalue",
+        "access_tokens: privatevalue",
+    ):
+        assert "privatevalue" not in tc.redact_text(line)
+
+
+def test_metric_exemption_never_disables_value_redaction() -> None:
+    key = "sk-" + "x" * 24
+    state = {"token_budget": key, "line": f"token_budget: {key}", "token_usage": 42}
+    clean = tc.prepare_state(state, QUESTIONS).state
+    assert clean["token_budget"] == tc.REDACTION_PLACEHOLDER
+    assert key not in clean["line"]
+    assert tc.REDACTION_PLACEHOLDER in clean["line"]
+    assert clean["token_usage"] == 42
+
+
 def test_redaction_of_a_large_state_completes_promptly() -> None:
     """A guard against catastrophic backtracking in the credential patterns.
 
@@ -545,6 +676,16 @@ def test_redaction_of_a_large_state_completes_promptly() -> None:
     started = _time.monotonic()
     tc.redact(payload)
     assert _time.monotonic() - started < 10.0
+
+
+def test_half_million_character_token_assignment_is_bounded() -> None:
+    import time
+
+    payload = "token_delta = ".ljust(500_000, "q")
+    started = time.monotonic()
+    clean = tc.redact(payload)
+    assert time.monotonic() - started < 5.0
+    assert clean == payload
 
 
 def test_redaction_is_on_the_only_path_to_a_transport() -> None:

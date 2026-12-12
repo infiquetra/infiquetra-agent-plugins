@@ -80,9 +80,6 @@ LANGUAGES = (
     "none",
 )
 QUESTION_KEYS = {"id", "lens", "kind", "options", "examples", "not_for", "when", "piece"}
-_NO_KEY_NOTE = (
-    f"{typesafe_client.KEY_ENV} is not set in the environment; no request was attempted"
-)
 
 
 class SweepInputError(ValueError):
@@ -127,6 +124,7 @@ def sweep(
     pending: list[dict[str, Any]] = []
     spend = Decimal(0)
     seconds = Decimal(0)
+    requests = 0
     stopped = False
     last_model = ""
 
@@ -152,11 +150,16 @@ def sweep(
                 degraded.extend(_mark("spend", piece["id"], question["id"]) for question in group)
                 continue
             result = _call(caller, state, mapping, store, getenv, urlopen)
+            requests += int(getattr(result, "attempted", True))
             seconds += Decimal(int(getattr(result, "latency_ms", 0) or 0)) / Decimal(1000)
             if not _ok(result):
-                note = str(getattr(result, "note", "") or "")
-                reason = "no-key" if note == _NO_KEY_NOTE else "classifier"
-                return _payload([], [{"reason": reason}], True, "", spend, seconds)
+                failure = {
+                    "reason": "no-key" if typesafe_client.no_key(result) else "classifier",
+                    "request": getattr(result, "status", typesafe_client.STATUS_ERROR),
+                    "http_status": getattr(result, "http_status", None),
+                    "transport_error": getattr(result, "transport_error", None),
+                }
+                return _payload([], [failure], True, "", spend, seconds, requests)
             last_model = str(getattr(result, "model", "") or "") or last_model
             cost, unpriced = _live_cost(result, prices)
             spend += cost
@@ -181,7 +184,7 @@ def sweep(
             kwargs["directory"] = log_dir
         jev_log.record_verdict(**kwargs)
     model = items[0]["classifier"]["model"] if items else last_model
-    return _payload(items, degraded, False, model, spend, seconds)
+    return _payload(items, degraded, False, model, spend, seconds, requests)
 
 
 def _call(ask, state, questions, cache_dir, getenv, urlopen):
@@ -508,11 +511,12 @@ def _number(value: Decimal) -> float:
     return float(value.quantize(Decimal("0.000001")))
 
 
-def _payload(items, degraded, failed, model, spend, seconds) -> dict[str, Any]:
+def _payload(items, degraded, failed, model, spend, seconds, requests) -> dict[str, Any]:
     return {
         "items": items,
         "degraded": degraded,
         "failed": failed,
+        "requests": requests,
         "model": model,
         "spend": format(spend, "f"),
         "seconds": format(seconds, "f"),

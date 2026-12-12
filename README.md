@@ -123,7 +123,7 @@ The record of the work, in the order a new reader should take it:
 | [`plugins/brainstorm/`](plugins/brainstorm/README.md) | `0.2.0` | Pressure-tests one chosen idea into a right-sized requirements document | Claude, Codex, Muse, 1 skill |
 | [`plugins/deploy/`](plugins/deploy/README.md) | `0.2.6` | Tag-promotion deployment operations for Infiquetra repositories | Claude, Codex, Muse, 1 skill |
 | [`plugins/eval-driven-dev/`](plugins/eval-driven-dev/README.md) | `0.1.0` | Evaluation split checks, judge calibration, and model routing sweeps | Claude, Codex, Muse, 2 skills |
-| [`plugins/fleet-core/`](plugins/fleet-core/README.md) | `0.37.0` | Shared staffing, tier resolution, retries, run intent, TypeSafe judgments, and Langfuse | Build-time library |
+| [`plugins/fleet-core/`](plugins/fleet-core/README.md) | `0.37.1` | Shared staffing, tier resolution, retries, run intent, TypeSafe judgments, and Langfuse | Build-time library |
 | [`plugins/home-lab-ops/`](plugins/home-lab-ops/README.md) | `1.4.0` | Proxmox VE cluster operations, Ansible pre-flight validation, Ceph management,… | Claude, Codex, Muse, 6 skills |
 | [`plugins/ideate/`](plugins/ideate/README.md) | `0.2.0` | Grounded ideation and research with verified primary sources | Claude, Codex, Muse, 2 skills |
 | [`plugins/investigate/`](plugins/investigate/README.md) | `0.2.0` | Finds the root cause of a bug or failure before any fix | Claude, Codex, Muse, 1 skill |
@@ -131,7 +131,7 @@ The record of the work, in the order a new reader should take it:
 | [`plugins/mission-control/`](plugins/mission-control/README.md) | `2.23.0` | Issues, labels, fields, and metrics for 17 per-project boards (#4 and #10–#25) | Claude, Codex, Muse, 3 skills |
 | [`plugins/mobile-garmin-connectiq/`](plugins/mobile-garmin-connectiq/README.md) | `0.1.0` | Monkey C typing, memory and AMOLED burn-in guidance for Garmin Connect IQ, with an offline manifest checker | Claude, Codex, Muse, 1 skill |
 | [`plugins/plan/`](plugins/plan/README.md) | `0.2.1` | Lightweight planning package: guidelines for breaking work into verifiable units | Claude, Codex, Muse, 1 skill |
-| [`plugins/reviews/`](plugins/reviews/README.md) | `0.5.0` | Standalone code review, security review, document rubrics, visual review, and review-tool setup | Claude, Codex, Muse, 5 skills |
+| [`plugins/reviews/`](plugins/reviews/README.md) | `0.5.1` | Standalone code review, security review, document rubrics, visual review, and review-tool setup | Claude, Codex, Muse, 5 skills |
 | [`plugins/rust-native-ffi/`](plugins/rust-native-ffi/README.md) | `0.1.0` | Rust panic boundaries, deterministic simulation, and native cockpit layout and performance | Claude, Codex, Muse, 2 skills |
 | [`plugins/strategy/`](plugins/strategy/README.md) | `0.1.1` | Maintains the repository root STRATEGY.md | Claude, Codex, Muse, 1 skill |
 | [`plugins/unifi/`](plugins/unifi/README.md) | `2.0.8` | Portable UniFi Network and Protect package: two Agent Skills with their bundled Python… | Claude, Codex, Muse, 2 skills |

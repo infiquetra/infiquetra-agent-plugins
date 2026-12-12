@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.5.1] - 2026-12-12
+
+### Fixed
+
+- Bundle Fleet Core 0.37.1 for explicit request identification and token
+  accounting in review inputs.
+- Record Jev sweep and consequence request counts, failures, missing keys,
+  response codes and exception classes in `review-run.json` under `jev_degraded`.
+  A failed request leaves the reviewer's reproduced consequence in force.
+  Older packets report unknown sweep counts.
+
 ## [0.5.0] - 2026-12-02
 
 - Consolidate document readiness into five idea lenses, five spec lenses and four core issue lenses. Record evidence using `PASS`, `REVISE_WITH_QUOTE` and `BLOCK` on both review writers. Numeric `--score` calls remain available.
