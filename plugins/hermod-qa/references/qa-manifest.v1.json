@@ -1,0 +1,477 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/infiquetra/team-hermod/blob/main/schemas/qa-manifest.v1.json",
+  "title": "team-hermod .qa/manifest.yaml, version 1",
+  "description": "The repository contract team-hermod reads before testing an Infiquetra repository. Specification: docs/contracts/qa-manifest-spec.md. This schema is necessary but not sufficient: tools/cartographer/manifest_validator.py also enforces the exact nonprod host allowlist, cross references, YAML safety and secret checks.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "repository",
+    "project_board",
+    "surfaces",
+    "environments",
+    "auth_strategy",
+    "personas",
+    "domain_invariants",
+    "seed_reset",
+    "critical_journeys",
+    "budgets",
+    "eval_corpora"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "Manifest contract version. Only 1 exists.",
+      "const": 1
+    },
+    "repository": {
+      "description": "The repository this manifest describes, as owner/name. team-hermod tests Infiquetra repositories only.",
+      "type": "string",
+      "maxLength": 111,
+      "pattern": "^infiquetra/(?!\\.{1,2}$)[A-Za-z0-9._-]{1,100}$"
+    },
+    "project_board": {
+      "description": "The GitHub Projects board that owns the repository, from infiquetra-sdlc config/project-mappings.json. null when unknown; needs_info then says so.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["number", "key"],
+          "properties": {
+            "number": {"type": "integer", "minimum": 1, "maximum": 100000},
+            "key": {"$ref": "#/$defs/slug"}
+          }
+        }
+      ]
+    },
+    "surfaces": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {"$ref": "#/$defs/surface"}
+    },
+    "environments": {
+      "description": "Nonprod is the only environment a manifest may name. There is no prod or staging key.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nonprod"],
+      "properties": {
+        "nonprod": {"$ref": "#/$defs/nonprodEnvironment"}
+      }
+    },
+    "auth_strategy": {
+      "description": "How personas sign in during a run.",
+      "enum": ["roles_anywhere_cognito", "ses_sqs_magic_link", "storage_state", "none"]
+    },
+    "personas": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 24,
+      "items": {"$ref": "#/$defs/persona"}
+    },
+    "domain_invariants": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {"$ref": "#/$defs/invariant"}
+    },
+    "seed_reset": {"$ref": "#/$defs/seedReset"},
+    "critical_journeys": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": {"$ref": "#/$defs/journey"}
+    },
+    "budgets": {"$ref": "#/$defs/budgets"},
+    "eval_corpora": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {"$ref": "#/$defs/evalCorpus"}
+    },
+    "needs_info": {
+      "description": "What the manifest could not settle. A cold-start manifest lists each gap here instead of guessing.",
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["field", "reason"],
+        "properties": {
+          "field": {"type": "string", "maxLength": 80, "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_-]+)*$"},
+          "reason": {"$ref": "#/$defs/text"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "slug": {
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "repoPath": {
+      "description": "A path inside the repository: relative, no '.' or '..' segments, no backslash. '.' means the repository root.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^(?:\\.|(?!/)(?!(?:.*/)?\\.{1,2}(?:/|$))[A-Za-z0-9._@+-]+(?:/[A-Za-z0-9._@+-]+)*)$"
+    },
+    "hostname": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$",
+      "description": "A lowercase DNS name. Left of the registrable domain it must carry a nonprod marker word (nonprod, dev, qa, test, sandbox, uat) and no production word (prod, production, prd, live). The validator also requires the exact allowlist.",
+      "allOf": [
+        {"pattern": "^(?=[a-z0-9.-]{1,253}$)(?:[a-z0-9.-]*[.-])?(?:nonprod|dev|qa|test|sandbox|uat)(?:-[a-z0-9-]*)?(?:\\.[a-z0-9-]+){2,}$"},
+        {"not": {"pattern": "^(?=[a-z0-9.-]{1,253}$)(?:[a-z0-9.-]*[.-])?(?:prod|production|prd|live)(?:-[a-z0-9-]*)?(?:\\.[a-z0-9-]+){2,}$"}}
+      ]
+    },
+    "httpsUrl": {
+      "description": "An https URL with a lowercase host and an optional plain path. No user info, port, query or fragment. The host follows the hostname marker rules.",
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^https://[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?:/[A-Za-z0-9._~-]+)*/?$",
+      "allOf": [
+        {"pattern": "^https://(?=[a-z0-9.-]{1,253}(?:/|$))(?:[a-z0-9.-]*[.-])?(?:nonprod|dev|qa|test|sandbox|uat)(?:-[a-z0-9-]*)?(?:\\.[a-z0-9-]+){2,}(?:/|$)"},
+        {"not": {"pattern": "^https://(?=[a-z0-9.-]{1,253}(?:/|$))(?:[a-z0-9.-]*[.-])?(?:prod|production|prd|live)(?:-[a-z0-9-]*)?(?:\\.[a-z0-9-]+){2,}(?:/|$)"}}
+      ]
+    },
+    "urlPath": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^(?!.*/\\.{1,2}(?:/|$))/(?:[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*/?)?$"
+    },
+    "benchTag": {
+      "description": "One of the twelve canonical bench tags in docs/intake/verify-handoff-contract.md.",
+      "enum": [
+        "env:web-box",
+        "env:linux-runner",
+        "env:aws-nonprod",
+        "env:ios-sim",
+        "env:ios-device",
+        "env:ipados-device",
+        "env:android-pixel",
+        "env:mac-safari",
+        "env:audio-mic",
+        "env:macos-intel",
+        "env:liquid-visual",
+        "env:utm-macos"
+      ]
+    },
+    "runtime": {
+      "enum": ["browser", "http", "host-native", "offline", "simulator", "vm-guest", "physical-device"]
+    },
+    "target": {
+      "description": "One bench tag and how it is exercised. Physical-only tags take only the physical-device runtime: a Simulator never satisfies them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bench_tag", "runtime"],
+      "properties": {
+        "bench_tag": {"$ref": "#/$defs/benchTag"},
+        "runtime": {"$ref": "#/$defs/runtime"}
+      },
+      "allOf": [
+        {
+          "if": {"required": ["bench_tag"], "properties": {"bench_tag": {"enum": ["env:ios-device", "env:ipados-device", "env:android-pixel", "env:audio-mic", "env:macos-intel"]}}},
+          "then": {"properties": {"runtime": {"const": "physical-device"}}}
+        },
+        {
+          "if": {"required": ["bench_tag"], "properties": {"bench_tag": {"enum": ["env:web-box", "env:mac-safari"]}}},
+          "then": {"properties": {"runtime": {"const": "browser"}}}
+        },
+        {
+          "if": {"required": ["bench_tag"], "properties": {"bench_tag": {"const": "env:linux-runner"}}},
+          "then": {"properties": {"runtime": {"enum": ["host-native", "http", "offline"]}}}
+        },
+        {
+          "if": {"required": ["bench_tag"], "properties": {"bench_tag": {"const": "env:aws-nonprod"}}},
+          "then": {"properties": {"runtime": {"const": "http"}}}
+        },
+        {
+          "if": {"required": ["bench_tag"], "properties": {"bench_tag": {"enum": ["env:ios-sim", "env:liquid-visual"]}}},
+          "then": {"properties": {"runtime": {"const": "simulator"}}}
+        },
+        {
+          "if": {"required": ["bench_tag"], "properties": {"bench_tag": {"const": "env:utm-macos"}}},
+          "then": {"properties": {"runtime": {"const": "vm-guest"}}}
+        }
+      ]
+    },
+    "surface": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "archetype", "targets"],
+      "properties": {
+        "id": {"$ref": "#/$defs/slug"},
+        "archetype": {
+          "enum": [
+            "web",
+            "api",
+            "ios",
+            "ipados",
+            "android",
+            "wearos",
+            "garmin-ciq",
+            "macos-gpui",
+            "tui-cli",
+            "bevy-game",
+            "unity-game",
+            "voice-audio",
+            "vision-ai",
+            "llm-eval",
+            "library-contract"
+          ]
+        },
+        "path": {"$ref": "#/$defs/repoPath"},
+        "targets": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {"$ref": "#/$defs/target"}
+        },
+        "notes": {"$ref": "#/$defs/text"}
+      }
+    },
+    "nonprodEnvironment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tier"],
+      "properties": {
+        "tier": {
+          "description": "The explicit nonprod marker. Any other value is refused.",
+          "const": "nonprod"
+        },
+        "base_url": {"$ref": "#/$defs/httpsUrl"},
+        "api_base_url": {"$ref": "#/$defs/httpsUrl"},
+        "hosts": {
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/hostname"}
+        }
+      }
+    },
+    "persona": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "authenticated"],
+      "properties": {
+        "id": {"$ref": "#/$defs/slug"},
+        "name": {"$ref": "#/$defs/label"},
+        "role": {"$ref": "#/$defs/label"},
+        "authenticated": {"type": "boolean"},
+        "surfaces": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/slug"}
+        },
+        "notes": {"$ref": "#/$defs/text"}
+      }
+    },
+    "invariant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "statement"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^INV-[0-9]{2,4}$"},
+        "statement": {"$ref": "#/$defs/text"},
+        "surfaces": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/slug"}
+        },
+        "source": {"$ref": "#/$defs/label"}
+      }
+    },
+    "taskName": {
+      "description": "A reset task name: lowercase words joined by ':', '_' or '-', containing a seed, reset or reseed word and no prod, production, prd, live, deploy, release or publish word. Never a command line.",
+      "type": "string",
+      "pattern": "^(?=.{3,64}$)(?=(?:.*[:_-])?(?:seed|reset|reseed)(?:[:_-]|$))(?!(?:.*[:_-])?(?:prod|production|prd|live|deploy|release|publish)(?:[:_-]|$))[a-z][a-z0-9]*(?:[:_-][a-z0-9]+)*$"
+    },
+    "seedReset": {
+      "description": "Declarative reset steps only. There is no command, cmd, shell or script-body field: each preset maps to a pinned argv template in tools/cartographer/__init__.py.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["steps"],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {"$ref": "#/$defs/seedResetStep"}
+        }
+      }
+    },
+    "seedResetStep": {
+      "type": "object",
+      "required": ["preset"],
+      "propertyNames": {
+        "enum": ["preset", "namespace_prefix", "package_manager", "script", "target", "recipe", "task", "workdir"]
+      },
+      "properties": {
+        "preset": {"enum": ["fixture-registry", "npm-script", "make-target", "just-recipe", "cargo-xtask"]}
+      },
+      "allOf": [
+        {
+          "if": {"required": ["preset"], "properties": {"preset": {"const": "fixture-registry"}}},
+          "then": {
+            "additionalProperties": false,
+            "required": ["preset", "namespace_prefix"],
+            "properties": {
+              "preset": true,
+              "namespace_prefix": {"type": "string", "maxLength": 40, "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+){0,5}$"}
+            }
+          }
+        },
+        {
+          "if": {"required": ["preset"], "properties": {"preset": {"const": "npm-script"}}},
+          "then": {
+            "additionalProperties": false,
+            "required": ["preset", "package_manager", "script"],
+            "properties": {
+              "preset": true,
+              "package_manager": {"enum": ["npm", "pnpm", "yarn"]},
+              "script": {"$ref": "#/$defs/taskName"},
+              "workdir": {"$ref": "#/$defs/repoPath"}
+            }
+          }
+        },
+        {
+          "if": {"required": ["preset"], "properties": {"preset": {"const": "make-target"}}},
+          "then": {
+            "additionalProperties": false,
+            "required": ["preset", "target"],
+            "properties": {
+              "preset": true,
+              "target": {"$ref": "#/$defs/taskName"},
+              "workdir": {"$ref": "#/$defs/repoPath"}
+            }
+          }
+        },
+        {
+          "if": {"required": ["preset"], "properties": {"preset": {"const": "just-recipe"}}},
+          "then": {
+            "additionalProperties": false,
+            "required": ["preset", "recipe"],
+            "properties": {
+              "preset": true,
+              "recipe": {"$ref": "#/$defs/taskName"},
+              "workdir": {"$ref": "#/$defs/repoPath"}
+            }
+          }
+        },
+        {
+          "if": {"required": ["preset"], "properties": {"preset": {"const": "cargo-xtask"}}},
+          "then": {
+            "additionalProperties": false,
+            "required": ["preset", "task"],
+            "properties": {
+              "preset": true,
+              "task": {"$ref": "#/$defs/taskName"},
+              "workdir": {"$ref": "#/$defs/repoPath"}
+            }
+          }
+        }
+      ]
+    },
+    "journey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "tier", "persona", "surface", "bench_tag", "steps", "expected"],
+      "properties": {
+        "id": {"type": "string", "maxLength": 40, "pattern": "^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+){0,4}$"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[^\\u0000-\\u001f\\u007f]+$"},
+        "tier": {"enum": [1, 2, 3]},
+        "persona": {"$ref": "#/$defs/slug"},
+        "surface": {"$ref": "#/$defs/slug"},
+        "bench_tag": {"$ref": "#/$defs/benchTag"},
+        "start_path": {"$ref": "#/$defs/urlPath"},
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 30,
+          "items": {"$ref": "#/$defs/text"}
+        },
+        "expected": {"$ref": "#/$defs/text"}
+      }
+    },
+    "budgets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cwv": {
+          "description": "Core Web Vitals pass bars.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "lcp_ms": {"type": "integer", "minimum": 1, "maximum": 60000},
+            "inp_ms": {"type": "integer", "minimum": 1, "maximum": 60000},
+            "cls": {"type": "number", "minimum": 0, "maximum": 1}
+          }
+        },
+        "a11y": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["wcag"],
+          "properties": {
+            "wcag": {"enum": ["2.2-A", "2.2-AA", "2.2-AAA"]},
+            "max_serious_violations": {"type": "integer", "minimum": 0, "maximum": 10000}
+          }
+        },
+        "fps": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min_fps"],
+          "properties": {
+            "min_fps": {"type": "integer", "minimum": 1, "maximum": 1000},
+            "p95_frame_ms": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000}
+          }
+        },
+        "mos": {
+          "description": "Mean opinion score floor, 1 to 5.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min_mos"],
+          "properties": {
+            "min_mos": {"type": "number", "minimum": 1, "maximum": 5}
+          }
+        },
+        "wer": {
+          "description": "Word error rate ceiling, 0 to 1.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["max_wer"],
+          "properties": {
+            "max_wer": {"type": "number", "minimum": 0, "maximum": 1}
+          }
+        }
+      }
+    },
+    "evalCorpus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "path"],
+      "properties": {
+        "id": {"$ref": "#/$defs/slug"},
+        "kind": {"enum": ["audio", "image", "video", "text", "llm-prompts"]},
+        "path": {"$ref": "#/$defs/repoPath"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "metric": {"enum": ["wer", "mos", "accuracy", "pass-rate"]}
+      }
+    }
+  }
+}

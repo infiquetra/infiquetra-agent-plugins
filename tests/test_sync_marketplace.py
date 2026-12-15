@@ -429,6 +429,7 @@ class MuseApplicablePackageTests(MuseStagingCase):
                 "brainstorm",
                 "deploy",
                 "eval-driven-dev",
+                "hermod-qa",
                 "home-lab-ops",
                 "ideate",
                 "investigate",

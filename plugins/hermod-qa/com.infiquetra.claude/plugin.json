@@ -1,0 +1,15 @@
+{
+  "name": "hermod-qa",
+  "version": "0.1.0",
+  "description": "Claude client extension for hermod-qa: the /qa-onboard, /qa-dispatch and /qa-repro commands.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+  "keywords": [
+    "qa-onboard",
+    "qa-dispatch",
+    "qa-repro"
+  ]
+}

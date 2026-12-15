@@ -83,6 +83,17 @@
       }
     },
     {
+      "name": "hermod-qa",
+      "source": {
+        "source": "local",
+        "path": "./plugins/hermod-qa"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
       "name": "home-lab-ops",
       "source": {
         "source": "local",

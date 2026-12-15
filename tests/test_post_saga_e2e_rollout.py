@@ -47,6 +47,7 @@ EXPECTED_FULL_PACKAGES = frozenset(
         "deploy",
         "agent-launcher",
         "apple-delivery",
+        "hermod-qa",
     }
 )
 EXPECTED_LEAN_PACKAGES = frozenset(LEAN_PACKAGES)

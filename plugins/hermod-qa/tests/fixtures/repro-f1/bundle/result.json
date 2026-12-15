@@ -1,0 +1,9 @@
+{
+  "finding_id": "F1",
+  "runs": [
+    {"reproduced": true},
+    {"reproduced": true},
+    {"reproduced": true}
+  ],
+  "score": "3/3"
+}
