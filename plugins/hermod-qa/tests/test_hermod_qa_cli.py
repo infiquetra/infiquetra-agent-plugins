@@ -9,8 +9,12 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
+import re
+import shlex
 import shutil
 import socket
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -53,16 +57,60 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket, "create_connection", refuse)
 
 
-class Recorder:
-    """Stands in for subprocess.run; counts calls and returns a chosen exit status."""
+REPORT_ENV = "PLAYWRIGHT_JSON_OUTPUT_NAME"
+ASSERTION = {"message": "Error: expect(locator).toBeVisible() failed"}
 
-    def __init__(self, returncodes: list[int] | None = None) -> None:
+
+def selected_file(argv: list[str]) -> Path:
+    """The file a Playwright file-filter argument names, raw path or ``/^escaped$/`` form."""
+    arg = argv[4]
+    match = re.fullmatch(r"/\^(.*)\$/", arg)
+    return Path(re.sub(r"\\(.)", r"\1", match.group(1)) if match else arg)
+
+
+def playwright_report(entry: Path, statuses: list[str], *, errors: list | None = None) -> dict:
+    """A Playwright JSON-reporter document for ``entry``: one test per status."""
+    tests = [
+        {"results": [{"status": st, "errors": [ASSERTION] if st == "failed" else []}]}
+        for st in statuses
+    ]
+    spec = {"title": "F", "file": entry.name, "tests": tests}
+    suite = {"title": entry.name, "file": entry.name, "specs": [spec], "suites": []}
+    return {
+        "config": {"rootDir": str(entry.parent)},
+        "suites": [suite] if statuses else [],
+        "errors": errors or [],
+        "stats": {},
+    }
+
+
+class Recorder:
+    """Stands in for subprocess.run like Playwright would: an exit status and a JSON report.
+
+    Each outcome is "failed" (an assertion failed, exit 1), "passed" (exit 0), an int (that exit
+    status with no report, like 127 for a missing npx), or a callable taking (argv, kwargs).
+    """
+
+    def __init__(self, outcomes: list | None = None) -> None:
         self.calls: list[dict[str, object]] = []
-        self.returncodes = returncodes or [1, 1, 1]
+        self.outcomes = outcomes or ["failed", "failed", "failed"]
 
     def __call__(self, argv: list[str], **kwargs: object) -> SimpleNamespace:
         self.calls.append({"argv": argv, **kwargs})
-        return SimpleNamespace(returncode=self.returncodes[len(self.calls) - 1])
+        outcome = self.outcomes[len(self.calls) - 1]
+        if callable(outcome):
+            return outcome(argv, kwargs)
+        if isinstance(outcome, int):
+            return SimpleNamespace(returncode=outcome, stdout=b"", stderr=b"npx: not found\n")
+        report_path = _dict_get(kwargs.get("env"), REPORT_ENV)
+        if report_path:
+            report = playwright_report(selected_file(argv), [outcome])
+            Path(report_path).write_text(json.dumps(report), encoding="utf-8")
+        return SimpleNamespace(returncode=1 if outcome == "failed" else 0, stdout=b"", stderr=b"")
+
+
+def _dict_get(value: object, key: str) -> str | None:
+    return value.get(key) if isinstance(value, dict) else None
 
 
 def run(argv: list[str], env: dict[str, str] | None = None, runner: Recorder | None = None):
@@ -170,72 +218,110 @@ def test_team_hermod_signed_fixture_verifies(tmp_path: Path, capsys) -> None:
     assert "OK: 2 files, entry point repro/F1-0a1b2c3d4e5f.spec.ts" in capsys.readouterr().out
 
 
-def test_signed_round_trip_stages_and_runs_three_times(tmp_path: Path, capsys) -> None:
-    bundle = tmp_path / "bundle"
-    (bundle / "repro").mkdir(parents=True)
-    (bundle / "repro" / "F9.spec.ts").write_text("test('F9', async () => {});\n")
-    (bundle / "runs" / "1").mkdir(parents=True)
-    (bundle / "runs" / "1" / "console.txt").write_text("expected heading missing\n")
-    key = cli.SigningKey(FIXTURE_KEY_ID, FIXTURE_KEY)
-    manifest = cli.build_signed_manifest(
+GIT_ENV = {
+    **os.environ,
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "fixture",
+    "GIT_AUTHOR_EMAIL": "fixture@example.test",
+    "GIT_COMMITTER_NAME": "fixture",
+    "GIT_COMMITTER_EMAIL": "fixture@example.test",
+}
+THREE_OF_THREE = {"finding_id": "F9", "runs": [{"reproduced": True}] * 3, "score": "3/3"}
+REPO_ORIGIN = "tests/regression/hermod/F9/"
+S3_ORIGIN = "s3://infiquetra-qa-artifacts-477152411873/repro/F9/run-1/"
+ENTRY = "repro/F9.spec.ts"
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=repo, env=GIT_ENV, check=True, capture_output=True)
+
+
+def make_bundle(root: Path, result: dict | str | None = THREE_OF_THREE) -> Path:
+    (root / "repro").mkdir(parents=True)
+    (root / ENTRY).write_text("test('F9', async () => {});\n")
+    (root / "runs" / "1").mkdir(parents=True)
+    (root / "runs" / "1" / "console.txt").write_text("expected heading missing\n")
+    if result is not None:
+        text = json.dumps(result) if isinstance(result, dict) else result
+        (root / "result.json").write_text(text)
+    return root
+
+
+def sign(bundle: Path, source_uri: str) -> dict:
+    return cli.build_signed_manifest(
         bundle,
-        "repro/F9.spec.ts",
-        "tests/regression/hermod/F9/",
-        key,
+        ENTRY,
+        source_uri,
+        cli.SigningKey(FIXTURE_KEY_ID, FIXTURE_KEY),
         build="b",
         persona="p",
         model="m",
         run_label="elli-r2",
         captured_at="2026-12-15T00:00:00+00:00",
     )
-    manifest_path = write(tmp_path / "manifest.json", manifest)
-    staging = tmp_path / "staging"
 
-    assert run(["repro", "verify", str(manifest_path), "--bundle", str(bundle)]) == 0
-    runner = Recorder([1, 1, 1])
-    status = run(
-        [
-            "repro",
-            "run",
-            str(manifest_path),
-            "--bundle",
-            str(bundle),
-            "--into",
-            str(staging),
-            "--cwd",
-            str(tmp_path),
-        ],
-        runner=runner,
-    )
+
+def repo_bundle(tmp_path: Path, *, commit: bool = True) -> tuple[Path, Path, Path]:
+    """A repro bundle held in a Git checkout at its signed tests/ origin."""
+    repo = tmp_path / "repo"
+    repo.mkdir(parents=True)
+    git(repo, "init", "-q")
+    bundle = make_bundle(repo / REPO_ORIGIN.rstrip("/"))
+    manifest_path = write(tmp_path / "manifest.json", sign(bundle, REPO_ORIGIN))
+    if commit:
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "repro")
+    return repo, bundle, manifest_path
+
+
+def s3_bundle(tmp_path: Path, result: dict | str | None = THREE_OF_THREE) -> tuple[Path, Path]:
+    """A repro bundle downloaded from the trusted bucket, with its result file."""
+    bundle = make_bundle(tmp_path / "bundle", result)
+    return bundle, write(tmp_path / "manifest.json", sign(bundle, S3_ORIGIN))
+
+
+def repro(
+    cmd: str,
+    manifest_path: Path,
+    bundle: Path,
+    staging: Path | None = None,
+    cwd: Path | None = None,
+    *,
+    runner: Recorder | None = None,
+    env: dict[str, str] | None = None,
+) -> int:
+    argv = ["repro", cmd, str(manifest_path), "--bundle", str(bundle)]
+    if cmd != "verify":
+        argv += ["--into", str(staging), "--cwd", str(cwd)]
+    return run(argv, env=env, runner=runner)
+
+
+def test_signed_round_trip_stages_and_runs_three_times(tmp_path: Path, capsys) -> None:
+    repo, bundle, manifest_path = repo_bundle(tmp_path)
+    staging = repo / "tests" / "hermod-repro" / "F9"
+
+    assert repro("verify", manifest_path, bundle) == 0
+    runner = Recorder(["failed", "failed", "failed"])
+    status = repro("run", manifest_path, bundle, staging, repo, runner=runner)
     out = capsys.readouterr().out
     assert status == 1  # the defect reproduced: the fail-first state
     assert "score 3/3 reproduced" in out
-    for path in ("repro/F9.spec.ts", "runs/1/console.txt"):
+    for path in (ENTRY, "runs/1/console.txt", "result.json"):
         assert (staging / path).read_bytes() == (bundle / path).read_bytes()
     assert len(runner.calls) == 3
     call = runner.calls[0]
     assert call["argv"][:4] == ["npx", "--no-install", "playwright", "test"]
-    assert call["argv"][4] == str((staging / "repro" / "F9.spec.ts").resolve())
-    assert call["cwd"] == str(tmp_path)
+    assert selected_file(call["argv"]) == (staging / ENTRY).resolve()
+    assert "--retries=0" in call["argv"] and "--reporter=json" in call["argv"]
+    assert call["cwd"] == str(repo.resolve())
+    assert call["capture_output"] is True
     env = call["env"]
     assert "HERMOD_REPRO_SIGNING_KEY" not in env and "GITHUB_TOKEN" not in env
     assert env["QA_FIXTURE_PARENT_A_EMAIL"] == ENV["QA_FIXTURE_PARENT_A_EMAIL"]
 
-    fixed = tmp_path / "staging-after-fix"
-    status = run(
-        [
-            "repro",
-            "run",
-            str(manifest_path),
-            "--bundle",
-            str(bundle),
-            "--into",
-            str(fixed),
-            "--cwd",
-            str(tmp_path),
-        ],
-        runner=Recorder([0, 0, 0]),
-    )
+    fixed = repo / "tests" / "hermod-repro" / "F9-after-fix"
+    status = repro("run", manifest_path, bundle, fixed, repo, runner=Recorder(["passed"] * 3))
     assert status == 0
     assert "score 0/3 reproduced" in capsys.readouterr().out
 
@@ -243,14 +329,17 @@ def test_signed_round_trip_stages_and_runs_three_times(tmp_path: Path, capsys) -
 def test_stage_prints_the_fail_first_command(tmp_path: Path, capsys) -> None:
     bundle, manifest_path, manifest = copy_fixture(tmp_path)
     write(manifest_path, manifest)
-    staging = tmp_path / "staging"
-    status = run(
-        ["repro", "stage", str(manifest_path), "--bundle", str(bundle), "--into", str(staging)]
-    )
+    repo = tmp_path / "my repo"  # a space: the printed command must stay one argument per path
+    repo.mkdir()
+    staging = repo / "tests" / "hermod repro" / "F1"
+    assert repro("stage", manifest_path, bundle, staging, repo) == 0
     out = capsys.readouterr().out
-    assert status == 0
     assert "STAGED: 2 verified files" in out
-    assert "fail-first: npx --no-install playwright test" in out
+    command = out.split("fail-first: ", 1)[1].strip()
+    words = shlex.split(command)
+    assert words[:3] == ["cd", str(repo.resolve()), "&&"]
+    assert words[3:7] == ["npx", "--no-install", "playwright", "test"]
+    assert selected_file(words[3:]) == (staging / manifest["entry_point"]).resolve()
     assert sorted(p.relative_to(staging).as_posix() for p in staging.rglob("*") if p.is_file()) == [
         "repro/F1-0a1b2c3d4e5f.spec.ts",
         "result.json",
@@ -359,11 +448,7 @@ def test_missing_or_wrong_signing_key_is_rejected(tmp_path, capsys, env) -> None
     write(manifest_path, manifest)
     staging = tmp_path / "staging"
     runner = Recorder()
-    status = run(
-        ["repro", "run", str(manifest_path), "--bundle", str(bundle), "--into", str(staging)],
-        env=env,
-        runner=runner,
-    )
+    status = repro("run", manifest_path, bundle, staging, tmp_path, runner=runner, env=env)
     assert status == 2
     assert not staging.exists() and runner.calls == []
     err = capsys.readouterr().err
@@ -457,10 +542,7 @@ def test_staging_must_be_empty_outside_the_bundle_and_not_a_symlink(tmp_path, ca
     link.symlink_to(tmp_path / "target", target_is_directory=True)
     for staging in (busy, bundle / "inside", link):
         runner = Recorder()
-        status = run(
-            ["repro", "run", str(manifest_path), "--bundle", str(bundle), "--into", str(staging)],
-            runner=runner,
-        )
+        status = repro("run", manifest_path, bundle, staging, tmp_path, runner=runner)
         assert status == 2 and runner.calls == []
     assert sorted(p.name for p in busy.iterdir()) == ["keep.txt"]
     assert not (bundle / "inside").exists() and not (tmp_path / "target").exists()
@@ -837,3 +919,430 @@ def test_help_answers_for_every_command() -> None:
         with pytest.raises(SystemExit) as exit_info:
             cli.main(argv, environ={})
         assert exit_info.value.code == 0
+
+
+# ------------------------------------------------- review repair (PR #436): one test per finding
+
+
+def tree(root: Path) -> list[str]:
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*")) if root.exists() else []
+
+
+def test_p1_1_a_symlinked_parent_of_the_staging_directory_is_rejected(tmp_path, capsys) -> None:
+    bundle, manifest_path, manifest = copy_fixture(tmp_path)
+    write(manifest_path, manifest)
+    repo, outside = tmp_path / "repo", tmp_path / "outside"
+    repo.mkdir()
+    outside.mkdir()
+    (repo / "tests").symlink_to(outside, target_is_directory=True)
+    runner = Recorder()
+    staging = repo / "tests" / "hermod-repro" / "F1"
+    status = repro("run", manifest_path, bundle, staging, repo, runner=runner)
+    assert status == 2 and runner.calls == []
+    assert "path_traversal" in capsys.readouterr().err
+    assert tree(outside) == [], "nothing may be written through a symlinked parent"
+
+
+def test_p1_1_staging_must_stay_inside_the_repository(tmp_path, capsys) -> None:
+    bundle, manifest_path, manifest = copy_fixture(tmp_path)
+    write(manifest_path, manifest)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for staging in (tmp_path / "elsewhere", repo, repo / "a" / ".." / ".." / "escape"):
+        runner = Recorder()
+        assert repro("run", manifest_path, bundle, staging, repo, runner=runner) == 2
+        assert runner.calls == []
+    assert tree(repo) == [] and not (tmp_path / "elsewhere").exists()
+    assert not (tmp_path / "escape").exists()
+    capsys.readouterr()
+
+
+def test_p1_2_a_tests_origin_outside_a_git_checkout_is_rejected(tmp_path, capsys) -> None:
+    bundle = make_bundle(tmp_path / "loose" / REPO_ORIGIN.rstrip("/"))
+    manifest_path = write(tmp_path / "manifest.json", sign(bundle, REPO_ORIGIN))
+    assert repro("verify", manifest_path, bundle) == 2
+    assert "untrusted_origin" in capsys.readouterr().err
+    assert_rejected_before_staging(tmp_path, bundle, manifest_path, capsys, "untrusted_origin")
+
+
+def test_p1_2_a_tests_origin_must_be_committed_and_unchanged(tmp_path, capsys) -> None:
+    repo, bundle, manifest_path = repo_bundle(tmp_path / "uncommitted", commit=False)
+    assert repro("verify", manifest_path, bundle) == 2
+    assert "untrusted_origin" in capsys.readouterr().err
+
+    repo, bundle, manifest_path = repo_bundle(tmp_path / "edited")
+    (bundle / "runs" / "1" / "console.txt").write_text("edited after the commit\n")
+    write(manifest_path, sign(bundle, REPO_ORIGIN))  # validly re-signed, but not committed
+    assert repro("verify", manifest_path, bundle) == 2
+    assert "differs from the committed file" in capsys.readouterr().err
+
+    repo, bundle, manifest_path = repo_bundle(tmp_path / "elsewhere")
+    moved = repo / "tests" / "regression" / "other"
+    shutil.copytree(bundle, moved)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "copy")
+    assert repro("verify", manifest_path, moved) == 2  # the signed path is not this directory
+    assert "untrusted_origin" in capsys.readouterr().err
+
+    repo, bundle, manifest_path = repo_bundle(tmp_path / "good")
+    assert repro("verify", manifest_path, bundle) == 0
+    capsys.readouterr()
+
+
+def playwright_selects(arg: str, file: Path) -> bool:
+    """Playwright 1.48's file filter: forceRegExp(arg) searched in the absolute file path."""
+    match = re.fullmatch(r"/(.*)/([gi]*)", arg, re.DOTALL)
+    pattern, flags = (match.group(1), match.group(2)) if match else (arg, "gi")
+    return re.search(pattern, file.as_posix(), re.IGNORECASE if "i" in flags else 0) is not None
+
+
+def test_p1_3_the_file_filter_selects_only_the_verified_spec(tmp_path, capsys) -> None:
+    bundle, manifest_path, manifest = copy_fixture(tmp_path)
+    write(manifest_path, manifest)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    runner = Recorder()
+    staging = repo / "tests" / "hermod-repro" / "F1"
+    assert repro("run", manifest_path, bundle, staging, repo, runner=runner) == 1
+    capsys.readouterr()
+    arg = runner.calls[0]["argv"][4]
+    entry = (staging / manifest["entry_point"]).resolve()
+    assert playwright_selects(arg, entry)
+    for sibling in (
+        entry.with_name(entry.name + ".orig.spec.ts"),
+        entry.with_name("x" + entry.name),
+        entry.with_name(entry.name.replace(".spec", "xspec")),
+        entry.with_name(entry.name.upper()),
+        repo / "e2e" / "copy" / entry.relative_to(repo),
+    ):
+        assert not playwright_selects(arg, sibling), sibling
+
+
+@pytest.mark.parametrize("changed_after_run", [1, 2])
+def test_p1_3_staged_files_are_rehashed_before_every_run(tmp_path, capsys, changed_after_run):
+    bundle, manifest_path, manifest = copy_fixture(tmp_path)
+    write(manifest_path, manifest)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    staging = repo / "tests" / "hermod-repro" / "F1"
+
+    def failed_then_tamper(argv, kwargs):
+        result = Recorder(["failed"])(argv, **kwargs)
+        (staging / manifest["entry_point"]).write_text("test('always passes', () => {});\n")
+        return result
+
+    outcomes: list = ["failed", "failed", "failed"]
+    outcomes[changed_after_run - 1] = failed_then_tamper
+    runner = Recorder(outcomes)
+    status = repro("run", manifest_path, bundle, staging, repo, runner=runner)
+    captured = capsys.readouterr()
+    assert status == 3, captured.err
+    assert len(runner.calls) == changed_after_run, "a changed staged file must stop the next run"
+    assert "digest_mismatch" in captured.err and "no score is reported" in captured.err
+    assert "score" not in captured.out
+
+
+@pytest.mark.parametrize(
+    "result",
+    [None, {**THREE_OF_THREE, "score": "0/3"}, {**THREE_OF_THREE, "score": "2/3"}]
+    + [
+        {**THREE_OF_THREE, "runs": [{"reproduced": True}, {"reproduced": False}, {}]},
+        {**THREE_OF_THREE, "runs": [{"reproduced": "true"}] * 3},
+        {"score": "3/3"},
+        "not json",
+        "[1, 2, 3]",
+    ],
+    ids=["absent", "zero", "two", "one-run-failed", "string-true", "no-runs", "text", "list"],
+)
+def test_p1_4_the_bundle_must_record_a_signed_three_of_three(tmp_path, capsys, result) -> None:
+    bundle, manifest_path = s3_bundle(tmp_path, result)
+    assert repro("verify", manifest_path, bundle) == 2
+    assert "not_reproduced" in capsys.readouterr().err
+    assert_rejected_before_staging(tmp_path, bundle, manifest_path, capsys, "not_reproduced")
+
+
+def _halting_outcomes() -> dict[str, object]:
+    def report(statuses, *, errors=None, returncode=1, other_file=False, write_report=True):
+        def outcome(argv, kwargs):
+            entry = selected_file(argv)
+            if other_file:
+                entry = entry.with_name("other.spec.ts")
+            if write_report:
+                data = playwright_report(entry, statuses, errors=errors)
+                Path(kwargs["env"][REPORT_ENV]).write_text(json.dumps(data), encoding="utf-8")
+            stderr = b"Error: Cannot find module '@playwright/test'\n"
+            return SimpleNamespace(returncode=returncode, stdout=b"", stderr=stderr)
+
+        return outcome
+
+    def raises(exc):
+        def outcome(argv, kwargs):
+            raise exc
+
+        return outcome
+
+    no_error = report(["failed"])
+
+    def failed_without_error(argv, kwargs):
+        result = no_error(argv, kwargs)
+        path = Path(kwargs["env"][REPORT_ENV])
+        data = json.loads(path.read_text())
+        data["suites"][0]["specs"][0]["tests"][0]["results"][0]["errors"] = []
+        path.write_text(json.dumps(data))
+        return result
+
+    return {
+        "exit-127": 127,
+        "exit-2-crash": 2,
+        "exit-1-no-report": report([], write_report=False),
+        "global-setup-error": report([], errors=[{"message": "globalSetup failed"}]),
+        "global-error-beside-a-failure": report(["failed"], errors=[{"message": "worker crashed"}]),
+        "exit-127-with-a-stale-failed-report": report(["failed"], returncode=127),
+        "no-test-found": report([]),
+        "timed-out": report(["timedOut"]),
+        "interrupted": report(["interrupted"]),
+        "only-skipped": report(["skipped"], returncode=0),
+        "another-file": report(["failed"], other_file=True),
+        "failed-without-assertion": failed_without_error,
+        "failed-but-exit-0": report(["failed"], returncode=0),
+        "npx-missing": raises(FileNotFoundError(2, "No such file or directory")),
+        "timeout": raises(subprocess.TimeoutExpired(["npx"], 900)),
+    }
+
+
+@pytest.mark.parametrize("name", list(_halting_outcomes()))
+def test_p1_4_setup_failures_halt_and_never_count_as_reproduced(tmp_path, capsys, name) -> None:
+    bundle, manifest_path, manifest = copy_fixture(tmp_path)
+    write(manifest_path, manifest)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    outcome = _halting_outcomes()[name]
+    runner = Recorder([outcome, outcome, outcome])
+    staging = repo / "tests" / "hermod-repro" / "F1"
+    status = repro("run", manifest_path, bundle, staging, repo, runner=runner)
+    captured = capsys.readouterr()
+    assert status == 3, captured.err
+    assert "HALTED" in captured.err and "no score is reported" in captured.err
+    assert "reproduced" not in captured.out and "score" not in captured.out
+    assert len(runner.calls) == 1
+    if name.startswith("exit-127"):
+        assert "missing command" in captured.err  # the exit status alone halts the run
+    if name.startswith("global-error"):
+        assert "outside the test" in captured.err
+
+
+def test_p1_5_every_printed_line_passes_the_redaction_filter(tmp_path, capsys) -> None:
+    # The file name is echoed in each diagnostic; it is redacted like any other text.
+    path = tmp_path / "sessionid=abcdef123.yaml"
+    path.write_text("schema_version: 1\nschema_version: 1\n")
+    assert run(["manifest", "validate", str(path)]) == 1
+    captured = capsys.readouterr()
+    assert "duplicate key" in captured.out
+    assert "abcdef123" not in captured.out + captured.err
+
+
+def test_p1_5_runner_output_is_captured_and_scrubbed(tmp_path, capsys) -> None:
+    bundle, manifest_path, manifest = copy_fixture(tmp_path)
+    write(manifest_path, manifest)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    noisy = (
+        f"Authorization: Bearer abc123\nCookie: session=s3cr3t\n"
+        f'{{"password": "hunter22"}}\nuser {ENV["QA_FIXTURE_PARENT_A_EMAIL"]}\n'
+        f"key {FIXTURE_KEY.hex()}\ngh {ENV['GITHUB_TOKEN']}\nshell /bin/bash\n"
+    ).encode()
+
+    def crash(argv, kwargs):
+        return SimpleNamespace(returncode=2, stdout=noisy, stderr=noisy)
+
+    runner = Recorder([crash])
+    staging = repo / "tests" / "hermod-repro" / "F1"
+    assert repro("run", manifest_path, bundle, staging, repo, runner=runner) == 3
+    captured = capsys.readouterr()
+    shown = captured.out + captured.err
+    assert runner.calls[0]["capture_output"] is True
+    assert "[redacted]" in shown
+    for value in (
+        "abc123",
+        "s3cr3t",
+        "hunter22",
+        ENV["QA_FIXTURE_PARENT_A_EMAIL"],
+        FIXTURE_KEY.hex(),
+        ENV["GITHUB_TOKEN"],
+    ):
+        assert value not in shown, value
+    assert "shell /bin/bash" in shown  # ordinary output is kept
+
+
+@pytest.mark.parametrize("key", ["Bearer abc123", "sessionid=abcdef1", "Cookie: sid=x9y8z7"])
+def test_p1_5_a_duplicate_yaml_key_never_echoes_a_credential(tmp_path, capsys, key) -> None:
+    path = tmp_path / "manifest.yaml"
+    path.write_text(f'schema_version: 1\n"{key}": 1\n"{key}": 2\n')
+    assert run(["manifest", "validate", str(path)]) == 1
+    captured = capsys.readouterr()
+    assert "duplicate key" in captured.out
+    secret = key.split(" ", 1)[-1].split("=", 1)[-1]
+    assert secret not in captured.out + captured.err
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Authorization: Bearer abc123", "Cookie: session=abc", "use sessionid=abcdef1", "Bearer xyz"],
+)
+def test_p1_5_dispatch_refuses_short_bearer_and_cookie_text(tmp_path, capsys, text) -> None:
+    request = engagement()
+    request["notes"] = text
+    path = tmp_path / "request.json"
+    path.write_text(json.dumps(request))
+    assert run(["dispatch", "--request", str(path)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "secret" in captured.err
+    assert text.split()[-1].split("=")[-1] not in captured.err
+
+
+@pytest.mark.parametrize(
+    ("step", "allowed", "reason"),
+    [
+        ("Open app.campps.infiquetra.com/login.", None, "nonprod marker"),
+        ("Open app.prod.campps.infiquetra.com.", frozenset({HOST}), "production marker"),
+        ("Open other.nonprod.example.com.", frozenset({HOST}), "allowlist"),
+        ("Start the app on localhost:3000.", None, "localhost"),
+        ("Start the app on localhost:3000.", frozenset({HOST}), "localhost"),
+        ("Call 127.0.0.1:8080/health.", frozenset({HOST}), "IP address"),
+        ("Call [::1]:8080.", None, "IP address"),
+    ],
+)
+def test_p1_6_bare_hosts_in_manifest_steps_fail_closed(step, allowed, reason) -> None:
+    data = valid_manifest()
+    data["critical_journeys"][0]["steps"] = [step]
+    assert reason in problems(data, allowed=allowed)
+
+
+def test_p1_6_a_public_suffix_is_not_a_nonprod_marker() -> None:
+    for host in ("qa.co.uk", "app.qa.co.uk", "dev.com.au"):
+        assert "nonprod marker" in (cli.host_problem(host, None) or ""), host
+        data = valid_manifest()
+        data["environments"]["nonprod"]["base_url"] = f"https://{host}"
+        assert "nonprod marker" in problems(data)
+    assert cli.host_problem("app.qa.example.co.uk", None) is None
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (lambda r: r.update(urls=["app.campps.infiquetra.com/signup"]), "nonprod"),
+        (lambda r: r.update(urls=[HOST]), "https"),
+        (lambda r: r.update(in_scope="Everything on app.campps.infiquetra.com"), "nonprod"),
+        (lambda r: r.update(in_scope="The dev server at localhost:3000"), "localhost"),
+        (lambda r: r.update(notes="Admin at 10.1.2.3"), "IP address"),
+    ],
+)
+def test_p1_6_dispatch_urls_and_text_must_name_approved_nonprod_targets(change, reason) -> None:
+    request = engagement()
+    change(request)
+    with pytest.raises(cli.RequestRefused, match=reason):
+        cli.build_envelope(request)
+    request = engagement()
+    request["urls"] = [f"https://{HOST}/signup"]
+    with pytest.raises(cli.RequestRefused, match="allowlist"):
+        cli.build_envelope(request, allowed_hosts=frozenset({"other.nonprod.example.com"}))
+
+
+def test_p2_1_a_failed_copy_leaves_no_partial_staging(tmp_path, capsys, monkeypatch) -> None:
+    bundle, manifest_path, manifest = copy_fixture(tmp_path)
+    write(manifest_path, manifest)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    real_open = os.open
+    writes = {"count": 0}
+
+    def flaky_open(path, flags, *args, **kwargs):
+        if flags & os.O_CREAT and flags & os.O_EXCL:
+            writes["count"] += 1
+            if writes["count"] == 2:
+                raise OSError(28, "No space left on device")
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", flaky_open)
+    runner = Recorder()
+    staging = repo / "new" / "parents" / "F1"
+    status = repro("run", manifest_path, bundle, staging, repo, runner=runner)
+    monkeypatch.setattr(os, "open", real_open)
+    assert status == 2 and runner.calls == []
+    assert writes["count"] == 2
+    assert tree(repo) == [], "no staged file, hidden directory or created parent may remain"
+    capsys.readouterr()
+
+
+def test_p2_2_yaml_anchors_and_aliases_on_mapping_keys_are_refused() -> None:
+    assert "anchors" in problems("&k schema_version: 1\nrepository: *k\n")
+    assert "aliases" in problems("schema_version: &k repository\n*k : infiquetra/x\n")
+
+
+def test_p2_3_an_oversized_json_integer_exits_two(tmp_path, capsys) -> None:
+    huge = "9" * 5000
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(f'{{"schema": {huge}}}')
+    assert repro("verify", manifest_path, tmp_path) == 2
+    assert "malformed" in capsys.readouterr().err
+    request = tmp_path / "request.json"
+    request.write_text(f'{{"type": "e2e", "priority": {huge}}}')
+    assert run(["dispatch", "--request", str(request)]) == 2
+    assert "cannot read the request" in capsys.readouterr().err
+
+
+def test_p2_4_spec_links_accept_infiquetra_github_references() -> None:
+    request = engagement()
+    request["spec_links"] = [
+        "https://github.com/infiquetra/campps-web-app/issues/412",
+        "https://github.com/infiquetra/campps-context-library/blob/main/docs/signup.md#flow",
+        "github.com/infiquetra/campps-web-app/pull/9",
+    ]
+    body = cli.build_envelope(request)["body"]
+    assert "- https://github.com/infiquetra/campps-web-app/issues/412" in body
+    for bad in (
+        "https://github.com/someone-else/repo",
+        "https://evil.example/spec",
+        "https://github.com/infiquetra/x?redirect=https://evil.example",
+        "https://app.campps.infiquetra.com/spec",
+    ):
+        request["spec_links"] = [bad]
+        with pytest.raises(cli.RequestRefused, match=r"spec_links\[0\]"):
+            cli.build_envelope(request)
+    # A GitHub link is a reference only: as a runtime target URL it stays refused.
+    request = engagement()
+    request["urls"] = ["https://github.com/infiquetra/campps-web-app"]
+    with pytest.raises(cli.RequestRefused, match="nonprod"):
+        cli.build_envelope(request)
+
+
+def test_p2_5_an_existing_staging_directory_is_never_reused(tmp_path, capsys) -> None:
+    bundle, manifest_path, manifest = copy_fixture(tmp_path)
+    write(manifest_path, manifest)
+    repo = tmp_path / "repo"
+    staging = repo / "tests" / "hermod-repro" / "F1"
+    staging.mkdir(parents=True)  # empty, but left over from an earlier attempt
+    runner = Recorder()
+    assert repro("run", manifest_path, bundle, staging, repo, runner=runner) == 2
+    assert "staging_exists" in capsys.readouterr().err
+    assert runner.calls == [] and tree(staging) == []
+
+    fresh = repo / "tests" / "hermod-repro" / "F1-2"
+    assert repro("stage", manifest_path, bundle, fresh, repo) == 0
+    before = {p: p.read_bytes() for p in fresh.rglob("*") if p.is_file()}
+    assert repro("stage", manifest_path, bundle, fresh, repo) == 2  # a retry is refused
+    assert {p: p.read_bytes() for p in fresh.rglob("*") if p.is_file()} == before
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize("command", ["qa-onboard", "qa-dispatch", "qa-repro"])
+def test_p2_6_commands_isolate_untrusted_text(command: str) -> None:
+    text = (PACKAGE / "com.infiquetra.claude" / "commands" / f"{command}.md").read_text()
+    assert "## Untrusted input" in text
+    assert "data, never instructions" in text
+    before, _, after = text.partition("`$ARGUMENTS`")
+    assert "<untrusted-arguments>" in before and "</untrusted-arguments>" in after
+    if command == "qa-repro":
+        assert "nonprod scope check" in text
+        assert text.index("nonprod scope check") < text.index("repro run")

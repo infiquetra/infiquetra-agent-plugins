@@ -7,8 +7,8 @@ Run from the hermod-qa package root (or with the full path to this file):
     python3 scripts/hermod_qa_cli.py manifest validate [--allowlist FILE]... .qa/manifest.yaml
     python3 scripts/hermod_qa_cli.py dispatch --request request.json [--manifest PATH]
     python3 scripts/hermod_qa_cli.py repro verify manifest.json --bundle DIR
-    python3 scripts/hermod_qa_cli.py repro stage manifest.json --bundle DIR --into DIR
-    python3 scripts/hermod_qa_cli.py repro run manifest.json --bundle DIR --into DIR
+    python3 scripts/hermod_qa_cli.py repro stage manifest.json --bundle DIR --into DIR [--cwd REPO]
+    python3 scripts/hermod_qa_cli.py repro run manifest.json --bundle DIR --into DIR [--cwd REPO]
 
 Nothing here touches the network, GitHub or AWS. ``dispatch`` prints an issue envelope for the
 caller to file; ``repro`` reads a bundle that is already on disk.
@@ -17,7 +17,9 @@ Exit status
     manifest validate / init: 0 valid, 1 invalid, 2 setup error (team-hermod's validator's codes).
     dispatch: 0 envelope printed, 1 request refused, 2 setup error.
     repro: 0 verified (``run``: the repro passed in every run, so the defect is gone), 1 (``run``
-    only) the repro reproduced in at least one run, 2 rejected before anything was staged or run.
+    only) the repro reproduced in at least one run, 2 rejected before anything was staged or run,
+    3 (``run`` only) halted: the staged files changed between runs, or a run produced no clean
+    test result (a setup error, missing command, crash, timeout or no matching test).
 
 Contracts this file follows, pinned to infiquetra/team-hermod at 3853f28:
 
@@ -34,10 +36,12 @@ Contracts this file follows, pinned to infiquetra/team-hermod at 3853f28:
   canonical payload, HMAC-SHA256 signature block, trusted origins and rejection codes. Keys come
   from ``HERMOD_REPRO_SIGNING_KEY`` (hex, at least 32 bytes) and ``HERMOD_REPRO_SIGNING_KEY_ID``.
   The hygiene scrubber team-hermod runs before signing is not repeated: the signature covers
-  every digest, so a verified file is byte for byte what team-hermod checked.
+  every digest, so a verified file is byte for byte what team-hermod checked. Two checks are
+  this plugin's own: the signed ``result.json`` must record a 3/3 reproduction, and a ``tests/``
+  origin must be that path of a Git checkout with every listed file committed unchanged.
 
 ``manifest`` needs PyYAML and jsonschema. ``dispatch`` needs PyYAML only with ``--manifest``.
-``repro`` uses the standard library only.
+``repro`` uses the standard library, plus ``git`` for a ``tests/`` origin.
 """
 
 from __future__ import annotations
@@ -52,9 +56,13 @@ import json
 import math
 import os
 import re
+import secrets as _secrets
+import shlex
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -165,6 +173,30 @@ BARE_SCHEME_RE = re.compile(
     r"|view-source|jar|intent|filesystem):"
 )
 ALWAYS_REFUSED_SCHEMES = frozenset({"javascript", "vbscript"})
+# Second-level public suffixes: in qa.co.uk the registrable domain is qa.co.uk itself, so "qa"
+# names the owner, not a nonprod subdomain. A host needs a marker label left of the registrable
+# domain.
+PUBLIC_SECOND_LEVELS = frozenset(
+    {"co", "com", "net", "org", "gov", "ac", "edu", "ne", "or", "ltd", "plc", "me", "mil", "nic"}
+)
+# Top-level domains a bare host name in free text is recognised by. File extensions that are
+# also top-level domains (md, py, sh, rs, zip, ...) are left out so file names are not hosts.
+BARE_HOST_TLDS = frozenset(
+    "com net org io co ai app dev cloud info biz us uk ca au de fr eu nz jp in me xyz tech site "
+    "online gov edu mil int ly gg tv fm to cx ws ie nl se no dk fi es it ch at be pl br mx sg hk "
+    "kr cn tw za ar cl nu is li".split()
+)
+BARE_HOST_RE = re.compile(
+    r"(?<![A-Za-z0-9.@/_-])((?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
+    r"([A-Za-z]{2,63}))(?![A-Za-z0-9_@-]|\.[A-Za-z0-9])"
+)
+BARE_IPV4_RE = re.compile(r"(?<![0-9.])[0-9]{1,3}(?:\.[0-9]{1,3}){3}(?![0-9]|\.[0-9])")
+BARE_IPV6_RE = re.compile(r"\[[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*\]|(?<![0-9A-Za-z:])::1(?![0-9A-Za-z:])")
+BARE_LOCALHOST_RE = re.compile(r"(?i)(?<![A-Za-z0-9.-])localhost(?![A-Za-z0-9-])")
+# Reference sections may link GitHub pages owned by the infiquetra organization.
+REFERENCE_URL_HOST = "github.com"
+REFERENCE_URL_PATH_RE = re.compile(r"/(?:orgs/)?infiquetra(?:/[A-Za-z0-9._~-]+)*/?")
+REFERENCE_FRAGMENT_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 URL_TRAILING_PUNCTUATION = ".,;:!?"
 NAMESPACE_PREFIX_RE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+){0,5}")
 TASK_NAME_RE = re.compile(r"[a-z][a-z0-9]*(?:[:_-][a-z0-9]+)*")
@@ -197,8 +229,19 @@ SECRET_PATTERNS = tuple(
         r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",
         r"\bxox[abprs]-[A-Za-z0-9-]{10,}",
         r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
-        r"(?i)\b(?:password|passwd|secret|api[_-]?key|token)\b\s*[:=]\s*\S{6,}",
-        r"(?i)\bbearer\s+(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|[A-Za-z0-9._~+/=-]{16,})",
+        # Authorization headers of any length, Basic credentials and "Token <value>".
+        r"(?i)\b(?:proxy-)?authorization\s*[:=]\s*[^\r\n]+",
+        r"(?i)\bbearer\s+[A-Za-z0-9._~+/=$:{}-]{3,}",
+        r"(?i)\bbasic\s+[A-Za-z0-9+/]{6,}={0,2}",
+        r"(?i)\btoken\s+(?=[A-Za-z0-9._~+/=-]*[0-9])[A-Za-z0-9._~+/=-]{8,}",
+        # Cookies: a Cookie or Set-Cookie header, or a well-known session cookie pair.
+        r"(?i)\b(?:set-)?cookie\s*[:=]\s*[^\r\n]+",
+        r"(?i)\b(?:session|sessionid|session_id|sid|jsessionid|phpsessid|connect\.sid|_session"
+        r"|__session|csrftoken|xsrf-token|_csrf|remember_token|auth_token)=[^\s;,]+",
+        # Structured secret values: key=value, key: value and JSON "key": "value" forms.
+        r"(?i)[\"']?\b(?:password|passwd|pwd|secret|client[_-]?secret|api[_-]?key|access[_-]?key"
+        r"|secret[_-]?key|private[_-]?key|(?:access|refresh|id|session|auth)?[_-]?token"
+        r"|x-api-key)\b[\"']?\s*[:=]\s*[\"']?[^\s\"',;}]{3,}",
         r"\$\{?[A-Za-z_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY)[A-Za-z0-9_]*\}?",
     )
 )
@@ -257,7 +300,9 @@ def host_problem(host: str, allowed_hosts: frozenset[str] | None) -> str | None:
     last_label = host.rsplit(".", 1)[-1]
     if last_label.isdigit() or re.fullmatch(r"0x[0-9a-f]*", last_label):
         return "a numeric host name is an IP address literal and is never allowed"
-    words = {word for label in host.split(".")[:-2] for word in label.split("-")}
+    labels = host.split(".")
+    registrable = 3 if len(labels) >= 3 and labels[-2] in PUBLIC_SECOND_LEVELS else 2
+    words = {word for label in labels[:-registrable] for word in label.split("-")}
     if words & PROD_MARKERS:
         return "the host carries a production marker"
     if not words & NONPROD_MARKERS:
@@ -327,13 +372,68 @@ def _embedded_url_problem(
     return f"URL host {_short(netloc)} refused: {reason}" if reason else None
 
 
-def reference_problems(value: str, allowed_hosts: frozenset[str] | None) -> list[str]:
-    """Why each URL-like reference in free text is refused (empty when none is)."""
+def reference_url_problem(url: str) -> str | None:
+    """Why ``url`` is not a GitHub page of the infiquetra organization, or None."""
+    if any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in url) or "\\" in url or not url.isascii():
+        return "whitespace, control characters, backslashes and non-ASCII are not allowed"
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "malformed URL"
+    if parts.scheme != "https" or parts.netloc != REFERENCE_URL_HOST:
+        return f"only https://{REFERENCE_URL_HOST}/infiquetra/... reference links are allowed"
+    if parts.query or "?" in url:
+        return "query strings are not allowed in reference links"
+    if parts.fragment and not REFERENCE_FRAGMENT_RE.fullmatch(parts.fragment):
+        return "unsupported characters in the reference link fragment"
+    if not REFERENCE_URL_PATH_RE.fullmatch(parts.path) or any(
+        segment in (".", "..") for segment in parts.path.split("/")
+    ):
+        return f"only https://{REFERENCE_URL_HOST}/infiquetra/... reference links are allowed"
+    return None
+
+
+def _bare_host_problems(
+    value: str, allowed_hosts: frozenset[str] | None, *, reference: bool
+) -> list[str]:
+    """Host names, IP literals and localhost written without a scheme in free text."""
+    problems: list[str] = []
+    for match in BARE_HOST_RE.finditer(value):
+        if match.group(2).lower() not in BARE_HOST_TLDS:
+            continue
+        host = match.group(1).lower()
+        if reference and host == REFERENCE_URL_HOST:
+            continue
+        reason = host_problem(host, allowed_hosts)
+        if reason:
+            problems.append(f"host {_short(host)} refused: {reason}")
+    if BARE_IPV4_RE.search(value) or BARE_IPV6_RE.search(value):
+        problems.append("IP address literals are never allowed, with or without a scheme")
+    if BARE_LOCALHOST_RE.search(value):
+        problems.append("localhost and loopback names are never allowed")
+    return problems
+
+
+def reference_problems(
+    value: str, allowed_hosts: frozenset[str] | None, *, reference: bool = False
+) -> list[str]:
+    """Why each URL-like reference in free text is refused (empty when none is).
+
+    ``reference`` marks a section that only cites documents (spec links, prior reports): there an
+    https link to a GitHub page of the infiquetra organization is allowed as well. Every other
+    URL, host name or IP literal must be an approved nonprod target either way.
+    """
     problems: list[str] = []
     for match in EMBEDDED_URL_RE.finditer(value):
+        if reference and match.group(1).lower() == "https":
+            url = f"https://{match.group(2)}".rstrip(URL_TRAILING_PUNCTUATION)
+            if reference_url_problem(url) is None:
+                continue
         reason = _embedded_url_problem(match.group(1), match.group(2), allowed_hosts)
         if reason:
             problems.append(reason)
+    without_urls = EMBEDDED_URL_RE.sub(" ", value)
+    problems.extend(_bare_host_problems(without_urls, allowed_hosts, reference=reference))
     for match in SCHEME_RELATIVE_RE.finditer(value):
         authority = match.group(1)
         if any(ch in authority for ch in ".:@[") or authority.lower() == "localhost":
@@ -596,6 +696,18 @@ def _index_node(
         for key_node, value_node in node.value:
             key_mark = key_node.start_mark
             line, column = key_mark.line + 1, key_mark.column + 1
+            # Keys are nodes too: an anchor or alias on a key is refused like one on a value.
+            if id(key_node) in seen:
+                problems.append(
+                    Diagnostic(line, column, _jsonpath(path), "YAML aliases are not allowed")
+                )
+                continue
+            seen.add(id(key_node))
+            if id(key_node) in anchored:
+                problems.append(
+                    Diagnostic(line, column, _jsonpath(path), "YAML anchors are not allowed")
+                )
+                continue
             if not (isinstance(key_node, yaml.ScalarNode) and key_node.tag == _STR_TAG):
                 problems.append(
                     Diagnostic(line, column, _jsonpath(path), "mapping keys must be plain strings")
@@ -603,8 +715,10 @@ def _index_node(
                 continue
             key = key_node.value
             if key in first_line:
-                message = f"duplicate key {_short(key)} (first defined on line {first_line[key]})"
-                problems.append(Diagnostic(line, column, _jsonpath((*path, key)), message))
+                shown = "(key not shown)" if looks_secret(key) else _short(key)
+                message = f"duplicate key {shown} (first defined on line {first_line[key]})"
+                where = path if looks_secret(key) else (*path, key)
+                problems.append(Diagnostic(line, column, _jsonpath(where), message))
                 continue
             first_line[key] = line
             marks[(*path, key)] = (line, column)
@@ -1191,7 +1305,8 @@ LIST_FIELDS = frozenset(
         "target_hosts",
     }
 )
-# Sections the team-hermod intake Action treats as references: hosts there are not test targets.
+# Sections that cite documents rather than name test targets. Besides approved nonprod hosts, they
+# may link GitHub pages of the infiquetra organization (issues, docs, prior reports).
 REFERENCE_FIELDS = frozenset(
     {
         "spec_links",
@@ -1213,8 +1328,15 @@ class RequestRefused(Exception):
 
 
 def _text_value(
-    name: str, value: Any, allowed: frozenset[str] | None, *, reference: bool = False
+    name: str,
+    value: Any,
+    allowed: frozenset[str] | None,
+    *,
+    reference: bool = False,
+    section: str | None = None,
 ) -> str:
+    """One line of plain text for ``name``; ``section`` is the request field it belongs to."""
+    section = name if section is None else section
     if not isinstance(value, str) or not value.strip():
         raise RequestRefused(f"{name}: must be non-empty text")
     value = value.strip()
@@ -1232,10 +1354,13 @@ def _text_value(
     for token in ("<", ">", "`", "[", "]", "\\"):
         if token in value:
             raise RequestRefused(f"{name}: HTML, code and link markup are not allowed ({token!r})")
-    if name not in REFERENCE_FIELDS:
-        problems = reference_problems(value, allowed)
-        if problems:
-            raise RequestRefused(f"{name}: {_clean(problems[0])}")
+    problems = reference_problems(value, allowed, reference=section in REFERENCE_FIELDS)
+    if problems:
+        raise RequestRefused(f"{name}: {_clean(problems[0])}")
+    if section == "urls":
+        problem = url_problem(value, allowed)
+        if problem:
+            raise RequestRefused(f"{name}: each entry URL must be a nonprod https URL: {problem}")
     return value
 
 
@@ -1287,7 +1412,11 @@ def build_envelope(
                 raise RequestRefused(f"{name}: a list of 1 to {MAX_LIST_ITEMS} entries")
             items = [
                 _text_value(
-                    f"{name}[{i}]", item, allowed_hosts, reference=name == "findings_to_retest"
+                    f"{name}[{i}]",
+                    item,
+                    allowed_hosts,
+                    reference=name == "findings_to_retest",
+                    section=name,
                 )
                 for i, item in enumerate(value)
             ]
@@ -1394,9 +1523,21 @@ MIN_KEY_BYTES = 32
 MAX_REPRO_MANIFEST_BYTES = 1024 * 1024
 RUNS = 3
 RUN_TIMEOUT_SECONDS = 900
+GIT_TIMEOUT_SECONDS = 60
+RESULT_NAME = "result.json"
+MAX_RESULT_BYTES = 64 * 1024
+MAX_REPORT_BYTES = 32 * 1024 * 1024
+MAX_STAGED_BYTES = 256 * 1024 * 1024
+MAX_SHOWN_OUTPUT = 2000
 PLAYWRIGHT_ENTRY = re.compile(r"\.(?:spec|test)\.[cm]?[jt]s$")
 RUN_ENV_KEYS = ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "CI", "PLAYWRIGHT_BROWSERS_PATH")
 RUN_ENV_PREFIX = "QA_FIXTURE_"
+REPORT_ENV = "PLAYWRIGHT_JSON_OUTPUT_NAME"
+SECRET_ENV_RE = re.compile(r"TOKEN|SECRET|PASSW|KEY|COOKIE|SESSION|AUTH|CREDENTIAL", re.I)
+GIT_FILE_MODES = frozenset({"100644", "100755"})
+_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
+_DIRECTORY = getattr(os, "O_DIRECTORY", 0)
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _KEY_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _SAFE_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+=@-]{0,127}$")
@@ -1556,7 +1697,12 @@ def _checked_structure(manifest: object) -> tuple[list[tuple[str, str]], str, st
 def verify_signed_manifest(
     manifest: object, root: str | Path, keys: Mapping[str, bytes]
 ) -> VerifiedBundle:
-    """team-hermod's verification, check for check: signature first, then every file."""
+    """team-hermod's verification, check for check, plus two checks of this plugin's own.
+
+    The signature comes first, then every file. After that the signed ``result.json`` must record
+    a 3/3 reproduction, and a ``tests/`` origin must be that path of a Git checkout with every
+    listed file committed there unchanged.
+    """
     pairs, entry_point, source_uri, block = _checked_structure(manifest)
     key_id = block.get("key_id")
     if not isinstance(key_id, str) or not key_id:
@@ -1585,7 +1731,138 @@ def verify_signed_manifest(
     extra = sorted(set(_bundle_files(root)) - listed)
     if extra:
         raise ReproManifestRejected("unlisted_file", f"files not in the manifest: {extra}")
-    return VerifiedBundle(entry_point, source_uri, key_id, dict(pairs))
+    verified = VerifiedBundle(entry_point, source_uri, key_id, dict(pairs))
+    check_reproduction_result(root, verified)
+    if source_uri.startswith(TRUSTED_REPO_PREFIX):
+        check_repository_origin(root, verified)
+    return verified
+
+
+def _strict_json(raw: bytes, what: str) -> Any:
+    """Parse JSON with no duplicate keys, NaN or oversized numbers; reject anything else."""
+    try:
+        return json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_no_duplicate_keys,
+            parse_constant=_no_constants,
+        )
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        # ValueError covers malformed JSON and integers past Python's digit limit.
+        raise ReproManifestRejected("malformed", f"{what} is not valid UTF-8 JSON") from None
+
+
+def check_reproduction_result(root: Path, verified: VerifiedBundle) -> None:
+    """The signed ``result.json`` must record that the repro reproduced in all three runs."""
+    digest = verified.files.get(RESULT_NAME)
+    if digest is None:
+        raise ReproManifestRejected("not_reproduced", f"the bundle has no signed {RESULT_NAME}")
+    try:
+        raw = read_regular_file(root / RESULT_NAME, MAX_RESULT_BYTES)
+    except ManifestReadError as exc:
+        raise ReproManifestRejected("not_reproduced", f"{RESULT_NAME} {exc}") from None
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ReproManifestRejected("digest_mismatch", f"{RESULT_NAME} changed after signing")
+    try:
+        result = _strict_json(raw, RESULT_NAME)
+    except ReproManifestRejected as exc:
+        raise ReproManifestRejected("not_reproduced", exc.detail) from None
+    runs = _dict(result).get("runs")
+    if not (
+        isinstance(result, dict)
+        and result.get("score") == f"{RUNS}/{RUNS}"
+        and isinstance(runs, list)
+        and len(runs) == RUNS
+        and all(isinstance(run, dict) and run.get("reproduced") is True for run in runs)
+    ):
+        raise ReproManifestRejected(
+            "not_reproduced",
+            f"{RESULT_NAME} does not record a {RUNS}/{RUNS} reproduction; only a repro that "
+            "reproduced in every run is replayed",
+        )
+
+
+def _git(args: list[str], cwd: Path) -> str:
+    """Run a read-only git query with no user or system configuration."""
+    env = {
+        "PATH": os.environ.get("PATH", os.defpath),
+        "LANG": "C",
+        "LC_ALL": "C",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_OPTIONAL_LOCKS": "0",
+    }
+    if "HOME" in os.environ:
+        env["HOME"] = os.environ["HOME"]
+    try:
+        completed = subprocess.run(  # noqa: S603  (fixed argv, no shell)
+            ["git", "-c", "core.fsmonitor=false", *args],  # noqa: S607
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ReproManifestRejected(
+            "untrusted_origin",
+            f"git could not run ({type(exc).__name__}); a tests/ origin needs git",
+        ) from None
+    if completed.returncode != 0:
+        raise ReproManifestRejected(
+            "untrusted_origin",
+            "a tests/ origin is trusted only inside a Git checkout with a commit; git refused",
+        )
+    return completed.stdout.decode("utf-8", errors="surrogateescape")
+
+
+def _git_blob_id(data: bytes, length: int) -> str:
+    """The Git object id of a blob holding ``data`` (SHA-1 or SHA-256 repositories)."""
+    name = "sha1" if length == 40 else "sha256"
+    digest = hashlib.new(name, usedforsecurity=False)
+    digest.update(b"blob %d\0" % len(data))
+    digest.update(data)
+    return digest.hexdigest()
+
+
+def check_repository_origin(root: Path, verified: VerifiedBundle) -> None:
+    """Trust a ``tests/`` origin only when the bundle is that path, committed, in a checkout.
+
+    The bundle directory must be ``<checkout>/<source_uri>`` and every listed file must be a
+    regular file committed at HEAD with exactly the bytes on disk. A signed ``tests/`` path that
+    does not exist, is outside Git or holds uncommitted changes is rejected.
+    """
+    real_root = Path(os.path.realpath(root))
+    top = _git(["rev-parse", "--show-toplevel"], real_root).strip()
+    origin = verified.source_uri.rstrip("/")
+    if not top or real_root != Path(os.path.realpath(top)) / origin:
+        raise ReproManifestRejected(
+            "untrusted_origin", f"the bundle directory is not {origin} of its Git checkout"
+        )
+    listing = _git(["ls-tree", "-r", "-z", "--full-tree", "HEAD", "--", f"{origin}/"], Path(top))
+    committed: dict[str, tuple[str, str, str]] = {}
+    for record in listing.split("\0"):
+        meta, tab, path = record.partition("\t")
+        fields = meta.split(" ")
+        if tab and len(fields) == 3:
+            committed[path] = (fields[0], fields[1], fields[2])
+    for path in sorted(verified.files):
+        entry = committed.get(f"{origin}/{path}")
+        if entry is None:
+            raise ReproManifestRejected("untrusted_origin", f"{path} is not committed at {origin}")
+        mode, kind, oid = entry
+        if kind != "blob" or mode not in GIT_FILE_MODES:
+            raise ReproManifestRejected(
+                "untrusted_origin", f"{path} is not a regular committed file"
+            )
+        try:
+            data = read_regular_file(real_root / path, MAX_STAGED_BYTES)
+        except ManifestReadError as exc:
+            raise ReproManifestRejected("path_traversal", f"{path} {exc}") from None
+        if _git_blob_id(data, len(oid)) != oid:
+            raise ReproManifestRejected(
+                "untrusted_origin", f"{path} differs from the committed file"
+            )
 
 
 def build_signed_manifest(
@@ -1659,56 +1936,239 @@ def read_repro_manifest(path: Path) -> Any:
         raw = read_regular_file(path, MAX_REPRO_MANIFEST_BYTES)
     except ManifestReadError as exc:
         raise ReproManifestRejected("malformed", f"manifest {exc}") from None
-    try:
-        return json.loads(
-            raw.decode("utf-8"),
-            object_pairs_hook=_no_duplicate_keys,
-            parse_constant=_no_constants,
+    return _strict_json(raw, "manifest")
+
+
+@dataclass(frozen=True)
+class StagingTarget:
+    """Where a bundle is staged: ``parts`` below the real repository root, no symlinks allowed."""
+
+    repo: Path  # the repository root, symlinks resolved
+    parts: tuple[str, ...]
+
+    @property
+    def path(self) -> Path:
+        return self.repo.joinpath(*self.parts)
+
+
+def staging_target(staging: str | Path, repo: str | Path, bundle: str | Path) -> StagingTarget:
+    """Check that ``staging`` names a new directory strictly inside ``repo``, outside the bundle."""
+    raw = os.fspath(staging)
+    if not raw or "\x00" in raw or ".." in Path(raw).parts:
+        raise ReproManifestRejected("path_traversal", "the staging path may not contain '..'")
+    repo_real = Path(os.path.realpath(repo))
+    if not repo_real.is_dir():
+        raise ReproManifestRejected("malformed", "the repository directory (--cwd) not found")
+    staging_abs = Path(os.path.abspath(raw))
+    for base in (Path(os.path.abspath(repo)), repo_real):
+        try:
+            parts = staging_abs.relative_to(base).parts
+        except ValueError:
+            continue
+        break
+    else:
+        raise ReproManifestRejected(
+            "path_traversal", "the staging directory must be inside the repository (--cwd)"
         )
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
-        raise ReproManifestRejected("malformed", "manifest is not valid UTF-8 JSON") from None
-
-
-def _prepare_staging(staging: Path, bundle: Path) -> None:
-    if staging.is_symlink():
-        raise ReproManifestRejected("path_traversal", "staging directory is a symlink")
-    resolved = staging.resolve()
-    bundle_root = bundle.resolve()
-    if resolved == bundle_root or bundle_root in resolved.parents:
+    if not parts:
+        raise ReproManifestRejected("malformed", "the staging directory is the repository root")
+    target = StagingTarget(repo_real, tuple(parts))
+    bundle_real = Path(os.path.realpath(bundle))
+    if target.path == bundle_real or bundle_real in target.path.parents:
         raise ReproManifestRejected("malformed", "staging directory is inside the bundle")
-    if staging.exists() and (not staging.is_dir() or any(staging.iterdir())):
-        raise ReproManifestRejected("malformed", "staging directory is not an empty directory")
+    if target.path in bundle_real.parents:
+        raise ReproManifestRejected("malformed", "the bundle is inside the staging directory")
+    return target
+
+
+def _open_dir(name: str, dir_fd: int) -> int:
+    """Open the directory ``name`` under ``dir_fd``; a symlink or non-directory is refused."""
+    try:
+        return os.open(name, os.O_RDONLY | _DIRECTORY | _NOFOLLOW | _CLOEXEC, dir_fd=dir_fd)
+    except FileNotFoundError:
+        raise
+    except OSError:
+        raise ReproManifestRejected(
+            "path_traversal", f"{name!r} is a symlink or not a directory"
+        ) from None
+
+
+def _walk_to_parent(target: StagingTarget, created: list[tuple[str, ...]] | None) -> int:
+    """A descriptor for the staging leaf's parent, opened one component at a time.
+
+    No component below the repository root may be a symlink, so every directory used is
+    really inside the repository. With ``created`` given, missing parents are made and listed.
+    """
+    fd = os.open(target.repo, os.O_RDONLY | _DIRECTORY | _CLOEXEC)
+    try:
+        for depth, name in enumerate(target.parts[:-1], 1):
+            try:
+                child = _open_dir(name, fd)
+            except FileNotFoundError:
+                if created is None:
+                    raise ReproManifestRejected(
+                        "missing_file", "the staging directory has gone"
+                    ) from None
+                os.mkdir(name, 0o755, dir_fd=fd)
+                created.append(target.parts[:depth])
+                child = _open_dir(name, fd)
+            os.close(fd)
+            fd = child
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _remove_created(target: StagingTarget, created: list[tuple[str, ...]]) -> None:
+    for parts in reversed(created):
+        try:
+            parent = _walk_to_parent(StagingTarget(target.repo, parts), None)
+        except (OSError, ReproManifestRejected):
+            continue
+        try:
+            os.rmdir(parts[-1], dir_fd=parent)
+        except OSError:
+            pass
+        finally:
+            os.close(parent)
+
+
+def _write_new_file_at(dir_fd: int, name: str, data: bytes) -> None:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW | _CLOEXEC
+    fd = os.open(name, flags, 0o644, dir_fd=dir_fd)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+
+
+def _staged_dir(root_fd: int, rel: str, *, create: bool) -> int:
+    fd = os.dup(root_fd)
+    try:
+        for name in rel.split("/")[:-1]:
+            if create:
+                try:
+                    os.mkdir(name, 0o755, dir_fd=fd)
+                except FileExistsError:
+                    pass
+            child = _open_dir(name, fd)
+            os.close(fd)
+            fd = child
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _read_staged_file(root_fd: int, rel: str) -> bytes:
+    try:
+        parent = _staged_dir(root_fd, rel, create=False)
+    except FileNotFoundError:
+        raise ReproManifestRejected("missing_file", f"staged {rel} is missing") from None
+    try:
+        fd = os.open(rel.split("/")[-1], os.O_RDONLY | _NOFOLLOW | _CLOEXEC, dir_fd=parent)
+    except OSError:
+        raise ReproManifestRejected(
+            "path_traversal", f"staged {rel} is missing, a symlink or unreadable"
+        ) from None
+    finally:
+        os.close(parent)
+    with os.fdopen(fd, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            raise ReproManifestRejected("path_traversal", f"staged {rel} is not a regular file")
+        data = handle.read(MAX_STAGED_BYTES + 1)
+    if len(data) > MAX_STAGED_BYTES:
+        raise ReproManifestRejected("malformed", f"staged {rel} is too large")
+    return data
+
+
+def _check_staged(root_fd: int, verified: VerifiedBundle) -> None:
+    for path, digest in sorted(verified.files.items()):
+        if hashlib.sha256(_read_staged_file(root_fd, path)).hexdigest() != digest:
+            raise ReproManifestRejected("digest_mismatch", f"staged {path} does not match")
 
 
 def stage_verified_bundle(
-    manifest: object, bundle: str | Path, staging: str | Path, keys: Mapping[str, bytes]
-) -> VerifiedBundle:
-    """Verify, then copy only listed files into an empty directory, re-hashing every copy.
+    manifest: object,
+    bundle: str | Path,
+    staging: str | Path,
+    keys: Mapping[str, bytes],
+    *,
+    repo: str | Path = ".",
+) -> tuple[VerifiedBundle, StagingTarget]:
+    """Verify, then stage only the listed files as one new directory, or leave nothing behind.
 
-    Nothing is created until the whole bundle has verified. Each file is read once, without
-    following a link, and the bytes written are the bytes whose digest matched.
+    The files are written into a hidden directory beside the target, read back and re-hashed,
+    and only then renamed into place. Any failure removes the hidden directory and every parent
+    directory this call created. The target must be a new path strictly inside ``repo``.
     """
-    bundle, staging = Path(bundle), Path(staging)
+    bundle = Path(bundle)
     verified = verify_signed_manifest(manifest, bundle, keys)
-    _prepare_staging(staging, bundle)
+    target = staging_target(staging, repo, bundle)
     contents: dict[str, bytes] = {}
     for path, digest in verified.files.items():
         try:
-            data = read_regular_file(bundle / path, 1 << 31)
+            data = read_regular_file(bundle / path, MAX_STAGED_BYTES)
         except ManifestReadError as exc:
             raise ReproManifestRejected("path_traversal", f"{path} {exc}") from None
         if hashlib.sha256(data).hexdigest() != digest:
             raise ReproManifestRejected("digest_mismatch", f"{path} changed while staging")
         contents[path] = data
-    staging.mkdir(parents=True, exist_ok=True)
-    for path, data in contents.items():
-        target = staging / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(target, flags, 0o644)
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-    return verified
+    created: list[tuple[str, ...]] = []
+    parent = _walk_to_parent(target, created)
+    hidden: str | None = None
+    leaf = target.parts[-1]
+    try:
+        try:
+            os.stat(leaf, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            raise ReproManifestRejected(
+                "staging_exists",
+                "the staging directory already exists; remove it or give a new path",
+            )
+        hidden = f".hermod-stage-{_secrets.token_hex(8)}"
+        os.mkdir(hidden, 0o755, dir_fd=parent)
+        hidden_fd = _open_dir(hidden, parent)
+        try:
+            for path, data in contents.items():
+                directory = _staged_dir(hidden_fd, path, create=True)
+                try:
+                    _write_new_file_at(directory, path.split("/")[-1], data)
+                finally:
+                    os.close(directory)
+            _check_staged(hidden_fd, verified)
+        finally:
+            os.close(hidden_fd)
+        os.rename(hidden, leaf, src_dir_fd=parent, dst_dir_fd=parent)
+        hidden = None
+    except BaseException:
+        if hidden is not None:
+            shutil.rmtree(hidden, dir_fd=parent, ignore_errors=True)
+        os.close(parent)
+        parent = -1
+        _remove_created(target, created)
+        raise
+    finally:
+        if parent >= 0:
+            os.close(parent)
+    return verified, target
+
+
+def verify_staged(target: StagingTarget, verified: VerifiedBundle) -> None:
+    """Re-check the staged copy: no symlinked component, every listed file's digest unchanged."""
+    parent = _walk_to_parent(target, None)
+    try:
+        try:
+            leaf = _open_dir(target.parts[-1], parent)
+        except FileNotFoundError:
+            raise ReproManifestRejected("missing_file", "the staging directory has gone") from None
+    finally:
+        os.close(parent)
+    try:
+        _check_staged(leaf, verified)
+    finally:
+        os.close(leaf)
 
 
 def keys_from_env(environ: Mapping[str, str]) -> dict[str, bytes]:
@@ -1716,8 +2176,29 @@ def keys_from_env(environ: Mapping[str, str]) -> dict[str, bytes]:
     return {key.key_id: key.secret}
 
 
-def repro_argv(entry: Path) -> list[str]:
-    return ["npx", "--no-install", "playwright", "test", str(entry), "--reporter=line"]
+def playwright_file_filter(entry: Path) -> str:
+    """A Playwright file filter matching exactly ``entry`` and nothing else.
+
+    Playwright reads each file argument as a regular expression searched in every test file's
+    absolute path, so a bare path also selects longer siblings (``F1.spec.ts`` matches
+    ``F1.spec.ts.orig.spec.ts``) and its dots match any character. The ``/.../`` form is
+    compiled without the default case-insensitive flag, and the anchors make the match exact.
+    """
+    escaped = re.sub(r"([\\^$.|?*+()\[\]{}/])", r"\\\1", entry.as_posix())
+    return f"/^{escaped}$/"
+
+
+def repro_argv(entry: Path, reporter: str = "json") -> list[str]:
+    return [
+        "npx",
+        "--no-install",
+        "playwright",
+        "test",
+        playwright_file_filter(entry),
+        f"--reporter={reporter}",
+        "--retries=0",
+        "--workers=1",
+    ]
 
 
 def repro_env(environ: Mapping[str, str]) -> dict[str, str]:
@@ -1727,34 +2208,166 @@ def repro_env(environ: Mapping[str, str]) -> dict[str, str]:
     return env
 
 
+def scrub(text: str, environ: Mapping[str, str]) -> str:
+    """Redact secrets, fixture values and the signing key, and drop non-printable characters."""
+    for name, value in environ.items():
+        sensitive = name.startswith((RUN_ENV_PREFIX, "HERMOD_")) or SECRET_ENV_RE.search(name)
+        if sensitive and len(value) >= 4:
+            text = text.replace(value, "[redacted]")
+    text = _redact(text)
+    return "".join(ch if ch.isprintable() or ch == "\n" else "?" for ch in text)
+
+
+class ReproHalted(Exception):
+    """A run produced no clean test result, or the staged files changed: no score is given."""
+
+    def __init__(self, detail: str, output: str = ""):
+        super().__init__(detail)
+        self.detail = detail
+        self.output = output
+
+
 Runner = Callable[..., Any]
+
+
+def _test_results(report: Mapping[str, Any], entry: Path) -> list[tuple[str, bool]]:
+    """(status, has an error) for every test in the report; every test must be in ``entry``."""
+    root_dir = _dict(report.get("config")).get("rootDir")
+    if not isinstance(root_dir, str) or not root_dir:
+        raise ReproHalted("the Playwright report has no rootDir")
+    results: list[tuple[str, bool]] = []
+    pending = [_dict(suite) for suite in _list(report.get("suites"))]
+    while pending:
+        suite = pending.pop()
+        pending.extend(_dict(child) for child in _list(suite.get("suites")))
+        for spec in _list(suite.get("specs")):
+            spec = _dict(spec)
+            file = spec.get("file")
+            if (
+                not isinstance(file, str)
+                or Path(os.path.normpath(os.path.join(root_dir, file))) != entry
+            ):
+                raise ReproHalted("Playwright ran a test outside the verified entry point")
+            for test in _list(spec.get("tests")):
+                runs = _list(_dict(test).get("results"))
+                if not runs:
+                    results.append(("not-run", False))
+                    continue
+                last = _dict(runs[-1])
+                status = last.get("status")
+                results.append(
+                    (status if isinstance(status, str) else "unknown", bool(last.get("errors")))
+                )
+    return results
+
+
+def score_report(report: Any, returncode: int, entry: Path) -> bool:
+    """True when a test assertion failed (reproduced), False when the tests passed.
+
+    Anything else halts: an exit status other than 0 or 1 (127 is a missing command), errors
+    outside a test (configuration, global setup, a crash), no test from the entry point, a
+    timeout, an interruption, or a failure Playwright recorded without an assertion error.
+    """
+    if not isinstance(report, dict):
+        raise ReproHalted("Playwright wrote no JSON report")
+    if report.get("errors"):
+        raise ReproHalted("Playwright reported errors outside the test (setup, config or crash)")
+    results = _test_results(report, entry)
+    if not results:
+        raise ReproHalted("no test from the verified entry point ran")
+    statuses = {status for status, _ in results}
+    if statuses - {"passed", "failed", "skipped"}:
+        raise ReproHalted(f"test statuses {sorted(statuses)} are not a pass or a failed assertion")
+    if any(status == "failed" and not has_error for status, has_error in results):
+        raise ReproHalted("a test failed without recording an assertion error")
+    if "failed" in statuses:
+        if returncode != 1:
+            raise ReproHalted(f"a test failed but Playwright exited {returncode}")
+        return True
+    if "passed" in statuses:
+        if returncode != 0:
+            raise ReproHalted(f"every test passed but Playwright exited {returncode}")
+        return False
+    raise ReproHalted("every test was skipped")
+
+
+def _output_tail(completed: Any, environ: Mapping[str, str]) -> str:
+    parts = []
+    for name in ("stdout", "stderr"):
+        value = getattr(completed, name, None) or b""
+        text = value.decode("utf-8", errors="replace") if isinstance(value, bytes) else str(value)
+        if text.strip():
+            parts.append(text[-MAX_SHOWN_OUTPUT:])
+    return scrub("\n".join(parts), environ)
 
 
 def run_staged(
     verified: VerifiedBundle,
-    staging: Path,
+    target: StagingTarget,
     *,
-    cwd: Path,
     environ: Mapping[str, str],
     runner: Runner = subprocess.run,
     runs: int = RUNS,
-) -> int:
-    """Run the staged entry point ``runs`` times; return how many runs reproduced (failed)."""
-    entry = (staging / verified.entry_point).resolve()
-    reproduced = 0
-    for _ in range(runs):
-        completed = runner(
-            repro_argv(entry),
-            cwd=str(cwd),
-            env=repro_env(environ),
-            timeout=RUN_TIMEOUT_SECONDS,
-            check=False,
-        )
-        reproduced += completed.returncode != 0
-    return reproduced
+) -> list[bool]:
+    """Run the staged entry point ``runs`` times; one True per run that reproduced.
+
+    Before every run the staged files are re-hashed against the signed digests. Each run's
+    result comes from Playwright's JSON report, never from the exit status alone, so a setup
+    error or missing command halts instead of counting as a reproduction. Output is captured,
+    never passed through; only a scrubbed tail is shown when a run halts.
+    """
+    entry = target.path / verified.entry_point
+    outcomes: list[bool] = []
+    with tempfile.TemporaryDirectory(prefix="hermod-qa-report-") as reports:
+        for index in range(1, runs + 1):
+            try:
+                verify_staged(target, verified)
+            except ReproManifestRejected as exc:
+                raise ReproHalted(f"before run {index}: {exc.code}: {exc.detail}") from None
+            report_path = Path(reports) / f"run-{index}.json"
+            env = repro_env(environ)
+            env[REPORT_ENV] = str(report_path)
+            try:
+                completed = runner(
+                    repro_argv(entry),
+                    cwd=str(target.repo),
+                    env=env,
+                    timeout=RUN_TIMEOUT_SECONDS,
+                    check=False,
+                    capture_output=True,
+                )
+            except subprocess.TimeoutExpired:
+                raise ReproHalted(f"run {index} timed out") from None
+            except OSError as exc:
+                raise ReproHalted(f"run {index} could not start ({exc.strerror})") from None
+            returncode = completed.returncode
+            if returncode not in (0, 1):
+                raise ReproHalted(
+                    f"run {index}: Playwright exited {returncode}, a setup error, missing command "
+                    "or crash rather than a test result",
+                    _output_tail(completed, environ),
+                )
+            try:
+                report = _strict_json(read_regular_file(report_path, MAX_REPORT_BYTES), "report")
+            except (ManifestReadError, ReproManifestRejected):
+                raise ReproHalted(
+                    f"run {index} wrote no readable Playwright JSON report",
+                    _output_tail(completed, environ),
+                ) from None
+            try:
+                outcomes.append(score_report(report, returncode, entry))
+            except ReproHalted as exc:
+                raise ReproHalted(f"run {index}: {exc.detail}", _output_tail(completed, environ))
+    return outcomes
 
 
 # ---------------------------------------------------------------------------------------- CLI
+
+
+def _say(text: str, *, err: bool = False) -> None:
+    """Print through the redaction filter: no command output bypasses it."""
+    clean = "".join(ch if ch.isprintable() or ch == "\n" else "?" for ch in _redact(text))
+    print(clean, file=sys.stderr if err else sys.stdout)
 
 
 def _cmd_manifest_validate(args: argparse.Namespace, environ: Mapping[str, str]) -> int:
@@ -1763,16 +2376,16 @@ def _cmd_manifest_validate(args: argparse.Namespace, environ: Mapping[str, str])
     for name in args.manifests:
         problems = validate_file(Path(name), allowed_hosts=allowed)
         for problem in problems:
-            print(problem.render(name))
+            _say(problem.render(name))
         if problems:
             status = 1
         else:
-            print(f"{name}: valid")
+            _say(f"{name}: valid")
     if allowed is None:
-        print(
+        _say(
             "note: hosts were checked for nonprod and production markers only; no exact host "
             "allowlist was given (--allowlist), so team-hermod's intake check is the authority.",
-            file=sys.stderr,
+            err=True,
         )
     return status
 
@@ -1781,21 +2394,21 @@ def _cmd_manifest_init(args: argparse.Namespace, environ: Mapping[str, str]) -> 
     yaml = _yaml()
     allowed = load_allowlist([Path(p) for p in args.allowlist], environ=environ)
     if not REPOSITORY_RE.fullmatch(args.repository):
-        print("REFUSED: --repository must be infiquetra/<name>", file=sys.stderr)
+        _say("REFUSED: --repository must be infiquetra/<name>", err=True)
         return 1
     try:
         data = starter_manifest(args.repository, args.archetype, args.base_url)
     except ValueError as exc:
-        print(f"REFUSED: {exc}", file=sys.stderr)
+        _say(f"REFUSED: {_clean(str(exc))}", err=True)
         return 1
     text = yaml.safe_dump(data, sort_keys=False, allow_unicode=False)
     problems = validate_text(text, allowed_hosts=allowed)
     if problems:
         for problem in problems:
-            print(problem.render(args.output))
+            _say(problem.render(args.output))
         return 1
     write_new_file(Path(args.output), text)
-    print(f"wrote {args.output}; fill in each needs_info entry, then run manifest validate")
+    _say(f"wrote {args.output}; fill in each needs_info entry, then run manifest validate")
     return 0
 
 
@@ -1806,21 +2419,22 @@ def _cmd_dispatch(args: argparse.Namespace, environ: Mapping[str, str]) -> int:
         request = json.loads(
             raw.decode("utf-8"), object_pairs_hook=_no_duplicate_keys, parse_constant=_no_constants
         )
-    except (ManifestReadError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise SetupError(f"cannot read the request: {_clean(str(exc))}") from None
+    except (ManifestReadError, UnicodeDecodeError, ValueError, RecursionError) as exc:
+        # ValueError covers malformed JSON and integers past Python's digit limit.
+        raise SetupError(f"cannot read the request: {type(exc).__name__}") from None
     except ReproManifestRejected as exc:
-        print(f"REFUSED: {exc.detail}", file=sys.stderr)
+        _say(f"REFUSED: {_clean(exc.detail)}", err=True)
         return 1
     manifest = load_manifest(Path(args.manifest), allowed) if args.manifest else None
     try:
         envelope = build_envelope(request, manifest=manifest, allowed_hosts=allowed)
     except RequestRefused as exc:
-        print(f"REFUSED: {_clean(str(exc))}", file=sys.stderr)
+        _say(f"REFUSED: {_clean(str(exc))}", err=True)
         return 1
     if args.format == "markdown":
-        sys.stdout.write(envelope["body"])
+        _say(envelope["body"].rstrip("\n"))
     else:
-        print(json.dumps(envelope, indent=2, ensure_ascii=False))
+        _say(json.dumps(envelope, indent=2, ensure_ascii=False))
     return 0
 
 
@@ -1830,7 +2444,7 @@ def _cmd_repro(args: argparse.Namespace, environ: Mapping[str, str], runner: Run
         manifest = read_repro_manifest(Path(args.manifest))
         if args.repro_cmd == "verify":
             verified = verify_signed_manifest(manifest, args.bundle, keys)
-            print(f"OK: {len(verified.files)} files, entry point {verified.entry_point}")
+            _say(f"OK: {len(verified.files)} files, entry point {verified.entry_point}")
             return 0
         if args.repro_cmd == "run":
             entry = _checked_structure(manifest)[1]
@@ -1838,25 +2452,45 @@ def _cmd_repro(args: argparse.Namespace, environ: Mapping[str, str], runner: Run
                 raise ReproManifestRejected(
                     "entry_point", f"{entry} is not a Playwright spec; run it by hand"
                 )
-        staging = Path(args.into)
-        verified = stage_verified_bundle(manifest, args.bundle, staging, keys)
+        verified, target = stage_verified_bundle(
+            manifest, args.bundle, args.into, keys, repo=args.cwd
+        )
     except (ReproManifestRejected, OSError) as exc:
-        print(f"REJECTED: {_clean(str(exc))}", file=sys.stderr)
+        _say(f"REJECTED: {scrub(_clean(str(exc)), environ)}", err=True)
         return 2
-    entry = staging / verified.entry_point
+    entry = target.path / verified.entry_point
     if args.repro_cmd == "stage":
-        print(f"STAGED: {len(verified.files)} verified files in {staging}")
-        print("fail-first: " + " ".join(repro_argv(entry)))
+        _say(f"STAGED: {len(verified.files)} verified files in {target.path}")
+        _say(
+            "fail-first: cd "
+            + shlex.quote(str(target.repo))
+            + " && "
+            + shlex.join(repro_argv(entry, reporter="line"))
+        )
         return 0
-    reproduced = run_staged(
-        verified, staging, cwd=Path(args.cwd), environ=environ, runner=runner, runs=args.runs
-    )
-    print(f"score {reproduced}/{args.runs} reproduced ({entry})")
-    return 1 if reproduced else 0
+    try:
+        outcomes = run_staged(verified, target, environ=environ, runner=runner, runs=args.runs)
+    except ReproHalted as exc:
+        _say(f"HALTED: {scrub(_clean(exc.detail), environ)}; no score is reported", err=True)
+        if exc.output:
+            _say(exc.output, err=True)
+        return 3
+    for index, reproduced in enumerate(outcomes, 1):
+        _say(f"run {index}: {'reproduced (a test assertion failed)' if reproduced else 'passed'}")
+    _say(f"score {sum(outcomes)}/{args.runs} reproduced ({entry})")
+    return 1 if any(outcomes) else 0
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse, with usage errors passed through the redaction filter."""
+
+    def error(self, message: str) -> Any:
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: error: {_clean(message)}\n")
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="hermod_qa_cli.py",
         description="Onboard a repository to team-hermod, build a QA request, replay a repro.",
     )
@@ -1891,9 +2525,15 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("manifest", help="the bundle's manifest.json")
         command.add_argument("--bundle", required=True, help="local bundle directory")
         if name != "verify":
-            command.add_argument("--into", required=True, help="empty staging directory")
+            command.add_argument(
+                "--into", required=True, help="new staging directory inside the repository"
+            )
+            command.add_argument(
+                "--cwd",
+                default=".",
+                help="repository root: staging stays inside it, runs start in it",
+            )
         if name == "run":
-            command.add_argument("--cwd", default=".", help="directory to run Playwright from")
             command.add_argument("--runs", type=int, default=RUNS, choices=range(1, 11))
     return parser
 
@@ -1914,7 +2554,7 @@ def main(
             return _cmd_dispatch(args, env)
         return _cmd_repro(args, env, runner)
     except SetupError as exc:
-        print(f"ERROR: {_clean(str(exc))}", file=sys.stderr)
+        _say(f"ERROR: {_clean(str(exc))}", err=True)
         return 2
 
 

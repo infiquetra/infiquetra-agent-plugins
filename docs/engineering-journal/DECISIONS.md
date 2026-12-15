@@ -2,6 +2,36 @@
 
 ## 2026-12-15
 
+### hermod-qa trusts a repository repro only when Git has committed it
+
+The review of PR #436 found that a validly signed `tests/` origin was trusted
+even when that path did not exist and the bundle was outside any Git checkout.
+The signature proves that team-hermod signed the bytes, not that the repository
+holds them. `repro` now trusts a `tests/` origin only when the bundle directory
+is that path of a Git checkout and every listed file is committed at HEAD with
+the same bytes. The check computes Git blob ids in Python and calls only
+`git rev-parse` and `git ls-tree`, with no user or system configuration, so no
+filter, hook or fsmonitor command from the repository runs. The signed
+`result.json` must also record a 3/3 reproduction, because a bundle that did not
+reproduce in every run is not a repro team-hermod hands over.
+
+Staging stays inside the `--cwd` repository. It is opened one directory at a
+time without following links, written into a hidden directory, re-hashed and
+renamed into place, and it never reuses an existing path. Any failure removes
+everything the call created.
+
+Rejected:
+
+- Running `git status` or `git diff` to detect changes: both can run a
+  repository-configured fsmonitor or filter command.
+- Accepting an existing empty staging directory: a retry could then mix the
+  files of two attempts.
+- Treating exit 127 or a missing report as a reproduction: a broken setup would
+  read as a confirmed defect.
+
+Revisit when team-hermod signs the commit or tree id of a repository-held
+bundle, or when Playwright changes how it reads file arguments.
+
 ### hermod-qa checks team-hermod's contracts locally and leaves the authority with team-hermod
 
 Issue #435 adds `plugins/hermod-qa`: three explicit-only skills (`qa-manifest`,

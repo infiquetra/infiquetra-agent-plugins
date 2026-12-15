@@ -33,14 +33,16 @@ problem), and 2 on a setup error.
 
 - Any URL or host that is not https, lacks a nonprod marker label (`nonprod`, `dev`, `qa`,
   `test`, `sandbox`, `uat`), carries a production marker (`prod`, `production`, `prd`, `live`),
-  or is an IP literal, `localhost` or an internal name. Free-text steps and notes are checked too.
+  or is an IP literal, `localhost` or an internal name. Free-text steps and notes are checked too,
+  including host names, IP literals and `localhost` written without a scheme. The marker must
+  sit left of the registrable domain, so `qa.co.uk` has no nonprod marker.
 - `seed_reset` values with shell metacharacters or whitespace, reset task names without a seed or
   reset word or with a deploy or production word, and any command-like key. Reset steps are
   declarative presets only.
 - Bench tags outside the twelve canonical tags, and physical-only tags (`env:ios-device`,
   `env:ipados-device`, `env:android-pixel`, `env:audio-mic`, `env:macos-intel`) on any runtime
   but `physical-device`.
-- Unknown personas or surfaces in journeys, YAML anchors and aliases, duplicate keys, NaN,
+- Unknown personas or surfaces in journeys, YAML anchors and aliases (on keys too), duplicate keys, NaN,
   symlinked manifests, and anything that looks like a secret. A secret's value is never printed.
 
 ## The host allowlist

@@ -2,6 +2,30 @@
 
 ## 2026-12-15
 
+### A Playwright file argument is a regular expression, and its exit status is not a test result
+
+**Evidence.** The review of PR #436 found that `repro run` passed the staged spec's
+path straight to `npx playwright test`, and Playwright 1.48.2 then also ran a
+longer sibling spec. The same review found that three runs exiting 127 (no
+`npx`) were reported as "3/3 reproduced". The repair is in
+`plugins/hermod-qa/scripts/hermod_qa_cli.py` (`playwright_file_filter`,
+`score_report`, `run_staged`). `test_p1_3_the_file_filter_selects_only_the_verified_spec`
+and `test_p1_4_setup_failures_halt_and_never_count_as_reproduced` cover it.
+
+**Mechanism.** Playwright compiles each file argument with `new RegExp(arg, "gi")`
+and searches it in every test file's absolute path. A bare path is therefore an
+unanchored, case-insensitive pattern whose dots match any character. An argument
+written `/^...$/` is compiled without flags, so an escaped and anchored path
+matches one file only. Any non-zero exit status, including a missing command or
+a configuration error, looked like a failing test. Only Playwright's JSON report
+says which test failed and why. A run now counts as reproduced only when that
+report shows a test in the staged spec failing with an assertion error. Every
+other outcome halts with exit 3 and gives no score.
+
+**Generalizable rule.** Never pass a path to a tool that reads its arguments as
+patterns, and never score a test from its exit status alone: read the runner's
+structured report.
+
 ### A signature contract is proven only by a fixture the other side signed
 
 **Evidence.** `plugins/hermod-qa/tests/fixtures/repro-f1/` was produced by

@@ -33,11 +33,11 @@ From this package root:
 python3 scripts/hermod_qa_cli.py manifest init --repository infiquetra/<name> --archetype web --output <repo>/.qa/manifest.yaml
 python3 scripts/hermod_qa_cli.py manifest validate <repo>/.qa/manifest.yaml
 python3 scripts/hermod_qa_cli.py dispatch --request request.json --manifest <repo>/.qa/manifest.yaml
-python3 scripts/hermod_qa_cli.py repro run bundle/manifest.json --bundle bundle --into <repo>/tests/hermod-repro/F1 --cwd <repo>
+python3 scripts/hermod_qa_cli.py repro run 'bundle/manifest.json' --bundle 'bundle' --into '<repo>/tests/hermod-repro/F1' --cwd '<repo>'
 ```
 
 `manifest` needs PyYAML and jsonschema. `dispatch` needs them only with `--manifest`. `repro`
-uses the standard library only.
+uses the standard library, plus `git` for a bundle held in a repository under `tests/`.
 
 ## Contracts
 
@@ -57,16 +57,24 @@ All are pinned to `infiquetra/team-hermod` at `3853f28`.
   block and trusted origins under `s3://infiquetra-qa-artifacts-477152411873/` or repository
   `tests/`. The test fixture under `tests/fixtures/repro-f1/` was signed by team-hermod's own
   code, so the tests check compatibility, not just self-consistency. team-hermod's hygiene
-  scrubber is not rerun here, because the signature already binds every verified byte.
+  scrubber is not rerun here, because the signature already binds every verified byte. Two
+  checks are this package's own: the signed `result.json` must record 3/3, and a `tests/`
+  origin must be that path of a Git checkout with every listed file committed unchanged.
+  Staging is atomic, stays inside the `--cwd` repository with no symlinked component, and
+  needs a new path. Each run selects exactly the staged spec, re-hashes the staged files
+  first, and is scored from Playwright's JSON report.
 
 ## Exit status
 
-| Command | 0 | 1 | 2 |
-| --- | --- | --- | --- |
-| `manifest validate` / `init` | valid / written | invalid | setup error or existing file |
-| `dispatch` | envelope printed | request refused | setup error |
-| `repro verify` / `stage` | verified / staged | - | rejected, nothing staged |
-| `repro run` | 0/3 reproduced (fixed) | the defect reproduced | rejected, nothing run |
+| Command | 0 | 1 | 2 | 3 |
+| --- | --- | --- | --- | --- |
+| `manifest validate` / `init` | valid / written | invalid | setup error or existing file | - |
+| `dispatch` | envelope printed | request refused | setup error | - |
+| `repro verify` / `stage` | verified / staged | - | rejected, nothing staged | - |
+| `repro run` | 0/3 reproduced (fixed) | the defect reproduced | rejected, nothing run | halted: no clean test result, no score |
+
+Every message the command prints passes through the same redaction filter, and Playwright's own
+output is captured rather than passed through.
 
 ## Tests
 
