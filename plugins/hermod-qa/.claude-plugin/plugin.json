@@ -1,0 +1,11 @@
+{
+  "name": "hermod-qa",
+  "version": "0.1.0",
+  "description": "Team-hermod QA bridge: author .qa/manifest.yaml, build a data-only qa:intake request, and verify and replay signed 3/3 repro bundles.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "commands": "./com.infiquetra.claude/commands/",
+  "skills": "./skills/"
+}

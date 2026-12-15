@@ -1,0 +1,24 @@
+{
+  "name": "hermod-qa",
+  "version": "0.1.0",
+  "description": "Team-hermod QA bridge for coding agents: author and validate a repository's .qa/manifest.yaml, build a data-only qa:intake request for team-hermod, and verify, stage and replay a signed 3/3 repro bundle fail-first before fixing a defect. Offline and standard-library Python, except PyYAML and jsonschema for manifests. Claude commands live under com.infiquetra.claude.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+  "license": "MIT",
+  "keywords": [
+    "qa",
+    "team-hermod",
+    "qa-manifest",
+    "qa-intake",
+    "repro",
+    "fail-first"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Hermod Qa",
+    "shortDescription": "Team-hermod QA bridge for coding agents: author and validate a repository's .qa/manifest.yaml, build a data-only qa:intake request for team-hermod, and verify, stage and replay a signed 3/3 repro bundle fail-first before fixing a defect. Offline and standard-library Python, except PyYAML and jsonschema for manifests. Claude commands live under com.infiquetra.claude."
+  }
+}

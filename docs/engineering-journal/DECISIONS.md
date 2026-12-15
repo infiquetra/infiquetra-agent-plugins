@@ -1,5 +1,53 @@
 # Decisions - infiquetra-agent-plugins
 
+## 2026-12-15
+
+### hermod-qa checks team-hermod's contracts locally and leaves the authority with team-hermod
+
+Issue #435 adds `plugins/hermod-qa`: three explicit-only skills (`qa-manifest`,
+`qa-dispatch`, `qa-repro`), three Claude commands, and one offline command,
+`scripts/hermod_qa_cli.py`. The command follows three team-hermod contracts
+pinned at `3853f28`: the `.qa/manifest.yaml` schema (team-hermod#58), the intake
+issue shape in `docs/intake/`, and the signed repro manifest in
+`tools/repro/clean_reset_runner.py` (team-hermod#60).
+
+The schema is vendored byte for byte as `references/qa-manifest.v1.json`, and
+the command refuses to run if its SHA-256 differs from the pinned value. The
+validator's rules are ported rather than imported, because a portable package
+cannot depend on a team-hermod checkout. The exact nonprod host allowlist stays
+in team-hermod. Here it is checked only when `--allowlist` or
+`HERMOD_SCOPE_ALLOWLIST` supplies one. Without one, the nonprod and production
+marker rules still fail closed, and the command says that team-hermod's intake
+check is the authority.
+
+`repro` reproduces team-hermod's verification check for check and keeps its
+rejection codes. Every rejection exits 2 before a file is staged or a script
+runs. The compatibility test uses a bundle that team-hermod's own
+`build_signed_manifest` signed with a test-only key, so it proves the two sides
+agree, not only that the plugin agrees with itself. The plugin does not rerun
+team-hermod's hygiene scrubber: the signature binds every digest, so a verified
+file is the file team-hermod scrubbed. `repro run` passes the Playwright run
+only `PATH`, `HOME`, locale, `CI`, `PLAYWRIGHT_BROWSERS_PATH` and `QA_FIXTURE_*`,
+never the signing key.
+
+`dispatch` prints an envelope and never files it, because filing reaches
+another team (standing approval 5 in team-hermod: no outbound messages without
+confirmation).
+
+Rejected:
+
+- Importing team-hermod's validator at run time: that would make the package
+  depend on a sibling checkout and on team-hermod's Python environment.
+- Vendoring team-hermod's host allowlist: it would go stale without warning,
+  and a stale allowlist reads as permission.
+- Downloading bundles from S3 in `repro`: that needs credentials and network,
+  and the issue's stop condition forbids executing anything not already
+  verified on disk.
+
+Revisit when team-hermod publishes the schema or the allowlist as a versioned
+artifact the package can fetch and verify, or when the signed manifest moves to
+a signature version other than 1.
+
 ## 2026-12-06
 
 ### The apple-delivery package installs globally, and all four of its skills run only when named

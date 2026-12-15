@@ -2346,6 +2346,7 @@ FULL_PACKAGES = (
     "apple-delivery",
     "brainstorm",
     "deploy",
+    "hermod-qa",
     "ideate",
     "investigate",
     "mission-control",

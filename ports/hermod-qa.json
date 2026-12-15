@@ -1,0 +1,45 @@
+{
+  "schema_version": "5",
+  "package": "hermod-qa",
+  "package_root": "plugins/hermod-qa",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full"
+    ],
+    "explicit_only_skills": [
+      "qa-dispatch",
+      "qa-manifest",
+      "qa-repro"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [
+      "HERMOD_"
+    ],
+    "package_scripts": [
+      "hermod_qa_cli.py"
+    ],
+    "mutating_operations": [
+      "init",
+      "run",
+      "stage"
+    ],
+    "entrypoints": [
+      "scripts/hermod_qa_cli.py"
+    ],
+    "skill_units": [
+      "skills/qa-dispatch",
+      "skills/qa-manifest",
+      "skills/qa-repro"
+    ],
+    "declared_none": []
+  },
+  "provenance": {
+    "notes": [
+      "Authored in this repository. There is no upstream pin and no custody table.",
+      "scripts/hermod_qa_cli.py follows three infiquetra/team-hermod contracts pinned at 3853f28: schemas/qa-manifest.v1.json (vendored byte for byte as references/qa-manifest.v1.json and pinned by SHA-256), the intake issue shape in docs/intake/, and the signed repro manifest in tools/repro/clean_reset_runner.py. tests/fixtures/repro-f1 was signed by team-hermod's own build_signed_manifest with a test-only key.",
+      "The command makes no network call. manifest init writes one new file and never overwrites; repro stage writes verified files into an empty directory; repro run executes the staged Playwright spec. These are the mutating operations. It reads HERMOD_REPRO_SIGNING_KEY, HERMOD_REPRO_SIGNING_KEY_ID and HERMOD_SCOPE_ALLOWLIST, so HERMOD_ is the credential prefix."
+    ]
+  }
+}

@@ -122,6 +122,26 @@
       ]
     },
     {
+      "name": "hermod-qa",
+      "source": "./plugins/hermod-qa",
+      "version": "0.1.0",
+      "description": "Team-hermod QA bridge: author .qa/manifest.yaml, build a data-only qa:intake request, and verify and replay signed 3/3 repro bundles.",
+      "author": {
+        "name": "Infiquetra",
+        "email": "hello@infiquetra.com"
+      },
+      "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+      "license": "MIT",
+      "keywords": [
+        "qa",
+        "team-hermod",
+        "qa-manifest",
+        "qa-intake",
+        "repro",
+        "fail-first"
+      ]
+    },
+    {
       "name": "home-lab-ops",
       "source": "./plugins/home-lab-ops",
       "version": "1.4.0",

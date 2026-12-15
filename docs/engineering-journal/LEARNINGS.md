@@ -1,5 +1,28 @@
 # Learnings - infiquetra-agent-plugins
 
+## 2026-12-15
+
+### A signature contract is proven only by a fixture the other side signed
+
+**Evidence.** `plugins/hermod-qa/tests/fixtures/repro-f1/` was produced by
+team-hermod's `tools/repro/clean_reset_runner.build_signed_manifest` at
+`3853f28`. `test_canonical_payload_is_byte_identical_to_team_hermod` compares
+the plugin's canonical payload with the committed bytes and its signature with
+team-hermod's. The spec is committed as `.spec.ts.fixture`, because
+`scripts/check_repo.py` refuses TypeScript outside a Claude adapter. The tests
+restore the signed name in a temporary copy.
+
+**Mechanism.** A round trip through the plugin's own signer passes even when
+the plugin and team-hermod disagree on key order, separators or the sort of the
+path pairs: both ends share the same mistake. Only bytes signed by the other
+implementation catch that. Renaming the committed file keeps the repository
+rule intact and leaves the signed payload unchanged, because the signature
+covers the path inside the bundle, not the name in git.
+
+**Generalizable rule.** Test a cross-repository signature against a fixture the
+producing repository signed, and restore any repository-imposed renames in a
+temporary copy rather than exempting the fixture from the rule.
+
 ## 2026-12-12
 
 ### A review needs to distinguish an unavailable classifier from an empty result
