@@ -3,8 +3,8 @@
 # source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/decision_router.py
-# source-sha256: 6c31086522e8d440afa70486381ea9d9ad10a98d4614ce45a1edfaf0e56eaf17
-# output-sha256: 6c31086522e8d440afa70486381ea9d9ad10a98d4614ce45a1edfaf0e56eaf17
+# source-sha256: 06a7178014f5ed3e76990c93c331d1490a681ccf4bd97d10131088542e196937
+# output-sha256: 06a7178014f5ed3e76990c93c331d1490a681ccf4bd97d10131088542e196937
 # --- end generated bundle stamp ---
 """Route each judgment verb across three System One providers (issue #438).
 
@@ -15,7 +15,7 @@ give a second opinion. One call to :func:`ask` does the whole cascade:
 1. Ask the primary, failing over in order when a provider cannot answer.
 2. Ask a different provider for a second opinion when the lowest confidence is
    below 0.80 or missing, or when a boundary flag's yes probability is 0.35 or
-   more.
+   more. ``memory-curate`` has two triggers of its own, listed below.
 3. Combine the two answers. Risk and safety answers only ever widen.
 4. Set ``escalate_to_operator`` when the answers disagree, when a required
    second opinion could not be had, when a confidence is missing, or when the
@@ -37,6 +37,12 @@ A yes/no answer has two numbers that must not be confused. Its raw probability
 ``p`` is compared with 0.35 and with the verb's floor. Its confidence,
 ``abs(p - 0.5) * 2``, is compared with 0.80 and 0.60.
 
+``memory-curate`` runs with nobody present to take an escalation, so
+:func:`curate_verdict` turns its result into promote, hold or drop.
+:func:`ask_memory_curate` judges one takeaway and :func:`ask_batch` a list. Its
+yes/no answers are cut at 0.50, and it also asks for a second opinion on an
+operator preference or a contradiction probability of 0.35 or more.
+
 Standard library only. Siblings load from this file's directory, so the module
 works in ``fleet_commons/`` and in any generated ``_bundled/`` copy.
 """
@@ -48,7 +54,7 @@ import os
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -96,6 +102,7 @@ STATUS_UNAVAILABLE = "router_unavailable"
 SWEEP_VERB = "sweep"
 RISK_VERB = "risk-tier"
 RISK_KEY = "risk_tier"
+CURATE_VERB = "memory-curate"
 
 # --------------------------------------------------------------------------- #
 # Thresholds
@@ -109,6 +116,11 @@ BOUNDARY_TRIGGER_PROBABILITY = 0.35
 OPERATOR_CONFIDENCE = 0.60
 #: The yes/no threshold for the sweep, which has no registry entry.
 DEFAULT_THRESHOLD = 0.60
+#: ``memory-curate`` reads a yes/no answer as yes from here, not from its confidence floor.
+#: Cut at the floor, 0.55 and 0.05 would both be "no" and two opposed answers would agree.
+CURATION_YES_PROBABILITY = 0.50
+#: ``memory-curate`` asks for a second opinion at this raw probability of a contradiction.
+CONTRADICTION_TRIGGER_PROBABILITY = 0.35
 #: Per-provider retry deadline, so a full fallback chain stays bounded.
 PROVIDER_DEADLINE_SECONDS = 30.0
 
@@ -149,6 +161,7 @@ ROUTES: Mapping[str, Route] = {
     "lenses": _STRUCTURED,
     "consequence": _STRUCTURED,
     "handoff-check": _STRUCTURED,
+    CURATE_VERB: _STRUCTURED,
     "readiness": _READINESS,
     "preflight": _READINESS,
 }
@@ -293,6 +306,8 @@ def mechanical_flags(state: Any) -> tuple[str, ...]:
 ROLE_PRIMARY = "primary"
 ROLE_FAILOVER = "failover"
 ROLE_SECOND = "second_opinion"
+#: A batch screening turn whose answer did not settle the item.
+ROLE_PREFILTER = "prefilter"
 
 REASON_NO_KEY = "no_key"
 REASON_SPEND = "spend_guard"
@@ -395,7 +410,7 @@ class RouterResult:
     @property
     def _answering(self) -> Attempt | None:
         for attempt in self.attempts:
-            if attempt.ok and attempt.role != ROLE_SECOND:
+            if attempt.ok and attempt.role in (ROLE_PRIMARY, ROLE_FAILOVER):
                 return attempt
         return None
 
@@ -864,6 +879,8 @@ def ask(
             raise ValueError(f"{verb} has no registered questions; pass questions")
         questions = entry.question_set()
     threshold = entry.confidence_floor if entry is not None else DEFAULT_THRESHOLD
+    if verb == CURATE_VERB:
+        threshold = CURATION_YES_PROBABILITY
     chain, seconds = ROUTES[verb].chain, ROUTES[verb].second
     if providers is not None:
         unknown = [name for name in providers if name not in systemone_client.PROVIDERS]
@@ -943,6 +960,8 @@ def ask(
         if (probability := answers.get(flag, {}).get("noul")) is not None
         and probability >= BOUNDARY_TRIGGER_PROBABILITY
     )
+    if verb == CURATE_VERB:
+        triggers += _curation_triggers(answers)
     low = first_confidence is None or first_confidence < SECOND_OPINION_CONFIDENCE
     required = second_opinion and (low or bool(triggers))
 
@@ -1041,16 +1060,182 @@ def ask(
     )
 
 
+# --------------------------------------------------------------------------- #
+# Memory curation
+# --------------------------------------------------------------------------- #
+
+DISPOSITION_PROMOTE = "promote"
+DISPOSITION_HELD = "below_confidence_floor"
+DISPOSITION_NOISE = "ephemeral_noise"
+
+NOISE_CLASS = "ephemeral_noise"
+#: The only classes that may be promoted. A class added to the verb and not here is held.
+DURABLE_CLASSES = (
+    "operator_preference",
+    "architecture_decision",
+    "root_cause_fix",
+    "repo_constraint",
+)
+
+#: What a batch caller may pass on to :func:`ask`. The batch chooses its own providers.
+_BATCH_OPTIONS = frozenset({
+    "getenv", "urlopen", "clock", "sleep", "timeout", "max_attempts", "provider_max_attempts",
+    "total_deadline", "cache_dir", "wall_clock",
+})
+
+
+def _curation_triggers(answers: Mapping[str, Mapping[str, Any]]) -> tuple[str, ...]:
+    """What brings a second provider to a memory however confident the first one is."""
+    contradiction = _fraction(answers.get("contradicts_prior", {}).get("noul"))
+    triggers = []
+    if contradiction is not None and contradiction >= CONTRADICTION_TRIGGER_PROBABILITY:
+        triggers.append("contradicts_prior")
+    if answers.get("memory_class", {}).get("choice") == "operator_preference":
+        triggers.append("operator_preference")
+    return tuple(triggers)
+
+
+def curate_verdict(result: RouterResult, headless: bool = True) -> dict[str, Any]:
+    """Turn a ``memory-curate`` result into the six fields a curation job acts on.
+
+    The first rule that applies wins:
+
+    1. No provider answered: ``router_unavailable``.
+    2. An answer is missing, the providers disagree, a required second opinion
+       could not be had, or the confidence is missing or below 0.60:
+       ``below_confidence_floor``. The takeaway is held, even when the first
+       provider called it noise.
+    3. Not durable, or classed as noise: ``ephemeral_noise``.
+    4. Otherwise ``promote``, the only rule that sets ``promote`` to true.
+
+    ``headless`` says that nobody is there to ask. The verdict is the same either
+    way, because this function never asks: a caller with a person present reads
+    ``result.escalate_to_operator`` and puts the question itself.
+    """
+    if not result.ok:
+        return {
+            "promote": False,
+            "disposition": STATUS_UNAVAILABLE,
+            "memory_class": None,
+            "durability_score": 0.0,
+            "contradicts_prior": False,
+            "router_model": None,
+        }
+    durable = _fraction(result.answers.get("durable_worthy", {}).get("noul"))
+    contradiction = _fraction(result.answers.get("contradicts_prior", {}).get("noul"))
+    memory_class = result.answers.get("memory_class", {}).get("choice")
+    if memory_class not in (*DURABLE_CLASSES, NOISE_CLASS):
+        memory_class = None
+    confidence = _finite(result.combined_confidence)
+
+    if (
+        durable is None
+        or memory_class is None
+        or confidence is None
+        or confidence < OPERATOR_CONFIDENCE
+        or result.disagreed
+        or result.second_opinion_unavailable
+    ):
+        disposition = DISPOSITION_HELD
+    elif durable < CURATION_YES_PROBABILITY or memory_class == NOISE_CLASS:
+        disposition = DISPOSITION_NOISE
+    else:
+        disposition = DISPOSITION_PROMOTE
+
+    second = [a.model for a in result.attempts if a.ok and a.role == ROLE_SECOND]
+    return {
+        "promote": disposition == DISPOSITION_PROMOTE,
+        "disposition": disposition,
+        "memory_class": memory_class,
+        "durability_score": 0.0 if confidence is None else round(confidence, 4),
+        "contradicts_prior": (
+            contradiction is not None and contradiction >= CURATION_YES_PROBABILITY
+        ),
+        "router_model": "+".join(name for name in (result.model, *second) if name) or None,
+    }
+
+
+def _with_verdict(result: RouterResult) -> dict[str, Any]:
+    return {**result.to_dict(), **curate_verdict(result)}
+
+
+def ask_memory_curate(state: Any, **options: Any) -> dict[str, Any]:
+    """Judge one takeaway: ``RouterResult.to_dict()`` plus the :func:`curate_verdict` fields.
+
+    ``options`` go to :func:`ask`. The question set and the second opinion are not
+    optional here, because the verdict depends on both, so passing either raises
+    ``TypeError``.
+    """
+    return _with_verdict(ask(CURATE_VERB, state, questions=None, second_opinion=True, **options))
+
+
+def _settled_as_noise(result: RouterResult) -> bool:
+    """Is one provider's answer enough to drop this takeaway?"""
+    floor = jev_verbs.VERBS[CURATE_VERB].auto_floor
+    return (
+        curate_verdict(result)["disposition"] == DISPOSITION_NOISE
+        and result.combined_confidence >= floor
+        and not _curation_triggers(result.answers)
+    )
+
+
+def _curate_item(state: Any, options: Mapping[str, Any]) -> dict[str, Any]:
+    try:
+        result = ask(
+            CURATE_VERB, state, providers=(TYPESAFE,), second_opinion=False, **options
+        )
+        if not _settled_as_noise(result):
+            screening = tuple(replace(a, role=ROLE_PREFILTER) for a in result.attempts)
+            result = ask(CURATE_VERB, state, **options)
+            result = replace(result, attempts=(*screening, *result.attempts))
+    except Exception as exc:  # noqa: BLE001 - one bad item must not lose its siblings
+        result = RouterResult(
+            verb=CURATE_VERB,
+            status=STATUS_UNAVAILABLE,
+            note=f"the item could not be judged ({type(exc).__name__})",
+        )
+    return _with_verdict(result)
+
+
+def ask_batch(verb: str, states: Sequence[Any], **options: Any) -> dict[str, Any]:
+    """Judge many takeaways, one item out per state in, in the same order.
+
+    TypeSafe screens each state first. Noise it is at least 0.80 sure of is
+    dropped with no further request. Everything else, including a state TypeSafe
+    could not judge, goes through the same cascade as :func:`ask_memory_curate`,
+    and nothing is promoted on the screening answer alone.
+
+    The outer ``status`` says that the batch was processed. Each item carries its
+    own, and an item that nobody could judge is ``router_unavailable`` without
+    affecting the others.
+
+    Raises ``ValueError`` for a verb other than ``memory-curate`` or for states
+    that are not a list, and ``TypeError`` for an option a batch does not take.
+    """
+    if verb != CURATE_VERB:
+        raise ValueError(f"only {CURATE_VERB} can be asked in a batch, not {verb}")
+    if not isinstance(states, Sequence) or isinstance(states, (str, bytes)):
+        raise ValueError("a batch takes a list of states")
+    refused = sorted(set(options) - _BATCH_OPTIONS)
+    if refused:
+        raise TypeError(f"a batch does not take: {', '.join(refused)}")
+    return {"status": STATUS_OK, "items": [_curate_item(state, options) for state in states]}
+
+
 __all__: Sequence[str] = (
     "Attempt",
     "BOUNDARY_FLAGS",
+    "CURATE_VERB",
     "ROUTES",
     "RouterResult",
     "STATUS_OK",
     "STATUS_UNAVAILABLE",
     "answer_confidence",
     "ask",
+    "ask_batch",
+    "ask_memory_curate",
     "call_provider",
     "configured",
+    "curate_verdict",
     "mechanical_flags",
 )

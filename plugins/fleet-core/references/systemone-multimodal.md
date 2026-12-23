@@ -7,6 +7,12 @@ Both are standard library only. The text-only TypeSafe client and its data rule
 are in [`typesafe.md`](typesafe.md), and that data rule applies here too: state
 and questions are redacted before they leave the machine.
 
+Since 2026-12-22 that rule lets a redacted summary of one takeaway from a
+Personal session or trace go to Fastino, TypeSafe and Liquid. Redaction does not
+prove that the text is Personal, so the caller must check that, and that it is
+not a transcript, before calling. Raw transcripts, secrets, customer data, and
+Job or work laptop data stay barred from all three.
+
 The Liquid and TypeSafe facts below were read from the vendors' published
 documentation on 2026-11-29. Live probes on 2026-12-22 confirmed the model names
 in the next two sections marked as probed. The Fastino facts come from Fastino's
@@ -247,7 +253,8 @@ A fixture file holds one JSON object per line:
 One right answer, one wrong answer and one unavailable answer give an
 `answered_accuracy` of 0.5 and an `effective_accuracy` of one third. A yes/no
 answer counts as yes at the verb's confidence floor, which is where a caller acts
-on it. An answer with no probabilities counts toward accuracy and not toward
+on it. `memory-curate` is the exception: its verdict acts at 0.50, and this script
+still scores its yes/no answers at 0.60. An answer with no probabilities counts toward accuracy and not toward
 Brier error, and `brier_count` says how many were scored. A single provider is
 scored on its own answer. The cascade is scored on what the router decided, using
 the probabilities of the provider whose answer it kept.

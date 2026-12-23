@@ -22,9 +22,15 @@ on each side, and a whole file of at most 400 lines. The sweep returns at most 6
 at most $1. Inside an item the questions are listed most likely first, and questions with the same
 probability keep the question bank's order.
 
+A short summary of one takeaway from a Personal agent session or trace may also be sent, to all
+three vendors, once `prepare_state()` has redacted it. The operator settled this on 2026-12-22
+(decision D1 of issue #440), and the `memory-curate` verb is what uses it. Redaction does not show
+where a summary came from. The caller must check, before it calls, that the text is from Personal
+work and is a summary, not a transcript. Nothing in this package can check that for it.
+
 ### May never be sent
 
-Credentials of any kind, raw session transcripts, and customer content. A transcript is excluded even after redaction: it is long, it is uncontrolled, and it routinely contains material nobody vetted for this purpose.
+Credentials of any kind, raw session transcripts, customer content, and anything from the Job area or the work laptop, summaries included. A transcript is excluded even after redaction: it is long, it is uncontrolled, and it routinely contains material nobody vetted for this purpose.
 
 ### The rule is a mechanism, not a promise
 
@@ -118,7 +124,7 @@ The client scopes its cache keys to the provider. It serves an entry only while 
 3. Any existing regex or hard-coded pattern is a **floor**. Jev may only widen what triggers a mandatory gate, never narrow it.
 4. One literal condition per question. Pass policy text as state. Write criteria from this repository's actual practice, with examples — generic criteria get the generic meaning, which is how a skills repository ends up with prose classified as though it were not behavior.
 5. Batch every question about one state into one request.
-6. Redact before sending, never send raw transcripts, and obey the data rule above.
+6. Redact before sending, never send raw transcripts or Job or laptop data, and obey the data rule above.
 7. Log every verdict with the resolved model version, outside model context. Pin it, and re-judge when the alias moves.
 8. Fail open by documented policy, per gate, and say which side fails open.
 
@@ -267,18 +273,31 @@ margin). This gives the next author a baseline for trying different wording.
 | Verbs | First | Then | Second opinion, in order of preference |
 |---|---|---|---|
 | `journal-nudge`, `journal-route`, `bucket`, `dedupe`, `status`, `roster-check`, `sweep` | TypeSafe | Fastino, Liquid | Liquid, Fastino, TypeSafe |
-| `triage`, `tier`, `risk-tier`, `issue-flags`, `qa-strategies`, `lenses`, `consequence`, `handoff-check` | Fastino | Liquid, TypeSafe | Liquid, Fastino, TypeSafe |
+| `triage`, `tier`, `risk-tier`, `issue-flags`, `qa-strategies`, `lenses`, `consequence`, `handoff-check`, `memory-curate` | Fastino | Liquid, TypeSafe | Liquid, Fastino, TypeSafe |
 | `readiness`, `preflight` | Liquid | Fastino, TypeSafe | Fastino, Liquid, TypeSafe |
 
 **Failover.** The router moves to the next provider when one has no key, refuses the request, times out, returns a body the client cannot believe, or answers none of the questions with a usable value. A reply that gives at least one usable value counts as an answer, and any answer without a confidence sends the result to the operator. `failover_reason` records why, as a provider name and a short code.
 
-**Second opinion.** The router asks a different provider when the lowest confidence in the answer set is below 0.80 or missing. It also asks when `has_security` or one of the seven approval boundaries has a yes probability of 0.35 or more. That second test reads the raw probability, not the confidence. The provider that answered is never asked to confirm itself, and a provider that already failed during the same call is not asked again.
+**Second opinion.** The router asks a different provider when the lowest confidence in the answer set is below 0.80 or missing. It also asks when `has_security` or one of the seven approval boundaries has a yes probability of 0.35 or more. That second test reads the raw probability, not the confidence. `memory-curate` also asks when the class is `operator_preference`, or when `contradicts_prior` has a yes probability of 0.35 or more. The provider that answered is never asked to confirm itself, and a provider that already failed during the same call is not asked again.
 
-**Combining two answers.** Answers with an order take the more severe one: the higher `risk_tier`, `direction` or score level, and the more severe consequence group (harm, then visible, then upkeep). Yes answers that add a flag, a lens, a testing strategy or a place to look take the higher probability. Every other question keeps the first provider's answer. Two yes/no answers agree when they fall on the same side of the verb's threshold. When the two providers agree on every question the combined confidence is the higher of the two, and otherwise it is the lower.
+**Combining two answers.** Answers with an order take the more severe one: the higher `risk_tier`, `direction` or score level, and the more severe consequence group (harm, then visible, then upkeep). Yes answers that add a flag, a lens, a testing strategy or a place to look take the higher probability. Every other question keeps the first provider's answer. Two yes/no answers agree when they fall on the same side of the verb's threshold, which for `memory-curate` is 0.50 and not its 0.60 floor. When the two providers agree on every question the combined confidence is the higher of the two, and otherwise it is the lower.
 
 **When a person decides.** `escalate_to_operator` is true when no provider answered, when the two disagree, when a required second opinion could not be had, when a confidence is missing, or when the combined confidence is below 0.60.
 
 **The `risk-tier` verb.** It returns `tier-0`, `tier-1` or `tier-2` in `risk_tier`, with the boundaries it touched in `boundary_flags`. Regular expressions over the titles, text, paths and file names in the state look for the same boundaries on this machine. Any match, or any flag at the verb's 0.60 threshold, makes the tier `tier-2` whatever the models answered. The patterns are deliberately broad, so a documentation change that mentions a deployment is `tier-2` too.
+
+**The `memory-curate` verb.** It judges whether one session takeaway belongs in long-term memory. The state is `{"takeaway": "...", "prior": ["..."]}`, where `prior` lists related memories and is optional. It is for background jobs: do not call it from a session-start or prompt hook, where a person would wait for it. No person is there to take an escalation, so the router adds a verdict. The first rule that applies wins:
+
+| Order | When | `disposition` | `promote` |
+|---|---|---|---|
+| 1 | no provider answered | `router_unavailable` | false |
+| 2 | `durable_worthy` or `memory_class` is missing, the providers disagree, a required second opinion could not be had, or the combined confidence is missing or below 0.60 | `below_confidence_floor` | false |
+| 3 | `durable_worthy` is below 0.50, or the class is `ephemeral_noise` | `ephemeral_noise` | false |
+| 4 | everything else | `promote` | true |
+
+Rule 2 comes before rule 3 so that a disputed "not durable" is held and never counted as noise. The verdict also carries `memory_class`, `durability_score` (the combined confidence, or 0.0 when there is none), `contradicts_prior` (true from a probability of 0.50) and `router_model` (the version that answered, then `+` and the second one when a second opinion answered). When no provider answered, `memory_class` and `router_model` are null.
+
+From Python, call `ask_memory_curate(state)` for one takeaway or `ask_batch("memory-curate", states)` for many. From the command line, use `jev memory-curate`, with `--batch` when the state is a JSON list. All four add the same six fields to the usual result. A batch returns `{"status": "ok", "items": [...]}` with one item per state in the same order. TypeSafe screens each state first and drops noise it is at least 0.80 sure of, unless one of the two triggers above applies. Everything else goes through the full cascade, so nothing is promoted on the screening answer. The batch `status` only says that the list was processed: read each item's own `status`. A usage error, including state that is not JSON, exits 2.
 
 **When nobody answers.** `status` is `router_unavailable`, `ok` is false and `jev` exits 1. `risk_tier` is then `tier-1`, or `tier-2` when a pattern matches. The sweep turns the same outage into its usual degraded result with no items and exits 0.
 
