@@ -315,6 +315,80 @@ def test_refuses_an_invalid_directive(capfd: pytest.CaptureFixture[str]) -> None
     assert "unknown bench tag env:ios-simulator" in printed.err
 
 
+def _directive_with(old: str, new: str) -> str:
+    assert old in DIRECTIVE
+    return DIRECTIVE.replace(old, new)
+
+
+JOURNEY_BLOCK = """\
+journeys:
+- Open the portfolio and see the whole badge
+- [ ] Resize to a phone width
+"""
+NO_JOURNEY = "mode hermod needs at least one journey"
+NOT_BOOLEAN = "regression_ring is not valid (use true or false)"
+
+
+@pytest.mark.parametrize("output", ["markdown", "json"])
+@pytest.mark.parametrize(
+    ("issue", "reason"),
+    [
+        (_issue(_directive_with("ring: false", "ring:")), NOT_BOOLEAN),
+        (_issue("mode: self-verify\nregression_ring:"), NOT_BOOLEAN),
+        (_issue("mode: none\nregression_ring:"), NOT_BOOLEAN),
+        (_issue(_directive_with(JOURNEY_BLOCK, "journeys: []\n")), NO_JOURNEY),
+        (_issue(_directive_with(JOURNEY_BLOCK, "desired_outcomes: []\n")), NO_JOURNEY),
+        (_issue(_directive_with(JOURNEY_BLOCK, "journeys:\n- []\n")), NO_JOURNEY),
+        (
+            _issue(_directive_with("env:web-box, env:aws-nonprod", "[]")),
+            "mode hermod needs at least one bench tag",
+        ),
+        (
+            _issue(title="[DEFECT] Billing badge", sections={"Context library links": "None"}),
+            "supply context_library_links",
+        ),
+        (
+            _issue(
+                labels=[{"name": "qa:required"}],
+                sections={"Risk": "high\nSeveral services change."},
+            ),
+            "Inputs inventory",
+        ),
+        (_issue(sections={"Risk": "low"}), "justification"),
+    ],
+    ids=[
+        "blank-ring-hermod",
+        "blank-ring-self-verify",
+        "blank-ring-none",
+        "empty-journeys",
+        "empty-outcomes",
+        "empty-journey-bullet",
+        "empty-bench-tags",
+        "bare-context-none",
+        "untyped-high-risk",
+        "unjustified-risk",
+    ],
+)
+def test_refuses_with_empty_stdout_in_both_formats(
+    issue: dict[str, Any], reason: str, output: str, capfd: pytest.CaptureFixture[str]
+) -> None:
+    assert _compile(issue, "--format", output) == 1
+    printed = capfd.readouterr()
+    assert printed.out == ""
+    assert reason in printed.err
+
+
+def test_empty_personas_and_an_omitted_ring_still_compile(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    directive = _directive_with("parent, student", "[]").replace("\nregression_ring: false", "")
+    assert _compile(_issue(directive), "--format", "json") == 0
+    payload = json.loads(capfd.readouterr().out)
+    assert payload["personas"] == []
+    assert payload["regression_ring"] is True
+    _assert_matches_team_hermod_schema(payload)
+
+
 def test_build_title_and_requester_stay_inside_the_intake_limits(
     capfd: pytest.CaptureFixture[str],
 ) -> None:

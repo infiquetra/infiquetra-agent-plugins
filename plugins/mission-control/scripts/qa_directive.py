@@ -57,11 +57,6 @@ _QA_TAG_GUIDE = f"(valid bench tags: {', '.join(QA_BENCH_TAGS)})"
 _QA_SCALAR_KEYS = ("mode", "type", "system", "repo", "environment", "priority", "regression_ring")
 _QA_LIST_KEYS = ("bench_tags", "personas", "journeys", "desired_outcomes")
 
-_CONTEXT_LINKS_FIELD = "context_library_links"
-_CONTEXT_NONE_RE = _compile_from_data(
-    _contract.CONTEXT_PARSING[_CONTEXT_LINKS_FIELD]["none_marker_pattern"],
-    _contract.CONTEXT_PARSING[_CONTEXT_LINKS_FIELD]["none_marker_flags"],
-)
 _FOLDED_PLACEHOLDERS = frozenset(line.strip().lower() for line in _contract.PLACEHOLDER_LINES)
 
 _TIER0_BOUNDARY_RES = {
@@ -110,16 +105,11 @@ def _has_content(text: str) -> bool:
 def missing_relaxed_fields(fields: Mapping[str, str], relaxed: Iterable[str]) -> list[str]:
     """The `relaxed` baseline fields the card leaves absent, empty or as placeholders.
 
-    A whole-field none marker is an answer for the context links, never for the others.
+    Same rule as infiquetra-sdlc `planning_readiness.py`: an explicit `_none_` is an
+    answer, a bare `None` is a placeholder. The older context-link parsing accepts both,
+    but it only decides whether a required section is present.
     """
-    return [
-        name
-        for name in relaxed
-        if not _has_content(fields.get(name, ""))
-        and not (
-            name == _CONTEXT_LINKS_FIELD and _CONTEXT_NONE_RE.match(fields.get(name, "").strip())
-        )
-    ]
+    return [name for name in relaxed if not _has_content(fields.get(name, ""))]
 
 
 def tier0_boundary_failure(missing: Sequence[str], title: str, body: str) -> str | None:
@@ -143,15 +133,23 @@ def tier0_boundary_failure(missing: Sequence[str], title: str, body: str) -> str
 
 
 def _qa_items(key: str, text: str) -> list[str]:
-    """Split one value or bullet of a list key, dropping blanks and placeholders."""
+    """Split one value or bullet of a list key, dropping blanks and placeholders.
+
+    Brackets and quotes alone say nothing, so an empty list written `[]` or `[""]` has
+    no items.
+    """
     if key == "bench_tags":
         parts = [part.strip("[]`\"'*") for part in re.split(r"[,\s]+", text)]
     elif key == "personas":
         parts = text.strip().strip("[]").split(",")
     else:
         parts = re.sub(r"^\[[ xX]\]\s*", "", text.strip()).split(";")
-    items = (part.strip() for part in parts)
-    return [item for item in items if _has_content(item) and item.lower() != _QA_NONE_MARKER]
+    items = []
+    for item in (part.strip() for part in parts):
+        words = item.strip("[]\"'`, ")
+        if re.search(r"\w", words) and _has_content(words) and words.lower() != _QA_NONE_MARKER:
+            items.append(item)
+    return items
 
 
 def _parse_qa_directive(text: str) -> dict[str, Any]:
@@ -179,6 +177,8 @@ def _parse_qa_directive(text: str) -> dict[str, Any]:
         elif key in _QA_LIST_KEYS and starts_key:
             lists[key] = _qa_items(key, value.strip(" \t*"))
             open_key, open_indent = key, indent if bulleted else -1
+        elif bulleted and indent <= open_indent and re.match(r"[A-Za-z_-]+:(?:\s|$)", content):
+            open_key = ""  # an unknown key beside the list's own bullet, not an item
         elif open_key and bulleted:
             lists[open_key].extend(_qa_items(open_key, content))
         elif open_key and indent and lists[open_key] and open_key != "bench_tags":
@@ -187,7 +187,8 @@ def _parse_qa_directive(text: str) -> dict[str, Any]:
             lists[open_key].extend(_qa_items(open_key, content))
         else:
             open_key = ""
-    ring = scalars.get("regression_ring", "").lower()
+    # None means the key was left out. A blank value stays "", which is not a boolean.
+    ring = scalars["regression_ring"].lower() if "regression_ring" in scalars else None
     return {
         "mode": scalars.get("mode", ""),
         "type": scalars.get("type", ""),
@@ -197,7 +198,7 @@ def _parse_qa_directive(text: str) -> dict[str, Any]:
         "bench_tags": list(dict.fromkeys(lists["bench_tags"])),
         "personas": lists["personas"],
         "journeys": lists["journeys"] + lists["desired_outcomes"],
-        "regression_ring": {"true": True, "false": False, "": None}.get(ring, ring),
+        "regression_ring": {"true": True, "false": False}.get(ring, ring),
     }
 
 

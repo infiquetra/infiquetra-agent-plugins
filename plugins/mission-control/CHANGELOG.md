@@ -7,6 +7,8 @@
   is refused when its title or body touches authentication, permissions, billing, destructive
   operations or production configuration. The tier in the body's Risk section decides what a
   card needs, and Risk metadata or a `risk:<level>` label that contradicts it is an error.
+- `flow validate-card` checks the Risk section's justification and, for a high-risk card,
+  the three extra sections. An issue without a type label gets the rules every type shares.
 - Validate the optional QA Directive section, and require it on a card labeled `qa:required`.
 - Add `flow compile-qa-intake`, which prints a `mode: hermod` directive as a team-hermod
   intake brief or job payload. It files nothing.

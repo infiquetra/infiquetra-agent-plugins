@@ -4289,16 +4289,17 @@ def _required_contract_field_keys(issue_type: str, risk: str) -> list[str]:
     ]
 
 
-def _contract_issue_type(issue_type: str | None, labels: set[str]) -> str | None:
+def _contract_issue_type(issue_type: str | None, labels: set[str]) -> str:
     """The type that keys the matrix, from the caller's type and the type labels.
 
     When they disagree, the first in the matrix's axis order wins, as in the home-lab
-    gate. `defect` is last, so adding it to a capability never relaxes anything.
+    gate. `defect` is last, so adding it to a capability never relaxes anything. With no
+    known type the answer is "*", which matches only the rules every type shares.
     """
     for known in _CONTRACT_REQUIRED_MATRIX["axes"]["issue_type"]:
         if known == issue_type or known in labels:
             return str(known)
-    return issue_type
+    return issue_type or "*"
 
 
 def _body_risk_tier(sections: dict[str, str]) -> str:
@@ -4345,10 +4346,12 @@ def validate_card_body(
     Mirrors home-lab card_validator.py's high-leverage checks. When that
     file's contract changes, update this shim in the same PR.
 
-    Without an issue type (given, or as a type label) every card needs the full
-    baseline. With one, the generated matrix decides, keyed by that type and by the
-    tier in the body's own Risk section. ``risk`` and any ``risk:<level>`` label are
-    only checked against the body; they never choose the requirements.
+    With the body alone, every card needs the full baseline and nothing more. Once the
+    caller supplies an issue type, ``risk`` or labels, the generated matrix decides,
+    keyed by the type and by the tier in the body's own Risk section, and that section
+    must be well formed. An unknown type gets the rules every type shares, never the
+    five-section form. ``risk`` and any ``risk:<level>`` label are only checked against
+    the body; they never choose the requirements.
 
     Returns (is_valid, errors), in this order:
       1. Risk metadata or labels that contradict the body.
@@ -4364,18 +4367,21 @@ def validate_card_body(
       7. A low-risk defect that omits a relaxed baseline section stays outside the
          Tier-0 security boundary, scanned over ``title`` and the whole body.
       8. The QA Directive is valid when filled in, and present under `qa:required`.
+      9. Risk opens with a tier and gives a justification (not with the body alone).
     Checks 7 and 8 use the home-lab validator's exact wording.
     """
     sections = _split_sections(body)
     label_set = {label for label in labels if label}
-    contract_type = _contract_issue_type(issue_type, label_set)
+    has_metadata = bool(issue_type or risk or label_set)
     tier = _body_risk_tier(sections)
     errors = _risk_conflicts(tier, risk, label_set)
 
     required_headers: Sequence[str] = _REQUIRED_H3_HEADERS
     relaxed_fields: list[str] = []
-    if contract_type is not None:
-        required_fields = _required_contract_field_keys(contract_type, tier)
+    if has_metadata:
+        required_fields = _required_contract_field_keys(
+            _contract_issue_type(issue_type, label_set), tier
+        )
         required_headers = [_CONTRACT_FIELD_HEADERS[field] for field in required_fields]
         relaxed_fields = [
             field
@@ -4447,6 +4453,14 @@ def validate_card_body(
     _directive, qa_failures = qa_directive.check_qa_directive(fields.get("qa_directive"), label_set)
     errors.extend(qa_failures)
 
+    # #1000 R3: the Risk section's FORMAT (tier token + justification) is
+    # mission-control reader logic layered on the matrix, which only keys off the tier.
+    # A malformed Risk (prose first line, missing justification, unrecognized token)
+    # blocks here.
+    if has_metadata:
+        _risk_token, risk_errors = _risk_from_body(body)
+        errors.extend(risk_errors)
+
     return (len(errors) == 0, errors)
 
 
@@ -4458,38 +4472,27 @@ def validate_card_body_for_context(
     labels: Iterable[str] = (),
     title: str = "",
 ) -> tuple[bool, list[str]]:
-    """Validate an issue body whose issue type is known.
+    """Validate an issue body whose issue type is known, or "*" when it is not.
 
-    Adds the Risk section's format to `validate_card_body`. ``risk`` is metadata to
-    check against the body, which alone decides the requirements. Pass ``labels`` and
-    ``title`` whenever the caller has them: `qa:required`, a contradicting risk label
-    and a title inside the security boundary are invisible without them.
+    ``risk`` is metadata to check against the body, which alone decides the
+    requirements. Pass ``labels`` and ``title`` whenever the caller has them:
+    `qa:required`, a contradicting risk label and a title inside the security boundary
+    are invisible without them.
     """
-    _valid, errors = validate_card_body(
-        body, issue_type=issue_type, risk=risk, labels=labels, title=title
-    )
-    # #1000 R3: the Risk section's FORMAT (tier token + justification) is
-    # mission-control reader logic layered here — the shim stays the vendored
-    # always-required surface, and the matrix keys the risk-conditional fields
-    # off the tier. A present-but-malformed Risk (prose first line, missing
-    # justification, unrecognized token) blocks alongside the matrix checks; the
-    # missing-section case is already reported above by the header pass.
-    _risk_token, risk_errors = _risk_from_body(body)
-    errors.extend(risk_errors)
-
-    return (not errors, errors)
+    return validate_card_body(body, issue_type=issue_type, risk=risk, labels=labels, title=title)
 
 
 def _validate_fetched_issue(data: dict[str, Any]) -> tuple[bool, list[str]]:
-    """Validate a GitHub issue payload with its own body, title and labels."""
+    """Validate a GitHub issue payload with its own body, title and labels.
+
+    An issue without a type label gets the rules every type shares, so a high-risk card
+    cannot skip its extra sections by not being labeled.
+    """
     body = data.get("body") or ""
     if not body.strip():
         return False, ["Issue has empty body"]
     title, labels = data.get("title") or "", _issue_label_names(data)
-    issue_type = _contract_issue_type(None, set(labels))
-    if issue_type is None:
-        return validate_card_body(body, labels=labels, title=title)
-    return validate_card_body_for_context(body, issue_type, None, labels=labels, title=title)
+    return validate_card_body_for_context(body, "*", None, labels=labels, title=title)
 
 
 def _issue_label_names(data: dict[str, Any]) -> list[str]:

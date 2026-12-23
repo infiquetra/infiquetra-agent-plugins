@@ -842,7 +842,7 @@ def _assert_diagnostic_agreement(
             for header in headers
             for error in errors
             if not error.startswith(SHARED_PREFIXES)
-            and (f"**{header}**" in error or f"'{header}'" in error)
+            and (f"**{header}**" in error or f"'{header}'" in error or f"{header} section" in error)
         }
         for errors in (auth_errors, port_errors)
     ]
@@ -1012,6 +1012,31 @@ def test_diagnostic_agreement_security_boundary_matrix() -> None:
     )
 
 
+def test_diagnostic_agreement_context_none_and_risk_justification() -> None:
+    auth = _require_authority()
+    complete = FIVE_SECTIONS | RELAXED_SECTIONS
+    billing = "[DEFECT] Billing total"
+    refusal = _boundary_failure("billing_payment", "context_library_links")
+    for value, expected in (
+        ("_none_", (True, [])),
+        ("_NONE_", (True, [])),
+        ("None", (False, [refusal])),
+        ("none", (False, [refusal])),
+        ("NONE", (False, [refusal])),
+    ):
+        sections = complete | {"Context library links": value}
+        case = f"context-{value}"
+        assert _agreed_diagnostics(auth, sections, ["defect"], billing, case) == expected
+        # The same card outside the boundary passes, whatever the section says.
+        assert _agreed_diagnostics(auth, sections, ["defect"], PLAIN_TITLE, case) == (True, [])
+
+    for risk in ("low", "low\n_No response_", "low\nNone"):
+        for name, base in (("five", FIVE_SECTIONS), ("nine", complete)):
+            assert _agreed_diagnostics(
+                auth, base | {"Risk": risk}, ["defect"], PLAIN_TITLE, f"{name}-{risk!r}"
+            ) == (False, [])
+
+
 def _directive_without(line_start: str) -> str:
     return "\n".join(line for line in DIRECTIVE.splitlines() if not line.startswith(line_start))
 
@@ -1026,6 +1051,11 @@ QA_CASES: list[tuple[str | None, str | None, str | None]] = [
     ("_No response_", None, _required_failure("the section is empty")),
     ("_none_", None, _required_failure("the section is declared `_none_`")),
     ("mode: none", None, _required_failure("the directive says `mode: none`")),
+    ("mode: self-verify\nregression_ring: false", None, None),
+    (DIRECTIVE.replace("ring: true", "ring: false"), None, None),
+    (DIRECTIVE.replace("\nregression_ring: true", ""), None, None),
+    (DIRECTIVE.replace("parent, student", "[]"), None, None),
+    (DIRECTIVE.replace("journeys:\n- ", "journeys: []\ndesired_outcomes: "), None, None),
     *(
         (section, _qa_failure(problem), _qa_failure(problem))
         for section, problem in (
@@ -1065,6 +1095,34 @@ QA_CASES: list[tuple[str | None, str | None, str | None]] = [
                 DIRECTIVE.replace("ring: true", "ring: sometimes"),
                 "regression_ring is not valid (use true or false)",
             ),
+            *(
+                (blank, "regression_ring is not valid (use true or false)")
+                for blank in (
+                    DIRECTIVE.replace("ring: true", "ring:"),
+                    "mode: self-verify\nregression_ring:",
+                )
+            ),
+            *(
+                (
+                    DIRECTIVE.replace(
+                        "journeys:\n- Open the portfolio and see the whole badge", empty
+                    ),
+                    "mode hermod needs at least one journey (a bullet under `journeys:`)",
+                )
+                for empty in (
+                    "journeys: []",
+                    "desired_outcomes: []",
+                    "journeys: []\ndesired_outcomes: []",
+                    'journeys: [""]',
+                    "journeys: [None]",
+                    "journeys:\n- []",
+                    "journeys:\nurls: []",
+                )
+            ),
+            (
+                DIRECTIVE.replace("env:web-box, env:aws-nonprod", "[]"),
+                f"mode hermod needs at least one bench tag {TAG_GUIDE}",
+            ),
             (
                 "mode: self-verify\nbench_tags: env:nope",
                 f"unknown bench tag env:nope {TAG_GUIDE}",
@@ -1085,6 +1143,17 @@ def test_diagnostic_agreement_qa_directive_matrix() -> None:
             expected = (failure is None, [] if failure is None else [failure])
             case = f"qa-{section!r}-{labels}"
             assert _agreed_diagnostics(auth, sections, labels, PLAIN_TITLE, case) == expected
+
+    # Mode none with a blank ring: both failures, the required label first.
+    sections = FIVE_SECTIONS | {"QA Directive": "mode: none\nregression_ring:"}
+    ring = _qa_failure("regression_ring is not valid (use true or false)")
+    assert _agreed_diagnostics(auth, sections, ["defect"], PLAIN_TITLE, "none-ring") == (
+        False,
+        [ring],
+    )
+    assert _agreed_diagnostics(
+        auth, sections, ["defect", "qa:required"], PLAIN_TITLE, "none-ring-required"
+    ) == (False, [_required_failure("the directive says `mode: none`"), ring])
 
 
 @pytest.mark.parametrize(

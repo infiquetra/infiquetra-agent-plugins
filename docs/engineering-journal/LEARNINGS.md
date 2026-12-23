@@ -14,12 +14,26 @@ heading inside an example rarely mattered. The new contract reads the tier from 
 `### Risk` section and asks a low-risk defect for less. An example showing `### Risk` and
 `low`, placed after a card's own `medium`, would have replaced it and opened the short form.
 
-**What helped.** Hand-written cases compared only the inputs someone had thought of. A
-throwaway script that built 132,059 random cards, with fences, Windows line endings, odd
-heading case and conflicting labels, found no disagreement between the two validators
-once both split sections the same way.
+**Generalizable rule.** Before a parsed value is allowed to relax a check, give every parser of that value the same rules.
 
-**Generalizable rule.** Before a parsed value is allowed to relax a check, give every parser of that value the same rules, and compare them on random input as well as on chosen cases.
+### Two copies of the same code agree on the same mistake
+
+**Evidence.** Issue #439, pull request #442. Code review found five accepted inputs that
+should have been refused, after a throwaway script had compared mission-control and
+home-lab on 132,059 random cards with no disagreement. The regression tests are
+`test_every_entry_point_reads_context_none_and_risk_justification_alike` and
+`test_an_issue_without_a_type_label_still_owes_its_high_risk_sections` in
+`test_card_validator.py`, and `test_refuses_with_empty_stdout_in_both_formats` in
+`test_qa_directive_compile.py`.
+
+**Mechanism.** Three of the five were in the block both repositories share, so comparing
+the copies could never show them. A second script did compare the boundary check with
+infiquetra-sdlc's own evaluator, but it skipped a bare `None` under Context library links
+because the two were known to differ there. That skip was the defect. The other two came
+from paths the scripts never took: an issue with no type label, and a direct call to
+`validate_card_body` with an issue type.
+
+**Generalizable rule.** Agreement between two copies proves only that they are copies: compare against the source of the rule, and treat every input a comparison skips as an open question to report, not a detail.
 
 ## 2026-12-22
 

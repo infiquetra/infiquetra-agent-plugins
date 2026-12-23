@@ -120,8 +120,9 @@ are separate requests.
 `### QA Directive` is an optional card section that says who tests the change. It takes one
 `key: value` per line: `mode` (`hermod`, `self-verify` or `none`), `environment` (`nonprod` or
 `staging`), `bench_tags`, `personas`, `journeys` and `regression_ring`. A card labeled
-`qa:required` must have one, with mode `hermod` or `self-verify`. Never put a password, token or
-access code in it: validation refuses the card and does not repeat the value.
+`qa:required` must have one, with mode `hermod` or `self-verify`. Leaving out `regression_ring`
+means true; a blank value is refused. Never put a password, token or access code in it:
+validation refuses the card and does not repeat the value.
 
 When the mode is `hermod`, this command prints the request that team-hermod takes:
 

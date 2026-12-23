@@ -421,7 +421,8 @@ def _via_flow(body: str, labels: list[str], title: str) -> list[str]:
 
 
 def _via_prepared(body: str, labels: list[str], title: str) -> list[str]:
-    risk = sdlc_manager._risk_from_body(body)[0]
+    # A draft records its tier as metadata too, whether or not the body justifies it.
+    risk = sdlc_manager._body_risk_tier(sdlc_manager._split_sections(body))
     issue = sdlc_manager.PreparedIssue(
         title=title,
         repo="campps-platform",
@@ -500,6 +501,63 @@ def test_validate_card_body_and_flow_validate_card_apply_reduced_matrix_and_reje
     assert validate(_card(FIVE_SECTIONS), ["defect"], every_term) == [
         _boundary_error(", ".join(BOUNDARY_TERMS), ", ".join(RELAXED_KEYS))
     ]
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize("validate", ENTRY_POINTS)
+def test_every_entry_point_reads_context_none_and_risk_justification_alike(
+    validate, capsys: pytest.CaptureFixture[str]
+) -> None:
+    complete = FIVE_SECTIONS | RELAXED_SECTIONS
+    billing = "[DEFECT] Billing total"
+    assert validate(_card(complete), ["defect"], billing) == []
+    for bare in ("None", "none"):
+        card = _card(complete | {"Context library links": bare})
+        assert validate(card, ["defect"], billing) == [
+            _boundary_error("billing_payment", "context_library_links")
+        ]
+        assert validate(card, ["defect"], PLAIN_TITLE) == []
+
+    for risk in ("low", "low\n", "low\n\n_No response_", "low\nNone", "low\n- [ ]\n-"):
+        for sections in (FIVE_SECTIONS, complete):
+            errors = validate(_card(sections | {"Risk": risk}), ["defect"], PLAIN_TITLE)
+            assert errors == [
+                "Risk section is missing its justification: add a one-sentence "
+                "rationale below the tier token."
+            ], risk
+    capsys.readouterr()
+
+
+def test_any_metadata_turns_on_the_risk_checks() -> None:
+    """A type, a risk value or a label each makes the caller's request a typed one."""
+    unjustified = _card(FIVE_SECTIONS | RELAXED_SECTIONS | {"Risk": "low"})
+    assert sdlc_manager.validate_card_body(unjustified) == (True, [])
+    for metadata in ({"issue_type": "defect"}, {"risk": "low"}, {"labels": ["qa:required"]}):
+        errors = sdlc_manager.validate_card_body(unjustified, **metadata)[1]
+        assert any("missing its justification" in error for error in errors), metadata
+
+
+@pytest.mark.parametrize("labels", [[], ["needs-plan"], ["qa:required"], ["exploration"]])
+def test_an_issue_without_a_type_label_still_owes_its_high_risk_sections(
+    labels: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    directive = {"QA Directive": "mode: self-verify"}
+    complete = FIVE_SECTIONS | RELAXED_SECTIONS | directive
+    for tier in ("high", "very-high"):
+        errors = _via_flow(_card(complete | {"Risk": f"{tier}\nWider."}), labels, PLAIN_TITLE)
+        assert errors == [
+            "Missing required H3 sections: "
+            "['Inputs inventory', 'Failure modes / pre-mortem', 'Stop conditions']"
+        ]
+    assert _via_flow(_card(complete), labels, PLAIN_TITLE) == []
+    # Without a type there is no fast track, and Risk must still be well formed.
+    errors = _via_flow(_card(FIVE_SECTIONS | directive), labels, PLAIN_TITLE)
+    assert errors == [f"Missing required H3 sections: {list(RELAXED_SECTIONS)}"]
+    errors = _via_flow(_card(complete | {"Risk": "low"}), labels, PLAIN_TITLE)
+    assert len(errors) == 1 and "justification" in errors[0]
+    # The body alone keeps its older, baseline-only answer.
+    body = _card(complete | {"Risk": "high\nWider."})
+    assert sdlc_manager.validate_card_body(body) == (True, [])
     capsys.readouterr()
 
 

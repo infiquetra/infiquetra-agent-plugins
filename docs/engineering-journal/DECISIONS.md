@@ -16,7 +16,11 @@ the optional QA Directive section.
   and in order.
 - **The body decides.** The tier in the `### Risk` section selects the requirements. A
   `risk:<level>` label or Risk metadata that disagrees is an error and never relaxes
-  anything. Without an issue type, `validate_card_body` still needs all nine sections.
+  anything. `validate_card_body` with the body alone still needs all nine sections and
+  nothing more.
+- **No type label means the shared rules.** A fetched issue without one gets the rules every
+  type shares, so a high-risk card cannot skip its extra sections by not being labeled.
+  Home-lab skips such issues silently, so there is no verdict to agree with.
 - **The compiler prints, it does not file.** `flow compile-qa-intake` turns a
   `mode: hermod` directive into a team-hermod request. It refuses when the card is invalid.
 - **Older messages stay.** Missing-section and shape errors keep each repository's own
