@@ -1,5 +1,54 @@
 # Decisions - infiquetra-agent-plugins
 
+## 2026-12-22
+
+### Three decision models answer the judgment verbs, and a disagreement can only widen
+
+Issue #438 adds `decision_router.py` to Fleet Core. Each of the 16 verbs in
+`jev_verbs.py`, and the sweep, has a first provider matched to its work, an
+ordered fallback chain, and an ordered list for second opinions. TypeSafe Jev
+takes the high-volume verbs, Fastino GLiDE the structured risk and classification
+verbs, and Liquid Decisions `readiness` and `preflight`. The table and the exact
+rules are in `plugins/fleet-core/references/typesafe.md`, section 9.
+
+- **Escalation.** Any confidence below 0.80, or a boundary flag with a yes
+  probability of 0.35 or more, asks a second provider. There is no lower limit.
+  An answer goes to the operator when the two disagree, when a required second
+  opinion is missing, or when the combined confidence is below 0.60.
+- **Widening.** Ordered answers are compared by an explicit rank and take the
+  more severe one. Flags take the higher probability. For `risk-tier`, regular
+  expressions over the state set a floor that no model lowers.
+- **Outage floor.** When no provider answers, the status is
+  `router_unavailable`, `ok` is false, and the risk tier is `tier-1`, or `tier-2`
+  when a pattern matches.
+- **Pins.** The defaults are `jev-1.16.0`, `d1.3-ultra` and `fastino/GLiDE`. The
+  first two answered live probes on 2026-12-22. The Fastino name comes from its
+  documentation and has not been probed. Short names in common use resolve to
+  the pins, and an unknown name is refused.
+- **Spend.** The sweep prices each attempt at its own provider's rate. The price
+  table has only a Jev rate, so a live Fastino or Liquid request marks the sweep
+  unpriced and stops further paid requests.
+
+Rejected:
+
+- Keeping `jev-latest` as the default: the alias moves, so a cached answer or an
+  evaluation could silently mean a different model.
+- Limiting second opinions to confidence from 0.55 to 0.80: the least certain
+  answers would then get the least checking.
+- Letting the provider that answered confirm itself when no other has a key: two
+  answers from one model are not independent. The answer goes to the operator.
+- Asking again a provider that already failed in the same call: it is likely to
+  fail the same way. The next distinct provider is asked instead.
+- Raising every yes/no answer to the higher probability: for "is it ready?" the
+  higher number is the permissive answer. Only questions whose yes adds caution
+  widen.
+- Pricing Fastino and Liquid at the Jev rate: that would put an invented number
+  under the $1 cap.
+
+Revisit when `decision_eval.py` has scored the providers on labeled fixtures,
+when Fastino and Liquid have rates in the price table, or when a Fastino request
+has been checked against the live endpoint.
+
 ## 2026-12-15
 
 ### hermod-qa trusts a repository repro only when Git has committed it

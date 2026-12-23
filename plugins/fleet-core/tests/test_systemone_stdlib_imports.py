@@ -1,4 +1,4 @@
-"""The multimodal modules import nothing outside the standard library (issue #382).
+"""The System One modules import nothing outside the standard library (issues #382, #438).
 
 The plugin test job installs pydantic, pyyaml, requests and jsonschema, so an
 accidental import of one of them would pass every other test. This guard parses
@@ -16,7 +16,9 @@ from pathlib import Path
 import pytest
 
 FLEET_COMMONS = Path(__file__).resolve().parents[1] / "scripts" / "fleet_commons"
-GUARDED = ("systemone_client.py", "visual_verdict_log.py")
+GUARDED = (
+    "systemone_client.py", "visual_verdict_log.py", "decision_router.py", "decision_eval.py",
+)
 
 
 def _imported_roots(source: str) -> set[str]:

@@ -3,8 +3,8 @@
 # source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/typesafe_client.py
-# source-sha256: 1f63624e2f0bf3ddf4d5646056577f017f6ca0bca7d845ef5503d1e5c43b083a
-# output-sha256: 1f63624e2f0bf3ddf4d5646056577f017f6ca0bca7d845ef5503d1e5c43b083a
+# source-sha256: 057172b8f87573b303888660c6979bfd88e5d16b4b7958001a288d782864906a
+# output-sha256: 057172b8f87573b303888660c6979bfd88e5d16b4b7958001a288d782864906a
 # --- end generated bundle stamp ---
 """Client for the TypeSafe System One evaluation endpoint (plan U2 + U3).
 
@@ -102,7 +102,18 @@ KEY_ENV = "TYPESAFE_API_KEY"
 _NO_KEY_NOTE = f"{KEY_ENV} is not set in the environment; no request was attempted"
 BASE_URL_ENV = "TYPESAFE_BASE_URL"
 TRANSPORT_ENV = "INFIQUETRA_TYPESAFE_TRANSPORT"
-DEFAULT_MODEL = "jev-latest"
+MODEL_ENV = "TYPESAFE_MODEL"
+# A pinned version, never the moving ``jev-latest`` alias, so a cached answer and
+# an evaluation both name one model. Live probes on 2026-12-22 found that the
+# endpoint accepts this name and refuses the shorter forms aliased below.
+DEFAULT_MODEL = "jev-1.16.0"
+MODEL_ALIASES: Mapping[str, str] = {
+    "jev-1.16": DEFAULT_MODEL,
+    "jev-v1.16": DEFAULT_MODEL,
+    "v1.16": DEFAULT_MODEL,
+}
+# The provider name that scopes this client's cache keys and model pins.
+CACHE_SCOPE = "typesafe"
 
 TRANSPORT_SDK = "sdk"
 TRANSPORT_URLLIB = "urllib"
@@ -265,10 +276,18 @@ class AskResult:
     http_status: int | None = None
     transport_error: str | None = None
     attempted: bool = True
+    #: The model the caller named, before an alias was resolved. ``model`` is what answered.
+    requested_model: str = ""
+    #: Requests sent, retries included. Zero for a cache hit or a refusal before sending.
+    attempts: int = 0
 
     @property
     def ok(self) -> bool:
         return self.status == STATUS_OK
+
+    @property
+    def resolved_model(self) -> str:
+        return self.model
 
     def to_dict(self) -> dict[str, Any]:
         record = {
@@ -594,6 +613,28 @@ def build_body(prepared: PreparedRequest, model: str) -> dict[str, Any]:
     return {"state": prepared.state, "model": model, "questions": prepared.questions}
 
 
+def requested_model(
+    model: str | None = None, *, getenv: Callable[[str], str | None] | None = None
+) -> str:
+    """The name to ask for: explicit argument, then ``TYPESAFE_MODEL``, then the default."""
+    read = getenv if getenv is not None else os.environ.get
+    return model or read(MODEL_ENV) or DEFAULT_MODEL
+
+
+def resolve_model(
+    model: str | None = None, *, getenv: Callable[[str], str | None] | None = None
+) -> str:
+    """The model name to put on the wire, with aliases resolved.
+
+    An unknown name is refused rather than replaced with an older model.
+    """
+    requested = requested_model(model, getenv=getenv)
+    chosen = MODEL_ALIASES.get(requested, requested)
+    if not chosen.startswith("jev-"):
+        raise TypeSafeClientError(f"TypeSafe model {redact_text(chosen)!r} is not a jev model")
+    return chosen
+
+
 def _resolve_key(getenv: Callable[[str], str | None]) -> str:
     # SECRET BOUNDARY -- the value below is resolved once, placed only in the
     # Authorization header, and never stored on a result, a log record, or an
@@ -624,23 +665,39 @@ def _base_url(getenv: Callable[[str], str | None]) -> str:
     )
 
 
+_CREDENTIAL_HEADERS = frozenset({"authorization", "x-api-key"})
+
+
+def _strip_credentials(request: urllib.request.Request) -> None:
+    """Remove every credential header, whatever its letter case, from both header maps."""
+    for headers in (request.headers, request.unredirected_hdrs):
+        for name in list(headers):
+            if name.lower() in _CREDENTIAL_HEADERS:
+                del headers[name]
+
+
 class _NoCrossHostAuthRedirect(urllib.request.HTTPRedirectHandler):
-    """Drop the Authorization header when a redirect changes host.
+    """Keep credentials on their own host and off cleartext connections.
 
     Python's default redirect handler copies every header but content-length and
     content-type onto the new request, so a 302 to another host would forward
-    the bearer credential there.
+    the credential there. The credential headers are dropped when the host
+    changes. A redirect from https to anything else is refused outright, even on
+    the same host, because the request itself would travel in cleartext.
     """
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        source = urllib.parse.urlsplit(req.full_url)
+        target = urllib.parse.urlsplit(newurl)
+        if source.scheme == "https" and target.scheme != "https":
+            raise urllib.error.HTTPError(
+                req.full_url, code, "refused a redirect that leaves https", headers, fp
+            )
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         if new is None:
             return None
-        if urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
-            for name in list(new.headers):
-                if name.lower() == "authorization":
-                    del new.headers[name]
-            new.unredirected_hdrs.pop("Authorization", None)
+        if target.netloc != source.netloc:
+            _strip_credentials(new)
         return new
 
 
@@ -705,13 +762,39 @@ def _urllib_call(
         parsed = json.loads(raw)
     except Exception:  # noqa: BLE001 - any parse failure is a malformed body
         raise _MalformedBodyError("the response body is not valid JSON") from None
-    if not isinstance(parsed, dict) or "answers" not in parsed:
-        raise _MalformedBodyError("the response body has no 'answers' mapping")
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("answers"), dict):
+        reported = parsed.get("usage") if isinstance(parsed, dict) else None
+        raise _MalformedBodyError(
+            "the response body has no 'answers' mapping", _token_counts(reported, key)
+        )
     return parsed
 
 
 class _MalformedBodyError(Exception):
-    """A 200 whose body cannot be believed."""
+    """A 200 whose body cannot be believed.
+
+    ``usage`` holds the token counts it reported, because the vendor did that
+    work even though the answers are refused.
+    """
+
+    def __init__(self, message: str, usage: Mapping[str, int] | None = None) -> None:
+        super().__init__(message)
+        self.usage: dict[str, int] = dict(usage or {})
+
+
+def _token_counts(raw: Any, key: str = "") -> dict[str, int]:
+    """The integer counts in a reply's ``usage``. Anything else is dropped.
+
+    The vendor chose the names, so one that holds the key is dropped too.
+    """
+    if not isinstance(raw, Mapping):
+        return {}
+    return {
+        str(name): count
+        for name, count in raw.items()
+        if isinstance(count, int) and not isinstance(count, bool)
+        and not (key and key in str(name))
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -769,9 +852,9 @@ def _sdk_call(
         with client as session:
             response = session.system_one(body["state"], body["questions"], model=body["model"])
     except Exception as exc:  # noqa: BLE001 - normalized onto our vocabulary below
-        raise _from_sdk_exception(exc) from None
+        raise _from_sdk_exception(exc, key) from None
 
-    return _normalize_sdk_response(response)
+    return _normalize_sdk_response(response, key)
 
 
 def _sdk_no_retry_policy() -> Any:
@@ -797,7 +880,7 @@ def _sdk_retry_after(exc: BaseException) -> str | None:
     return str(value) if value is not None else None
 
 
-def _from_sdk_exception(exc: BaseException) -> Exception:
+def _from_sdk_exception(exc: BaseException, key: str = "") -> Exception:
     """Map a vendor exception onto our own, composing our own message text."""
     name = type(exc).__name__
     status = getattr(exc, "status_code", None) or getattr(exc, "status", None)
@@ -807,7 +890,13 @@ def _from_sdk_exception(exc: BaseException) -> Exception:
     if "Connection" in name:
         return _StatusError(0, "the endpoint could not be reached", error_class=name)
     if "ResponseValidation" in name:
-        return _MalformedBodyError("the response body did not validate against the SDK schema")
+        # The package puts the reply it refused on ``body``. Only the counts are read.
+        body = getattr(exc, "body", None)
+        reported = body.get("usage") if isinstance(body, Mapping) else None
+        return _MalformedBodyError(
+            "the response body did not validate against the SDK schema",
+            _token_counts(reported, key),
+        )
     if isinstance(status, int) and status:
         return _StatusError(status, f"HTTP {status} from the evaluation endpoint", hint)
     if "RateLimit" in name:
@@ -821,33 +910,30 @@ def _from_sdk_exception(exc: BaseException) -> Exception:
     return _StatusError(0, "the SDK reported a failure", error_class=name)
 
 
-def _normalize_sdk_response(response: Any) -> dict[str, Any]:
+def _normalize_sdk_response(response: Any, key: str = "") -> dict[str, Any]:
     """Reduce the SDK's typed response to the raw ``{answers, model, usage}`` shape.
 
     The package exposes per-type buckets (``response.nouls`` and friends) but
     also carries the same ``answers`` mapping the endpoint returns, so the
     normalization is a field copy rather than a reconstruction.
     """
+    usage_obj = getattr(response, "usage", None)
+    if hasattr(usage_obj, "model_dump"):
+        usage_obj = usage_obj.model_dump()
+    usage = _token_counts(usage_obj, key)
+
     answers_obj = getattr(response, "answers", None)
-    if answers_obj is None:
-        raise _MalformedBodyError("the SDK response carries no answers")
+    if not isinstance(answers_obj, Mapping):
+        raise _MalformedBodyError("the SDK response carries no answers", usage)
 
     answers: dict[str, Any] = {}
-    for key, answer in dict(answers_obj).items():
+    for name, answer in answers_obj.items():
         if hasattr(answer, "model_dump"):
-            answers[key] = answer.model_dump()
+            answers[name] = answer.model_dump()
         elif isinstance(answer, Mapping):
-            answers[key] = dict(answer)
+            answers[name] = dict(answer)
         else:  # pragma: no cover - defensive
-            answers[key] = answer
-
-    usage_obj = getattr(response, "usage", None)
-    usage: dict[str, int] = {}
-    if usage_obj is not None:
-        if hasattr(usage_obj, "model_dump"):
-            usage = {k: v for k, v in usage_obj.model_dump().items() if isinstance(v, int)}
-        elif isinstance(usage_obj, Mapping):
-            usage = {k: v for k, v in usage_obj.items() if isinstance(v, int)}
+            answers[name] = answer
 
     return {
         "answers": answers,
@@ -880,7 +966,7 @@ def ask(
     state: Any,
     questions: Mapping[str, Any],
     *,
-    model: str = DEFAULT_MODEL,
+    model: str | None = None,
     transport: str | None = None,
     urlopen: Callable[..., Any] = _default_urlopen,
     getenv: Callable[[str], str | None] | None = None,
@@ -898,28 +984,38 @@ def ask(
     pass fakes so no live network or real environment is touched.  ``getenv``
     defaults to ``os.environ.get``, bound at call time so the seam stays honest
     for tests that monkeypatch the environment.
+
+    ``model`` falls back to ``TYPESAFE_MODEL`` and then to :data:`DEFAULT_MODEL`.
     """
     read = getenv if getenv is not None else os.environ.get
+    requested = requested_model(model, getenv=read)
 
     try:
         chosen = resolve_transport(transport, getenv=read)
+        wire_model = resolve_model(requested, getenv=read)
         prepared = prepare_state(state, questions)
-        body = build_body(prepared, model)
+        body = build_body(prepared, wire_model)
     except TypeSafeClientError as exc:
         return AskResult(
             status=STATUS_ERROR, transport=transport or "", note=str(exc), attempted=False,
+            requested_model=redact_text(requested),
         )
 
-    # The cache, when the caller asks for one.  Keyed on the REQUESTED alias,
-    # because the resolved version only arrives with the response while a lookup
-    # necessarily happens before the call.  Loaded lazily so the import graph
-    # stays clean for callers that do not cache.
+    # The cache, when the caller asks for one.  Keyed on the model that was
+    # requested, because the resolved version only arrives with the response
+    # while a lookup necessarily happens before the call, and scoped by provider
+    # so no other vendor's answer can match.  An entry counts only while the pin
+    # file records the version that produced it.  Loaded lazily so the import
+    # graph stays clean for callers that do not cache.
+    alias = f"{CACHE_SCOPE}:{wire_model}"
     store = _load_log_module() if cache_dir is not None else None
     key = None
     if store is not None:
-        key = store.cache_key(prepared.state, prepared.questions, model)
+        key = store.cache_key(prepared.state, prepared.questions, alias)
+        pinned = store.read_pins(cache_dir).get(alias)
+        # Read the cache even with no pin, so an unreadable one stops the call before it is paid for.
         hit = store.cache_lookup(key, directory=cache_dir)
-        if hit is not None:
+        if hit is not None and pinned is not None and str(hit.get("model") or "") == pinned:
             cached = dict(hit)
             cached["transport"] = "cache"
             return AskResult(
@@ -931,14 +1027,15 @@ def ask(
                 truncation=prepared.truncation,
                 usage=dict(cached.get("usage") or {}),
                 latency_ms=0,
+                requested_model=requested,
             )
 
     started = clock()
     deadline = started + total_deadline
-    attempted = False
+    attempts = 0
 
     def _attempt() -> dict[str, Any]:
-        nonlocal attempted
+        nonlocal attempts
         remaining = deadline - clock()
         if remaining <= 0:
             raise _DeadlineError("the total retry deadline elapsed")
@@ -946,7 +1043,7 @@ def ask(
         # the standalone request timeout: a per-request timeout larger than the
         # deadline means one hanging attempt sails straight past it.
         attempt_timeout = min(timeout, remaining)
-        attempted = True
+        attempts += 1
         if chosen == TRANSPORT_SDK:
             return _sdk_call(
                 body,
@@ -961,7 +1058,7 @@ def ask(
 
     def _finish(
         status: str, note: str, *, http_status: int | None = None,
-        transport_error: str | None = None,
+        transport_error: str | None = None, usage: Mapping[str, int] | None = None,
     ) -> AskResult:
         if transport_error is not None and not re.fullmatch(
             r"[A-Za-z_][A-Za-z0-9_]{0,63}", transport_error
@@ -971,11 +1068,14 @@ def ask(
             status=status,
             transport=chosen,
             truncation=prepared.truncation,
+            usage=dict(usage or {}),
             latency_ms=int((clock() - started) * 1000),
             note=note,
             http_status=http_status,
             transport_error=transport_error,
-            attempted=attempted,
+            attempted=attempts > 0,
+            requested_model=requested,
+            attempts=attempts,
         )
 
     try:
@@ -989,41 +1089,42 @@ def ask(
     except _TimeoutError as exc:
         return _finish(STATUS_TIMEOUT, str(exc), transport_error="TimeoutError")
     except _MalformedBodyError as exc:
-        return _finish(STATUS_MALFORMED, str(exc))
+        return _finish(STATUS_MALFORMED, str(exc), usage=exc.usage)
     except _StatusError as exc:
-        attempted = exc.attempted
+        if not exc.attempted:
+            attempts -= 1
         return _finish(
             STATUS_ERROR, exc.note, http_status=exc.status_code or None,
             transport_error=exc.error_class,
         )
     except TypeSafeClientError as exc:
-        attempted = False
+        attempts = 0
         return _finish(STATUS_ERROR, str(exc))
     except Exception as exc:  # noqa: BLE001 - never leak an unexamined vendor string
         return _finish(STATUS_ERROR, "the request failed", transport_error=type(exc).__name__)
 
-    answers = parsed.get("answers")
-    if not isinstance(answers, dict):
-        return _finish(STATUS_MALFORMED, "the response body has no 'answers' mapping")
-
+    # Both transports refuse a reply whose answers are not a mapping.
+    reported = parsed.get("usage")
     resolved = str(parsed.get("model") or "")
     result = AskResult(
         status=STATUS_OK,
-        answers=answers,
+        answers=parsed["answers"],
         model=resolved,
         transport=chosen,
         truncation=prepared.truncation,
-        usage=dict(parsed.get("usage") or {}),
+        usage=dict(reported) if isinstance(reported, Mapping) else {},
         latency_ms=int((clock() - started) * 1000),
+        requested_model=requested,
+        attempts=attempts,
     )
 
     if store is not None and key is not None:
         # This is the moment the alias's resolution becomes knowable.  If it
         # moved since the pin, every answer cached under the alias was produced
         # by a different model: drop the bucket before storing the new one.
-        pinned = store.read_pins(cache_dir).get(model)
+        pinned = store.read_pins(cache_dir).get(alias)
         if pinned is not None and resolved and pinned != resolved:
-            store.invalidate_alias(model, cache_dir)
+            store.invalidate_alias(alias, cache_dir)
         store.cache_store(key, result.to_dict(), resolved_model=resolved, directory=cache_dir)
 
     return result
@@ -1062,6 +1163,9 @@ def answer_value(answer: Mapping[str, Any]) -> Any:
 
 __all__: Sequence[str] = (
     "AskResult",
+    "DEFAULT_MODEL",
+    "MODEL_ALIASES",
+    "MODEL_ENV",
     "PreparedRequest",
     "TypeSafeClientError",
     "STATUS_ERROR",
@@ -1077,6 +1181,8 @@ __all__: Sequence[str] = (
     "names_a_secret",
     "no_key",
     "redact_text",
+    "requested_model",
+    "resolve_model",
     "resolve_transport",
     "sdk_available",
 )

@@ -4,6 +4,13 @@ The sweep asks a question bank about pieces it is given. It does not read a diff
 a price table, or a calibration file. Saga cuts the pieces and passes the
 thresholds and the rate in as data.
 
+Requests go through ``decision_router`` as the verb ``sweep``: TypeSafe Jev
+first, another provider when Jev cannot answer, and a second opinion when the
+answer is uncertain. The rate passed in is Jev's. A live request to any other
+provider has no known price unless ``provider_rates`` gives one, so it marks the
+sweep unpriced and stops further paid requests, its own retries included, instead
+of borrowing Jev's rate.
+
 Loaded the house way, from the directory that holds this file, so the same source
 works in ``fleet_commons/`` and in a generated ``_bundled/`` copy. ``jev.py``'s
 loader is the wrong pattern here: that file lives one directory up.
@@ -48,6 +55,7 @@ def _load_sibling(name: str):
 
 typesafe_client = _load_sibling("typesafe_client")
 jev_log = _load_sibling("jev_log")
+decision_router = _load_sibling("decision_router")
 
 ITEM_CAP = 60
 SPEND_CAP_USD = Decimal("1")
@@ -55,7 +63,7 @@ PIECE_KINDS = ("function", "block", "file")
 BLOCK_CONTEXT_LINES = 20
 SMALL_FILE_MAX_LINES = 400
 
-REQUESTED_MODEL = "jev-latest"
+REQUESTED_MODEL = typesafe_client.DEFAULT_MODEL
 CLASSIFIER_NAME = "jev"
 BANK_SCHEMA = "question_bank.v1"
 RATE_KEYS = (
@@ -97,20 +105,32 @@ def sweep(
     cache_dir: Any = None,
     log_dir: Any = None,
     ask: Callable[..., Any] | None = None,
+    provider_rates: Mapping[str, Any] | None = None,
     getenv: Callable[[str], str | None] | None = None,
     urlopen: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
     """Return at most 60 where-to-look items for ``pieces``.
 
-    ``ask`` defaults to the TypeSafe client. Tests pass a fake, or a ``urlopen``,
+    ``ask`` defaults to the decision router. Tests pass a fake, or a ``urlopen``,
     so the suite makes no network call. Verdict lines are buffered and written
     only when every request was ok, so a later failure leaves no partial log.
+
+    ``requests``, ``seconds`` and ``spend`` count every attempt: the first
+    provider, retries, failover and second opinions. ``unpriced`` is true when a
+    live attempt had no known price. ``second_opinion_unavailable`` names each
+    piece whose answer needed a second opinion that could not be had, and why.
     """
     questions = _bank(bank)
     threshold_map = _thresholds(thresholds)
     prices = _rate(rate)
+    rates = {name: _rate(row) for name, row in (provider_rates or {}).items()}
+    rates[decision_router.TYPESAFE] = prices
+    # A retry is one more request at an unknown price, so these providers get one try.
+    one_try = {
+        name: 1 for name in decision_router.ROUTES[decision_router.SWEEP_VERB].chain
+        if name not in rates
+    }
     prepared_pieces = _pieces(pieces)
-    caller = ask if ask is not None else typesafe_client.ask
     store = cache_dir if cache_dir is not None else jev_log.log_dir()
 
     exclusive = {
@@ -126,7 +146,13 @@ def sweep(
     seconds = Decimal(0)
     requests = 0
     stopped = False
+    any_unpriced = False
+    unconfirmed: list[dict[str, str]] = []
     last_model = ""
+
+    def may_spend(attempts: Sequence[Any]) -> bool:
+        cost, unpriced = _attempts_cost(attempts, rates)
+        return not unpriced and spend + cost < SPEND_CAP_USD
 
     for piece in ordered:
         matched = [question for question in questions if _eligible(question, piece, exclusive)]
@@ -149,20 +175,33 @@ def sweep(
             if stopped:
                 degraded.extend(_mark("spend", piece["id"], question["id"]) for question in group)
                 continue
-            result = _call(caller, state, mapping, store, getenv, urlopen)
-            requests += int(getattr(result, "attempted", True))
+            if ask is not None:
+                result = _call(ask, state, mapping, store, getenv, urlopen)
+                requests += _requests(result)
+                cost, unpriced = (
+                    _live_cost(result, prices) if _ok(result) else (Decimal(0), False)
+                )
+            else:
+                result = decision_router.ask(
+                    decision_router.SWEEP_VERB, state, questions=mapping, cache_dir=store,
+                    getenv=getenv, urlopen=urlopen, may_spend=may_spend,
+                    provider_max_attempts=one_try,
+                )
+                requests += result.requests
+                cost, unpriced = _attempts_cost(result.attempts, rates)
             seconds += Decimal(int(getattr(result, "latency_ms", 0) or 0)) / Decimal(1000)
-            if not _ok(result):
-                failure = {
-                    "reason": "no-key" if typesafe_client.no_key(result) else "classifier",
-                    "request": getattr(result, "status", typesafe_client.STATUS_ERROR),
-                    "http_status": getattr(result, "http_status", None),
-                    "transport_error": getattr(result, "transport_error", None),
-                }
-                return _payload([], [failure], True, "", spend, seconds, requests)
-            last_model = str(getattr(result, "model", "") or "") or last_model
-            cost, unpriced = _live_cost(result, prices)
             spend += cost
+            any_unpriced = any_unpriced or unpriced
+            if not _ok(result):
+                return _payload(
+                    [], [_failure(result)], True, "", spend, seconds, requests,
+                    any_unpriced, unconfirmed,
+                )
+            if getattr(result, "second_opinion_unavailable", False):
+                unconfirmed.append(
+                    {"piece": piece["id"], "reason": result.provenance["second_reason"]}
+                )
+            last_model = str(getattr(result, "model", "") or "") or last_model
             if unpriced or spend >= SPEND_CAP_USD:
                 stopped = True
             _collect(
@@ -184,7 +223,9 @@ def sweep(
             kwargs["directory"] = log_dir
         jev_log.record_verdict(**kwargs)
     model = items[0]["classifier"]["model"] if items else last_model
-    return _payload(items, degraded, False, model, spend, seconds, requests)
+    return _payload(
+        items, degraded, False, model, spend, seconds, requests, any_unpriced, unconfirmed
+    )
 
 
 def _call(ask, state, questions, cache_dir, getenv, urlopen):
@@ -202,6 +243,57 @@ def _ok(result: Any) -> bool:
     if flag is not None:
         return bool(flag)
     return getattr(result, "status", "") == typesafe_client.STATUS_OK
+
+
+def _requests(result: Any) -> int:
+    """Requests a client result stands for. An older result type has only ``attempted``."""
+    return getattr(result, "attempts", 0) or int(getattr(result, "attempted", True))
+
+
+def _failure(result: Any) -> dict[str, Any]:
+    """Why a request failed, in the vocabulary the review packet already reads.
+
+    When no provider answered, the first one that was actually tried explains
+    the outage. A provider with no key explains it only when none had one.
+    """
+    source = result
+    attempts = getattr(result, "attempts", None)
+    if isinstance(attempts, tuple):
+        tried = [item for item in attempts if item.reason != decision_router.REASON_NO_KEY]
+        source = (tried or attempts)[0]
+        no_key = not tried
+    else:
+        no_key = typesafe_client.no_key(result)
+    return {
+        "reason": "no-key" if no_key else "classifier",
+        "request": getattr(source, "status", typesafe_client.STATUS_ERROR),
+        "http_status": getattr(source, "http_status", None),
+        "transport_error": getattr(source, "transport_error", None),
+    }
+
+
+def _attempts_cost(
+    attempts: Sequence[Any], rates: Mapping[str, Mapping[str, Decimal]]
+) -> tuple[Decimal, bool]:
+    """The dollars these attempts added, and whether any live one has no known price.
+
+    Each attempt is priced at its own provider's rate, whichever answer is used.
+    A refused request reports no usage and adds nothing at a known rate. A reply
+    that answered nothing still reports usage, and is priced like any other.
+    """
+    total = Decimal(0)
+    unpriced = False
+    for attempt in attempts:
+        if not attempt.live:
+            continue
+        rate = rates.get(attempt.provider)
+        if rate is None:
+            unpriced = True
+        elif attempt.ok or attempt.usage:
+            cost, unknown = _live_cost(attempt, rate)
+            total += cost
+            unpriced = unpriced or unknown
+    return total, unpriced
 
 
 def _live_cost(result: Any, rate: Mapping[str, Decimal]) -> tuple[Decimal, bool]:
@@ -234,8 +326,10 @@ def _collect(
     piece, state, mapping, meta, result, thresholds, hits, degraded, pending, repo, head,
 ) -> None:
     answers = getattr(result, "answers", None) or {}
-    model = str(getattr(result, "model", "") or "")
+    models = getattr(result, "answer_models", None) or {}
     for question, spec in meta:
+        # A second opinion can supply one answer of a batch, so the model is per answer.
+        model = str(models.get(spec[1]) or getattr(result, "model", "") or "")
         read = _probability(question, spec, answers)
         if read is None:
             degraded.append(_mark("unreadable-answer", piece["id"], question["id"]))
@@ -511,7 +605,9 @@ def _number(value: Decimal) -> float:
     return float(value.quantize(Decimal("0.000001")))
 
 
-def _payload(items, degraded, failed, model, spend, seconds, requests) -> dict[str, Any]:
+def _payload(
+    items, degraded, failed, model, spend, seconds, requests, unpriced, unconfirmed,
+) -> dict[str, Any]:
     return {
         "items": items,
         "degraded": degraded,
@@ -520,6 +616,8 @@ def _payload(items, degraded, failed, model, spend, seconds, requests) -> dict[s
         "model": model,
         "spend": format(spend, "f"),
         "seconds": format(seconds, "f"),
+        "unpriced": unpriced,
+        "second_opinion_unavailable": unconfirmed,
     }
 
 

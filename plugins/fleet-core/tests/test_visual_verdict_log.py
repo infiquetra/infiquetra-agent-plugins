@@ -260,7 +260,7 @@ def test_client_invalidates_the_alias_when_the_resolved_model_shifts(tmp_path: P
     client.ask("first", question, **common)
     client.ask("second", question, **common)
     assert len(calls) == 2
-    assert vlog.read_pins(tmp_path) == {"liquid:d1.2-ultra": "d1.2-ultra-2026-12"}
+    assert vlog.read_pins(tmp_path) == {"liquid:d1.3-ultra": "d1.2-ultra-2026-12"}
     records = [
         json.loads(line)
         for line in (tmp_path / vlog.CACHE_FILENAME).read_text(encoding="utf-8").splitlines()

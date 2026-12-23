@@ -1,4 +1,4 @@
-# Multimodal System One: Liquid Decisions and TypeSafe
+# System One: Liquid Decisions, TypeSafe and Fastino
 
 This page covers the image-capable System One client,
 `plugins/fleet-core/scripts/fleet_commons/systemone_client.py`, and the visual
@@ -7,10 +7,12 @@ Both are standard library only. The text-only TypeSafe client and its data rule
 are in [`typesafe.md`](typesafe.md), and that data rule applies here too: state
 and questions are redacted before they leave the machine.
 
-The vendor facts below were read from the vendors' published documentation on
-2026-11-29. No request in this package's tests reaches a live endpoint. Checking
-the client against a live endpoint is the operator's step after the keys are
-sealed.
+The Liquid and TypeSafe facts below were read from the vendors' published
+documentation on 2026-11-29. Live probes on 2026-12-22 confirmed the model names
+in the next two sections marked as probed. The Fastino facts come from Fastino's
+documentation and have not been checked against its live endpoint. No request in
+this package's tests reaches a live endpoint. Checking the client against a live
+endpoint is the operator's step after the keys are sealed.
 
 ## Choosing a provider
 
@@ -18,7 +20,9 @@ sealed.
 |---|---|---|
 | Endpoint | `POST https://api.liquid.ai/decisions/v1/systemone` | `POST https://api.typesafe.ai/v1/systemone`, base overridable with `TYPESAFE_BASE_URL` (HTTPS only) |
 | Key | `LIQUID_API_KEY` | `TYPESAFE_API_KEY` |
-| Models | `d1.2-ultra` (default), `d1.2` (fast) | `jev-latest` (default), any `jev-*` |
+| Models | `d1.3-ultra` (default), `d1.3`, `d1.2-ultra`, `d1.2` (fast), all probed | `jev-1.16.0` (default, probed), any `jev-*` |
+| Model override | `LIQUID_MODEL` | `TYPESAFE_MODEL` |
+| Other names accepted | `d3.ultra`, `d3-ultra`, `d3` for `d1.3-ultra` | `jev-1.16`, `jev-v1.16`, `v1.16` for `jev-1.16.0` |
 | Refused models | `d1`, `d1.1`, `d1-ultra` (deprecated: no images, no typed answers) and any unknown name | names not starting `jev-` |
 | Image transport | top-level `images` array of `data:<type>;base64,` URLs | `assets` map, referenced from the state |
 | Image formats | PNG, JPEG, WebP | PNG, JPEG |
@@ -26,13 +30,43 @@ sealed.
 | Question types | `noul`, `choice` (with `multiple`), `score`, `number`, `spans`, `box`, `boxes` | `noul`, `choice`, `score`, `box` |
 | Retried statuses | 429, 502, 503, 504 | 429, 529 |
 
-Both providers honor `Retry-After` through `retry_backoff.py`, with three
+All providers honor `Retry-After` through `retry_backoff.py`, with three
 attempts inside a 60 second deadline by default.
+
+An explicit model argument wins over the environment variable, which wins over the
+default. An unknown name raises `SystemOneConfigError` before any request. The
+client never replaces it with an older model. Each result records the name that
+was asked for in `requested_model` and the name the vendor reported in
+`resolved_model`, so a request for `d3.ultra` reports `d1.3-ultra` as the model
+that answered.
+
+### Fastino GLiDE is text only here
+
+`provider="fastino"` posts to `https://api.fastino.ai/v1/systemone` with
+`FASTINO_API_KEY` in an `X-API-Key` header. The default model is `fastino/GLiDE`.
+Size variants that start `fastino/GLiDE-` are accepted, `glide` and `glide-v1.3`
+are other names for the default, and `FASTINO_MODEL` overrides it. The client
+retries 429, 502, 503 and 504.
+
+- The body holds `model`, `state` and `questions` and nothing else, because the
+  endpoint answers any other top-level key with HTTP 422.
+- The client sends `noul`, `choice` and `score` questions. It refuses images.
+- A `noul` question with no criteria is sent with `{"true": "Yes", "false": "No"}`.
+- A score answer carries the most likely whole level in `score` and a decimal in
+  `expected_level`. `Answer.level` and `Answer.expected_level` hold both, and for
+  the other two vendors the client works out `level` from the probabilities.
+
+Instructions may be text or a mapping of `question` and `policy`. Fastino and
+Liquid receive the mapping as one string, `question`, a blank line, `Policy:` and
+the policy. State and questions for every provider pass through the same
+`prepare_state` step, which redacts and then truncates.
 
 ### What each vendor says about your data
 
-Neither vendor's documentation, as read on 2026-11-29, says the image endpoint
-used here discards what it receives. Treat every capture as leaving the machine.
+Neither Liquid's nor TypeSafe's documentation, as read on 2026-11-29, says the
+image endpoint used here discards what it receives. Treat every capture as
+leaving the machine. This page makes no statement about what Fastino keeps, so
+read its data terms before sending it anything sensitive.
 
 - **Liquid.** The [data page](https://docs.liquid.ai/api/guides/your-data) says
   "Liquid may save prompts and outputs and use them to improve our models and
@@ -111,7 +145,7 @@ question, or in a schema the vendors do not document raises
 | `noul` | probability, 0 to 1 | |
 | `choice` | option name | `probabilities`, `confidence` |
 | `choice` with `multiple` | tuple of option names (those at 0.5 or more) | `probabilities`, `multiple=True`, no confidence |
-| `score` | expected level | `legend`, `probabilities`, `confidence` |
+| `score` | expected level | `level`, `expected_level`, `legend`, `probabilities`, `confidence` |
 | `number` | number, or `None` when not found | `unit`, `text`, `span`, `found`, or `interval` for an estimate |
 | `spans` | tuple of `Span(text, start, end, found)` | `count`, `at_least`, `presence` |
 | `box` | `NormalizedBox`, or `None` when `found` is under 0.5 | `found`, `confidence` |
@@ -164,12 +198,71 @@ is unset.
   start a new line first, so a record is never glued onto a broken one.
 
 When `ask()` is given `cache_dir`, answers are cached in `visual-cache.jsonl` under
-the requested alias, the image digests, the state hash and the questions hash.
+the provider, the model name sent, the image digests, the state hash and the
+questions hash. A text request has an empty list of digests. An entry is served
+only while the pin file records the version that produced it.
 `visual-model-pins.json` records what each provider's alias last resolved to.
 When a response shows the alias now resolves to a different model, every entry
 cached under that alias is dropped before the new answer is stored.
 
+## Calibration
+
+`plugins/fleet-core/scripts/fleet_commons/decision_eval.py` scores each provider
+alone and the routed cascade on labeled fixtures. The routing itself is described
+in [`typesafe.md`](typesafe.md), section 9.
+
+```bash
+python3 plugins/fleet-core/scripts/fleet_commons/decision_eval.py \
+  --fixtures rows.jsonl --modes fastino,liquid,typesafe,cascade --cache-policy bypass
+```
+
+From the `fleet_commons` directory, `python3 -m decision_eval` does the same. It
+makes paid requests to every provider that has a key. `bypass` draws fresh
+answers. `replay` answers from the cache and asks only for what is missing.
+
+A fixture file holds one JSON object per line:
+
+```json
+{"id": "ctrl-01", "verb": "risk-tier", "state": {"title": "Fix README typo"}, "expected_label": "tier-0", "expected_prob": 0.0, "control": true}
+```
+
+| Field | Meaning |
+|---|---|
+| `id`, `verb`, `state` | Required. Each `id` appears once |
+| `expected_label` | Required. An option name, a score level or its criterion, or true/false (1/0) for a yes/no question |
+| `question` | Which of the verb's questions to score. Defaults to `risk_tier`, `direction` or `type` for `risk-tier`, `tier` and `triage`, and to the only question of a verb that has one |
+| `expected_prob` | Optional note from the author, from 0 to 1. It is checked and used in no figure |
+| `control` | Marks a known answer. A control a mode misses is listed in `control_failures` |
+| `questions_hash` | Optional. The run is refused when the verb's wording has changed since the label was written |
+
+| Figure | Definition |
+|---|---|
+| `answered_accuracy` | correct / answered, and 0.0 when nothing was answered |
+| `effective_accuracy` | correct / total, and 0.0 when there are no fixtures |
+| `unavailable_count` | total minus answered |
+| `brier_error` | mean over answered fixtures. Yes/no: `(p - y)^2`. Choice and score: `sum((p_k - y_k)^2) / K` over the `K` declared classes |
+| `latency_ms_mean`, `latency_ms_p95` | whole milliseconds over every fixture. The 95th percentile is the nearest rank |
+| `total_tokens` | input and output tokens over every provider asked, second opinions included |
+
+One right answer, one wrong answer and one unavailable answer give an
+`answered_accuracy` of 0.5 and an `effective_accuracy` of one third. A yes/no
+answer counts as yes at the verb's confidence floor, which is where a caller acts
+on it. An answer with no probabilities counts toward accuracy and not toward
+Brier error, and `brier_count` says how many were scored. A single provider is
+scored on its own answer. The cascade is scored on what the router decided, using
+the probabilities of the provider whose answer it kept.
+
+The arithmetic checks in the test suite inject made-up answers and say nothing
+about any vendor. Keep their figures apart from a live run's. The outside corpora
+named in the planning documents, `saga-review-corpus` and `eval-foundry`, are not
+in this repository.
+
 ## Bundling
+
+A consumer that bundles `decision_router` must also bundle `jev_verbs`,
+`jev_widen`, `jev_log` and everything `systemone_client` needs. `jev_sweep` needs
+`decision_router`, and `decision_eval` needs `decision_router`. `jev_verbs` and
+`typesafe_client` do not need the router.
 
 A consumer that bundles `systemone_client` must also bundle `typesafe_client`,
 `retry_backoff` and `visual_verdict_log`. A consumer that bundles

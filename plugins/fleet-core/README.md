@@ -19,8 +19,8 @@ and the retirement of the former model registry.
 | [`DEFERRED.md`](DEFERRED.md) | Excluded modules and retired data files |
 | [`scripts/jev.py`](scripts/jev.py) | Command-line tool for the judgment verbs |
 | [`references/staffing.md`](references/staffing.md) | How the staffing registry is shaped |
-| [`references/typesafe.md`](references/typesafe.md) | Data rules the TypeSafe client enforces |
-| [`references/systemone-multimodal.md`](references/systemone-multimodal.md) | Image limits, providers and answer schemas for the multimodal client and the visual verdict ledger |
+| [`references/typesafe.md`](references/typesafe.md) | Data rules the TypeSafe client enforces, the house rules, and the three-provider router |
+| [`references/systemone-multimodal.md`](references/systemone-multimodal.md) | Providers, models, image limits and answer schemas for the System One client, the visual verdict ledger, and the calibration harness |
 | [`references/langfuse.md`](references/langfuse.md) | Data rule, keys and visibility rule the Langfuse client enforces |
 | [`scripts/fleet_commons/`](scripts/fleet_commons/) | The library modules and their data files |
 
@@ -37,8 +37,10 @@ and the retirement of the former model registry.
 | `typesafe_client.py` | Client for the TypeSafe System One endpoint. Standard library transport, with an optional vendor SDK. |
 | `langfuse_client.py` | Langfuse client bundled by `reviews`. Redacts trace payloads before sending them. |
 | `jev_verbs.py` | Named judgment verbs: questions, criteria, confidence floor. |
+| `decision_router.py` | Sends each verb to its matched provider, with failover, a second opinion for uncertain answers, and widen-only combining. |
+| `decision_eval.py` | Scores each provider and the routed cascade on labeled fixtures. |
 | `jev_log.py` | Verdict log and answer cache. |
-| `systemone_client.py` | Multimodal System One client for Liquid Decisions (`d1.2-ultra`, `d1.2`) and, with explicit opt-in for images, TypeSafe. Checks the image budget before any request and parses box and boxes answers. |
+| `systemone_client.py` | System One client for Liquid Decisions (`d1.3-ultra` by default), TypeSafe, and Fastino GLiDE for text. TypeSafe images need an explicit opt-in. Checks the image budget before any request and parses box and boxes answers. |
 | `visual_verdict_log.py` | Append-only visual verdict and override ledger plus the visual answer cache. Stores image digests and dimensions, never image data. |
 | `jev_sweep.py` | Applies a question bank to a set of inputs to identify which need review. |
 | `jev_widen.py` | Widen-only union: a pattern floor a model may raise and may not lower. |

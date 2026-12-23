@@ -14,6 +14,7 @@ list with a literal "..." element, the element is dropped and the comment says s
 from __future__ import annotations
 
 import base64
+import dataclasses
 import email.message
 import importlib.util
 import io
@@ -325,7 +326,7 @@ def test_liquid_default_request_shape() -> None:
     assert request.get_header("Authorization") == f"Bearer {SENTINEL_KEY}"
     assert request.get_header("Typesafe-danger-zone-images") is None
     body = opener.body()
-    assert body["model"] == "d1.2-ultra"
+    assert body["model"] == "d1.3-ultra"
     assert body["images"][0].startswith("data:image/png;base64,")
     assert base64.b64decode(body["images"][0].split(",", 1)[1]) == make_png(64, 64)
     assert "assets" not in body
@@ -380,7 +381,7 @@ def test_typesafe_text_request_uses_the_typesafe_endpoint() -> None:
     _ask(opener, NOUL_Q, provider="typesafe")
     request = opener.requests[0]
     assert request.full_url == "https://api.typesafe.ai/v1/systemone"
-    assert opener.body()["model"] == "jev-latest"
+    assert opener.body()["model"] == "jev-1.16.0"
     assert request.get_header("Typesafe-danger-zone-images") is None
 
 
@@ -801,6 +802,39 @@ def test_malformed_bodies_are_protocol_errors() -> None:
         _ask(FakeOpener({"model": "d1.2"}), NOUL_Q)
 
 
+@pytest.mark.parametrize("provider", ["liquid", "fastino"])
+@pytest.mark.parametrize("answers", [
+    {}, None, [], {"defect": None}, {"defect": {"type": "noul"}}, {"other": {"type": "noul"}},
+    {"defect": {"type": "noul", "noul": 10**400}},  # too large to be read as a float
+])
+def test_a_refused_reply_keeps_its_reported_usage(provider: str, answers: Any) -> None:
+    reply = {
+        "answers": answers,
+        "usage": {
+            "input_tokens": 1000, "output_tokens": 0, "cached": True, "cost": 0.5, "tier": "x",
+            SENTINEL_KEY: 7,
+        },
+    }
+    keys = _env(FASTINO_API_KEY=SENTINEL_KEY)
+    opener = FakeOpener(reply)
+    with pytest.raises(sc.SystemOneProtocolError) as caught:
+        _ask(opener, NOUL_Q, provider=provider, getenv=keys)
+    # Integer counts only, and no name that holds the key.
+    assert caught.value.usage == {"input_tokens": 1000, "output_tokens": 0}
+    assert (caught.value.attempts, opener.calls) == (1, 1)
+    assert SENTINEL_KEY not in f"{caught.value}{caught.value.args!r}{vars(caught.value)!r}"
+
+
+@pytest.mark.parametrize("body", [
+    b"<html>", [], {"answers": {}}, {"answers": {}, "usage": None}, {"answers": {}, "usage": [1]},
+    {"usage": {"input_tokens": "1000"}},
+])
+def test_a_refused_reply_without_usage_reports_none(body: Any) -> None:
+    with pytest.raises(sc.SystemOneProtocolError) as caught:
+        _ask(FakeOpener(body), NOUL_Q)
+    assert caught.value.usage == {}
+
+
 # --------------------------------------------------------------------------- #
 # Retry
 # --------------------------------------------------------------------------- #
@@ -1030,3 +1064,222 @@ def test_a_cache_record_the_ledger_refuses_keeps_the_answer(tmp_path: Path) -> N
     assert result.answers["pii"].value[0].text == long_text
     assert "VisualLogError" in result.cache_write_error
     assert not (tmp_path / "visual-cache.jsonl").exists()
+
+
+# --------------------------------------------------------------------------- #
+# Fastino GLiDE, model pins and aliases (issue #438)
+# --------------------------------------------------------------------------- #
+
+FASTINO_KEY = "SENTINEL-fastino-do-not-leak-51ab"  # noqa: S105 - a test fixture
+FASTINO_QUESTIONS = {
+    "flag": {
+        "type": "noul",
+        "instructions": {"question": "Is `note` urgent?", "policy": "Judge the text only."},
+    },
+    "risk": {
+        "type": "score",
+        "instructions": "How risky is `note`?",
+        "criteria": ["low", "medium", "high"],
+    },
+}
+FASTINO_ANSWERS = {
+    "flag": {"type": "noul", "noul": 0.91},
+    "risk": {
+        "type": "score",
+        "score": 2,
+        "expected_level": 1.75,
+        "confidence": 0.8,
+        "probabilities": {"0": 0.05, "1": 0.15, "2": 0.8},
+    },
+}
+
+
+def _fastino_env(**values: str | None):
+    return _env(FASTINO_API_KEY=FASTINO_KEY, **values)
+
+
+def test_fastino_glide_adapter_normalizes_noul_criteria_and_score_expected_level(
+    tmp_path: Path,
+) -> None:
+    asked = json.loads(json.dumps(FASTINO_QUESTIONS))
+    opener = FakeOpener(_ok(FASTINO_ANSWERS, model="fastino/GLiDE"))
+    result = _ask(
+        opener, asked, provider="fastino", getenv=_fastino_env(),
+        state={"note": "ship it", "api_key": "inert-example-value"},
+    )
+    request = opener.requests[0]
+    assert request.full_url == "https://api.fastino.ai/v1/systemone"
+    sent = {name.lower(): value for name, value in request.header_items()}
+    assert sent["x-api-key"] == FASTINO_KEY
+    assert "authorization" not in sent
+    body = opener.body()
+    assert set(body) == {"model", "state", "questions"}
+    assert body["model"] == "fastino/GLiDE"
+    assert body["state"] == {"note": "ship it", "api_key": "[REDACTED]"}
+    assert body["questions"]["flag"]["criteria"] == {"true": "Yes", "false": "No"}
+    assert body["questions"]["flag"]["instructions"] == (
+        "Is `note` urgent?\n\nPolicy:\nJudge the text only."
+    )
+    assert "criteria" not in asked["flag"], "the caller's questions must not be edited"
+    risk = result.answers["risk"]
+    assert (risk.level, risk.expected_level, risk.confidence) == (2, 1.75, 0.8)
+    assert risk.value == pytest.approx(1.75)
+    assert risk.probabilities == {"0": 0.05, "1": 0.15, "2": 0.8}
+    assert result.answers["flag"].value == pytest.approx(0.91)
+
+    # Integer keys, as a caller replaying an in-memory answer would hold them.
+    parsed = sc.parse_answer(
+        "risk", {"type": "score", "expected_level": 0.4, "probabilities": {0: 0.7, 1: 0.3}},
+        asked["risk"], provider="fastino",
+    )
+    assert (parsed.level, parsed.expected_level) == (0, 0.4)
+    assert parsed.probabilities == {"0": 0.7, "1": 0.3}
+
+    # Explicit criteria survive.
+    explicit = {"flag": {"type": "noul", "instructions": "q", "criteria": {"true": "a", "false": "b"}}}
+    prepared = sc.build_request("s", explicit, provider="fastino", getenv=_fastino_env())
+    assert prepared.body["questions"]["flag"]["criteria"] == {"true": "a", "false": "b"}
+
+    # The shared preparation boundary: truncation, and the private token.
+    big = sc.build_request(
+        {"tool_output": "x" * 400_000, "note": "kept"}, explicit, provider="fastino",
+        getenv=_fastino_env(),
+    )
+    assert big.body["state"] == {"note": "kept"}
+    assert "drop_tool_outputs" in big.truncation
+    forged = dataclasses.replace(prepared, prepared=None)
+    untouched = FakeOpener()
+    with pytest.raises(sc.SystemOneError, match="prepare_state"):
+        sc._send(forged, key=FASTINO_KEY, urlopen=untouched, timeout=1.0)
+    assert untouched.calls == 0
+
+    # Refusals that send nothing.
+    quiet = FakeOpener()
+    with pytest.raises(sc.SystemOneConfigError, match="FASTINO_API_KEY"):
+        _ask(quiet, explicit, provider="fastino")
+    with pytest.raises(sc.SystemOneRequestError, match="text only"):
+        _ask(quiet, explicit, provider="fastino", images=[make_png(64, 64)], getenv=_fastino_env())
+    with pytest.raises(sc.SystemOneRequestError):
+        _ask(quiet, {"b": {"type": "box", "instructions": "q"}}, provider="fastino",
+             getenv=_fastino_env())
+    assert quiet.calls == 0
+
+    # A body that cannot be believed.
+    risk_only = {"risk": asked["risk"]}
+    for bad in (
+        b"not json",
+        _ok({"risk": {"type": "score", "score": 1, "expected_level": "high"}}),
+        _ok({"risk": {"type": "score", "score": 1, "expected_level": None}}),
+        _ok({"risk": {"type": "score", "score": "1"}}),
+    ):
+        with pytest.raises(sc.SystemOneProtocolError) as caught:
+            _ask(FakeOpener(bad), risk_only, provider="fastino", getenv=_fastino_env())
+        assert FASTINO_KEY not in str(caught.value)
+
+    # Retry vocabulary: 503 is retried, 422 is not.
+    retried = FakeOpener(_http_error(503), _ok({"flag": {"type": "noul", "noul": 0.2}}))
+    assert _ask(retried, explicit, provider="fastino", getenv=_fastino_env()).attempts == 2
+    refused = FakeOpener(_http_error(422))
+    with pytest.raises(sc.SystemOneTransportError) as stopped:
+        _ask(refused, explicit, provider="fastino", getenv=_fastino_env())
+    assert (refused.calls, stopped.value.attempts) == (1, 1)
+
+    # Text cache: scoped to the provider, and never served without a recorded pin.
+    def once(provider: str, model: str, value: float) -> tuple[Any, FakeOpener]:
+        fake = FakeOpener(_ok({"flag": {"type": "noul", "noul": value}}, model=model))
+        answer = _ask(
+            fake, explicit, provider=provider, cache_dir=tmp_path, getenv=_fastino_env()
+        )
+        return answer, fake
+
+    _, first = once("fastino", "fastino/GLiDE", 0.9)
+    _, other = once("liquid", "d1.3-ultra", 0.1)
+    replay, second = once("fastino", "fastino/GLiDE", 0.5)
+    assert (first.calls, other.calls, second.calls) == (1, 1, 0)
+    assert replay.answers["flag"].value == pytest.approx(0.9)
+    (tmp_path / "visual-model-pins.json").unlink()
+    _, unpinned = once("fastino", "fastino/GLiDE", 0.7)
+    assert unpinned.calls == 1, "a cached answer with no recorded pin must be a miss"
+
+    # Multimodal cache: the image digest is part of the key.
+    images = tmp_path / "images"
+    script = FakeOpener(
+        _ok({"defect": {"type": "noul", "noul": 0.2}}),
+        _ok({"defect": {"type": "noul", "noul": 0.8}}),
+    )
+    small = _ask(script, NOUL_Q, images=[make_png(64, 64)], cache_dir=images)
+    large = _ask(script, NOUL_Q, images=[make_png(96, 96)], cache_dir=images)
+    again = _ask(script, NOUL_Q, images=[make_png(64, 64)], cache_dir=images)
+    assert script.calls == 2
+    assert (small.answers["defect"].value, large.answers["defect"].value) == (0.2, 0.8)
+    assert (again.transport, again.answers["defect"].value) == ("cache", 0.2)
+
+
+def test_liquid_and_typesafe_model_pinning_and_alias_resolution() -> None:
+    nothing = {}.get
+    assert sc._typesafe.DEFAULT_MODEL == sc.TYPESAFE_DEFAULT_MODEL == "jev-1.16.0"
+    assert sc.LIQUID_DEFAULT_MODEL == "d1.3-ultra"
+    assert sc.resolve_model("typesafe", getenv=nothing) == "jev-1.16.0"
+    assert sc.resolve_model("liquid", getenv=nothing) == "d1.3-ultra"
+    assert sc.resolve_model("fastino", getenv=nothing) == "fastino/GLiDE"
+    aliases = {
+        "typesafe": {"jev-1.16.0": ("jev-1.16", "jev-v1.16", "v1.16")},
+        "liquid": {"d1.3-ultra": ("d3.ultra", "d3-ultra", "d3")},
+        "fastino": {"fastino/GLiDE": ("glide", "glide-v1.3")},
+    }
+    for provider, table in aliases.items():
+        for wire, names in table.items():
+            for name in names:
+                assert sc.resolve_model(provider, name, getenv=nothing) == wire
+    accepted = {
+        "typesafe": ("jev-1.14.0", "jev-latest"),
+        "liquid": ("d1.3-ultra", "d1.3", "d1.2-ultra", "d1.2"),
+        "fastino": ("fastino/GLiDE", "fastino/GLiDE-small"),
+    }
+    for provider, names in accepted.items():
+        for name in names:
+            assert sc.resolve_model(provider, name, getenv=nothing) == name
+
+    # Explicit argument, then environment, then default.
+    variables = {
+        "typesafe": ("TYPESAFE_MODEL", "jev-1.14.0", "jev-latest"),
+        "liquid": ("LIQUID_MODEL", "d1.2", "d1.3"),
+        "fastino": ("FASTINO_MODEL", "fastino/GLiDE-small", "fastino/GLiDE-large"),
+    }
+    for provider, (variable, from_env, explicit) in variables.items():
+        env = {variable: from_env}.get
+        assert sc.resolve_model(provider, getenv=env) == from_env
+        assert sc.resolve_model(provider, explicit, getenv=env) == explicit
+    assert sc.resolve_model("liquid", getenv={"LIQUID_MODEL": "d3"}.get) == "d1.3-ultra"
+
+    # Refused before a request, with no older model substituted.
+    refusals = {
+        "liquid": ("d1", "d1.1", "d1-ultra", "d9"),
+        "typesafe": ("gpt-example", "v9"),
+        "fastino": ("fastino/other", "GLiDE"),
+    }
+    for provider, names in refusals.items():
+        for name in names:
+            opener = FakeOpener()
+            with pytest.raises(sc.SystemOneConfigError):
+                _ask(opener, NOUL_Q, provider=provider, model=name, getenv=_fastino_env())
+            assert opener.calls == 0
+    with pytest.raises(sc._typesafe.TypeSafeClientError):
+        sc._typesafe.resolve_model("d1.3-ultra", getenv=nothing)
+    refused = sc._typesafe.ask(
+        {}, NOUL_Q, model="d1.3-ultra", transport="urllib", getenv=_env(),
+        urlopen=FakeOpener(),
+    )
+    assert (refused.status, refused.attempted) == ("error", False)
+
+    # Both names are recorded: what was asked for, and what answered.
+    opener = FakeOpener(_ok({"defect": {"type": "noul", "noul": 0.4}}, model="d1.3-ultra"))
+    result = _ask(opener, NOUL_Q, model="d3.ultra")
+    assert opener.body()["model"] == "d1.3-ultra"
+    assert (result.requested_model, result.resolved_model) == ("d3.ultra", "d1.3-ultra")
+    opener = FakeOpener(_ok({"defect": {"type": "noul", "noul": 0.4}}, model="jev-1.16.0"))
+    text = sc._typesafe.ask(
+        {}, NOUL_Q, model="jev-v1.16", transport="urllib", getenv=_env(), urlopen=opener
+    )
+    assert opener.body()["model"] == "jev-1.16.0"
+    assert (text.requested_model, text.resolved_model) == ("jev-v1.16", "jev-1.16.0")

@@ -8,6 +8,7 @@ the tool and the verb registry from drifting apart.
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -41,6 +42,15 @@ RECORDED_ANSWERS = {
     "type": "noul",
     "noul": 0.97,
 }
+
+
+def _recorded_answer(question: dict[str, Any]) -> dict[str, Any]:
+    """An answer of the question's own type. The router refuses a reply with no usable one."""
+    if question["type"] == "choice":
+        return {"type": "choice", "choice": next(iter(question["criteria"])), "confidence": 0.97}
+    if question["type"] == "score":
+        return {"type": "score", "score": 1.0, "confidence": 0.97}
+    return dict(RECORDED_ANSWERS)
 
 
 def _fake_result(answers: dict[str, Any] | None = None, status: str = "ok"):
@@ -79,12 +89,16 @@ def _stub_the_client(monkeypatch):
         calls.append(
             {"state": state, "questions": questions, "model": model, "transport": transport}
         )
-        answers = {key: dict(RECORDED_ANSWERS) for key in questions}
+        answers = {key: _recorded_answer(question) for key, question in questions.items()}
         return _fake_result(answers)
 
     monkeypatch.setattr(jev.typesafe_client, "ask", _ask)
     monkeypatch.setattr(jev.jev_log, "record_verdict", lambda **_kwargs: {})
     monkeypatch.setenv("TYPESAFE_API_KEY", SENTINEL_KEY)
+    # The router would otherwise reach a real Fastino or Liquid endpoint with the operator's key.
+    for name in ("FASTINO_API_KEY", "LIQUID_API_KEY", "TYPESAFE_MODEL", "LIQUID_MODEL",
+                 "FASTINO_MODEL"):
+        monkeypatch.delenv(name, raising=False)
     return calls
 
 
@@ -383,7 +397,8 @@ def _sweep_files(tmp_path: Path, *, bank: object | None = None) -> list[str]:
 
 def _sweep_env(tmp_path: Path) -> dict[str, str]:
     env = dict(os.environ)
-    env.pop("TYPESAFE_API_KEY", None)
+    for name in ("TYPESAFE_API_KEY", "LIQUID_API_KEY", "FASTINO_API_KEY"):
+        env.pop(name, None)
     env["INFIQUETRA_TYPESAFE_LOG_DIR"] = str(tmp_path / "log")
     env["TYPESAFE_BASE_URL"] = "http://127.0.0.1:9"
     return env
@@ -475,3 +490,90 @@ def test_sweep_defaults_the_repository_and_the_head(tmp_path: Path, monkeypatch,
     assert seen == {"repo": "local", "head": "unknown"}
 
 
+
+
+# --------------------------------------------------------------------------- #
+# Routing, risk-tier and harnesses (issue #438)
+# --------------------------------------------------------------------------- #
+
+
+def test_jev_cli_risk_tier_multi_harness_and_backward_compatibility(
+    monkeypatch, capsys, _stub_the_client
+) -> None:
+    # Only TypeSafe has a key, so every routed verb reaches the stub by failover.
+    code, out, _err = _run(["risk-tier", "--state", '{"title": "Fix README typo"}'], capsys)
+    payload = json.loads(out)
+    assert (code, payload["provider"]) == (0, "typesafe")
+    assert payload["failover_reason"] == "fastino: no_key; liquid: no_key"
+    # The stub says yes to every flag, so the tier widens and a person is asked.
+    assert (payload["risk_tier"], payload["escalate_to_operator"]) == ("tier-2", True)
+
+    others = [name for name in jev_verbs.verb_names() if name != "risk-tier"]
+    assert len(others) == 15
+    for verb in others:
+        code, out, _err = _run([verb, "--state", '{"task": "rename a variable"}'], capsys)
+        assert code == 0
+        before = {"status", "answers", "model", "transport", "truncation", "usage", "latency_ms",
+                  "note"}
+        assert before <= set(json.loads(out)), "a field an existing caller reads is gone"
+
+    # No provider can answer: non-zero, closed, and still no lower than tier-1.
+    monkeypatch.delenv("TYPESAFE_API_KEY")
+    monkeypatch.setattr(jev.typesafe_client, "ask", lambda *_a, **_k: _fake_result(status="error"))
+    code, out, err = _run(["risk-tier", "--state", '{"title": "Fix README typo"}'], capsys)
+    payload = json.loads(out)
+    assert (code, payload["status"], payload["ok"]) == (1, "router_unavailable", False)
+    assert payload["risk_tier"] == "tier-1"
+    assert "no provider answered" in err
+
+    # The ad-hoc form keeps its exits.
+    assert _run(["ask", "--state", "{}", "--noul", "q", "--dry-run"], capsys)[0] == 0
+    assert _run(["ask", "--state", "{}", "--dry-run"], capsys)[0] == 1
+    with pytest.raises(SystemExit) as unknown:
+        jev.main(["nonsense", "--state", "{}"])
+    assert unknown.value.code == 2
+    capsys.readouterr()
+
+    def dry(*argv: str) -> dict[str, Any]:
+        code, out, _err = _run([*argv, "--dry-run"], capsys)
+        assert code == 0
+        return json.loads(out)
+
+    # A dry run shows the provider that would be asked first, and honours an override.
+    ad_hoc = ("ask", "--state", "{}", "--noul", "q")
+    assert dry(*ad_hoc)["request"]["model"] == "jev-1.16.0"
+    assert dry(*ad_hoc, "--model", "d3.ultra")["request"]["model"] == "d1.3-ultra"
+    assert dry(*ad_hoc, "--provider", "fastino")["request"]["model"] == "fastino/GLiDE"
+    assert dry("tier", "--state", "{}")["provider"] == "fastino"
+    assert dry("tier", "--state", "{}", "--model", "jev-1.14.0")["request"]["model"] == "jev-1.14.0"
+    for refused in (("--model", "gpt-example"), ("--provider", "liquid", "--model", "d1"),
+                    ("--provider", "liquid", "--transport", "urllib")):
+        assert _run([*ad_hoc, *refused, "--dry-run"], capsys)[0] == 1
+
+    # An override pins a verb to one provider, with no failover to another.
+    def liquid_only(request, timeout=None):  # noqa: ANN001
+        assert "liquid" in request.full_url
+        body = json.loads(request.data)
+        return io.BytesIO(json.dumps({
+            "model": body["model"], "usage": {},
+            "answers": {key: {"type": "noul", "noul": 0.98} for key in body["questions"]},
+        }).encode())
+
+    monkeypatch.setenv("LIQUID_API_KEY", SENTINEL_KEY)
+    monkeypatch.setattr(jev.typesafe_client, "_default_urlopen", liquid_only)
+    code, out, _err = _run(["dedupe", "--state", "{}", "--provider", "liquid"], capsys)
+    payload = json.loads(out)
+    assert (code, payload["provider"], payload["model"]) == (0, "liquid", "d1.3-ultra")
+    code, out, _err = _run([*ad_hoc, "--provider", "liquid"], capsys)
+    assert (code, json.loads(out)["answers"]["noul"]["noul"]) == (0, 0.98)
+    assert SENTINEL_KEY not in out
+
+    # The harness travels in the state. The policy names every vendor staffing.json supports.
+    state = '{"harness": "codex", "task": {"description": "x", "default_tier": "sonnet/high"}}'
+    assert dry("tier", "--state", state)["request"]["state"]["harness"] == "codex"
+    registry = json.loads((SCRIPTS / "fleet_commons/staffing.json").read_text(encoding="utf-8"))
+    supported = {name for name, row in registry["vendors"].items() if row["runtime_supported"]}
+    assert supported == {"claude", "codex", "grok", "muse", "agy"}
+    for name in supported:
+        assert name in jev_verbs.TIER_POLICY
+    assert "Assume claude when `harness` is absent" in jev_verbs.TIER_POLICY

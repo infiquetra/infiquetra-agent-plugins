@@ -3,6 +3,18 @@
   "schema_version": "2",
   "modules": [
     {
+      "name": "decision_eval",
+      "destinations": [
+        "runtime/_bundled/decision_eval.py"
+      ]
+    },
+    {
+      "name": "decision_router",
+      "destinations": [
+        "runtime/_bundled/decision_router.py"
+      ]
+    },
+    {
       "name": "jev_log",
       "destinations": [
         "runtime/_bundled/jev_log.py"

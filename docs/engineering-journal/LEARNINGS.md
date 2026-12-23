@@ -1,5 +1,104 @@
 # Learnings - infiquetra-agent-plugins
 
+## 2026-12-22
+
+### A model's product name is not the name its endpoint accepts
+
+**Evidence.** Live probes on 2026-12-22, run for issue #438 with sanitized state:
+
+| Endpoint | Name sent | Result |
+|---|---|---|
+| `api.typesafe.ai/v1/systemone` | `jev-1.16`, `jev-v1.16` | HTTP 400, "Unknown model" |
+| `api.typesafe.ai/v1/systemone` | `jev-1.16.0` | HTTP 200 |
+| `api.typesafe.ai/v1/systemone` | `jev-latest` | HTTP 200, answered by `jev-1.14.0` |
+| `api.liquid.ai/decisions/v1/systemone` | `d3.ultra`, `d3-ultra`, `d3` | HTTP 404, "does not exist" |
+| `api.liquid.ai/decisions/v1/systemone` | `d1.3-ultra`, `d1.3`, `d1.2-ultra`, `d1.2` | HTTP 200 |
+
+Fastino was not probed because no key was available. `resolve_model` in
+`typesafe_client.py` and `systemone_client.py` holds the resulting pins, and
+`test_liquid_and_typesafe_model_pinning_and_alias_resolution` covers them.
+
+**Mechanism.** The requirements named the models the way people refer to them.
+Neither vendor accepts those forms. The `latest` alias hid a second problem: it
+resolved to an older version than the one the requirements assumed, and it
+returned HTTP 200 while doing so.
+
+**Generalizable rule.** Probe the exact model string before pinning it, record
+the version that answered, and treat a `latest` alias as an unknown version.
+
+### Yes probability and confidence are different numbers and need separate thresholds
+
+**Evidence.** `decision_router.py` compares 0.35 with the raw probability of a
+boundary flag, and compares 0.80 and 0.60 with `abs(p - 0.5) * 2`.
+`test_verb_strength_routing_below_080_second_opinion_and_below_060_operator_escalation`
+checks both sides of each edge.
+
+**Mechanism.** A yes probability of 0.97 on a billing flag is a confidence of
+0.94, so a confidence check alone would never ask for a second opinion about the
+clearest boundary cases. Two smaller traps sit beside it. The formula leaves
+float noise, so `p = 0.8` gives 0.6000000000000001 and the router rounds before
+comparing. A vendor's NaN compares false with every threshold, which would skip
+every escalation, so the router treats it as a missing confidence.
+
+**Generalizable rule.** Name which number a threshold applies to, reject values
+that are not finite before comparing them, and test each edge from both sides.
+
+### A safe fallback value can hide that nobody answered
+
+**Evidence.** Review of pull request 441 sent the router a TypeSafe reply with
+`"answers": {}`. `call_provider` in `decision_router.py` marked it as answered, the
+`tier-1` floor filled the gap, and `decision_eval.py` scored a `tier-1` fixture as
+correct. `test_a_reply_with_no_usable_answer_is_a_failed_attempt` and
+`test_a_reply_with_no_answers_is_unavailable_not_correct` cover the fix.
+
+**Mechanism.** Success was read from the transport, which had worked. The floor was
+meant for outages, so once an empty reply counted as success, the floor looked like
+the model's own judgment. A reply that answers no question is now a failed attempt.
+It keeps its token usage, because dropping that would have made it free under the
+sweep's spend cap. The TypeSafe client caches any reply it can parse, so the router
+also asks again when a cached reply is useless. Otherwise one bad reply would have
+become a permanent outage for that input.
+
+**Generalizable rule.** Decide success from the value the caller needs, not from the
+HTTP status, and test a fallback with an input that matches it by luck.
+
+### A spend guard above a client does not see that client's retries
+
+**Evidence.** In the same review, one uncertain Jev answer followed by a Liquid HTTP
+503 sent three requests to Liquid, which has no known price.
+`test_an_unpriced_provider_gets_one_request_and_no_retry` covers it.
+
+**Mechanism.** `jev_sweep.py` checks spending between providers. The retry loop is
+inside `systemone_client.ask`, below that check, so all three requests were sent
+before the guard ran again. The sweep now gives an unpriced provider one attempt
+through `provider_max_attempts`. Providers with a price keep their retries.
+
+**Generalizable rule.** Put a request limit at the layer that sends the requests, or
+pass it down to that layer, and count requests at the transport when testing it.
+
+### An error that drops the token count makes a paid request look free
+
+**Evidence.** The second review of pull request 441 gave Fastino and Liquid a price
+and had each return 900 or 1,000 tokens with no answers. The sweep passed its spend
+cap and kept asking. `test_an_empty_fallback_reply_can_reach_the_cap` and
+`test_an_empty_second_opinion_can_reach_the_cap` cover it. The TypeSafe client had
+the same gap when `answers` was null, missing or a list, on both of its transports.
+`test_a_malformed_reply_from_any_provider_can_reach_the_cap` covers all three
+providers.
+
+**Mechanism.** `systemone_client.ask` checked the answers before it read `usage`, so
+a refused reply raised an error without the count, and the sweep prices a failed
+attempt only from its usage. The client now reads the usage first and carries it on
+`SystemOneProtocolError`. Random replies found a second route: a number too large for
+a float was reported as a transport failure, which also lost the count. In a TypeSafe
+reply, the same number crashed the sweep, because the router did the conversion. The
+vendor's SDK refuses such replies itself, but keeps the body on its exception, so the
+count can still be read there.
+
+**Generalizable rule.** Read what a reply cost before deciding whether to believe it,
+and carry that cost on the error. When one client has such a gap, run the same bad
+replies through every client that shares the limit.
+
 ## 2026-12-15
 
 ### A Playwright file argument is a regular expression, and its exit status is not a test result
