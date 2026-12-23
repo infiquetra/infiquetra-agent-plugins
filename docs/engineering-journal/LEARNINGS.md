@@ -43,6 +43,37 @@ every escalation, so the router treats it as a missing confidence.
 **Generalizable rule.** Name which number a threshold applies to, reject values
 that are not finite before comparing them, and test each edge from both sides.
 
+### A safe fallback value can hide that nobody answered
+
+**Evidence.** Review of pull request 441 sent the router a TypeSafe reply with
+`"answers": {}`. `call_provider` in `decision_router.py` marked it as answered, the
+`tier-1` floor filled the gap, and `decision_eval.py` scored a `tier-1` fixture as
+correct. `test_a_reply_with_no_usable_answer_is_a_failed_attempt` and
+`test_a_reply_with_no_answers_is_unavailable_not_correct` cover the fix.
+
+**Mechanism.** Success was read from the transport, which had worked. The floor was
+meant for outages, so once an empty reply counted as success, the floor looked like
+the model's own judgment. A reply that answers no question is now a failed attempt.
+It keeps its token usage, because dropping that would have made it free under the
+sweep's spend cap.
+
+**Generalizable rule.** Decide success from the value the caller needs, not from the
+HTTP status, and test a fallback with an input that matches it by luck.
+
+### A spend guard above a client does not see that client's retries
+
+**Evidence.** In the same review, one uncertain Jev answer followed by a Liquid HTTP
+503 sent three requests to Liquid, which has no known price.
+`test_an_unpriced_provider_gets_one_request_and_no_retry` covers it.
+
+**Mechanism.** `jev_sweep.py` checks spending between providers. The retry loop is
+inside `systemone_client.ask`, below that check, so all three requests were sent
+before the guard ran again. The sweep now gives an unpriced provider one attempt
+through `provider_max_attempts`. Providers with a price keep their retries.
+
+**Generalizable rule.** Put a request limit at the layer that sends the requests, or
+pass it down to that layer, and count requests at the transport when testing it.
+
 ## 2026-12-15
 
 ### A Playwright file argument is a regular expression, and its exit status is not a test result

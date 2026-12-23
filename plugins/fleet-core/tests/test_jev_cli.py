@@ -44,6 +44,15 @@ RECORDED_ANSWERS = {
 }
 
 
+def _recorded_answer(question: dict[str, Any]) -> dict[str, Any]:
+    """An answer of the question's own type. The router refuses a reply with no usable one."""
+    if question["type"] == "choice":
+        return {"type": "choice", "choice": next(iter(question["criteria"])), "confidence": 0.97}
+    if question["type"] == "score":
+        return {"type": "score", "score": 1.0, "confidence": 0.97}
+    return dict(RECORDED_ANSWERS)
+
+
 def _fake_result(answers: dict[str, Any] | None = None, status: str = "ok"):
     class _Result:
         def __init__(self) -> None:
@@ -80,7 +89,7 @@ def _stub_the_client(monkeypatch):
         calls.append(
             {"state": state, "questions": questions, "model": model, "transport": transport}
         )
-        answers = {key: dict(RECORDED_ANSWERS) for key in questions}
+        answers = {key: _recorded_answer(question) for key, question in questions.items()}
         return _fake_result(answers)
 
     monkeypatch.setattr(jev.typesafe_client, "ask", _ask)

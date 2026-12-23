@@ -96,7 +96,7 @@ class Net:
         model = script.get("_model", MODELS_BY_PROVIDER[provider])
         reply = {
             "model": model,
-            "answers": answers_for(
+            "answers": script["_answers"] if "_answers" in script else answers_for(
                 body["questions"], script, provider=provider,
                 confidence=script.get("_confidence", 0.95),
             ),
@@ -378,6 +378,70 @@ def test_provider_failover_and_all_failed_router_unavailable_floor() -> None:
     # A tier nobody can read is not evidence of routine work.
     result = run("risk-tier", Net(typesafe={"risk_tier": "tier-9"}), keys=("typesafe",))
     assert result.risk_tier == "tier-1" and result.escalate_to_operator
+
+
+@pytest.mark.parametrize("useless", [
+    {},
+    {"risk_tier": None},
+    {"risk_tier": {"type": "choice", "choice": "tier-9", "confidence": 0.99}},
+    {"risk_tier": {"type": "noul", "noul": 0.9}, "production": {"type": "noul", "noul": "yes"}},
+    {"unasked": {"type": "noul", "noul": 0.9}},
+])
+def test_a_reply_with_no_usable_answer_is_a_failed_attempt(useless: dict[str, Any]) -> None:
+    # The only provider replies and answers nothing: an outage, not a tier-1 judgment.
+    net = Net(typesafe={"_answers": useless})
+    result = run("risk-tier", net, keys=("typesafe",))
+    assert (result.status, result.ok, result.risk_tier) == ("router_unavailable", False, "tier-1")
+    assert result.answers == {} and result.escalate_to_operator
+    assert result.failover_reason == "fastino: no_key; liquid: no_key; typesafe: malformed"
+    last = result.attempts[-1]
+    assert (last.ok, last.status, last.reason, dict(last.answers)) == (
+        False, "malformed", "malformed", {},
+    )
+    # It was a live request that used tokens, and both are still counted.
+    assert (net.calls, result.requests) == (["typesafe"], 1)
+    assert result.usage == {"input_tokens": 100, "output_tokens": 1}
+    result = run(
+        "risk-tier", Net(typesafe={"_answers": useless}), keys=("typesafe",),
+        state={"title": "Rotate the API key"},
+    )
+    assert (result.status, result.risk_tier) == ("router_unavailable", "tier-2")
+
+    # Another provider can still answer, whichever client read the useless reply.
+    net = Net(fastino={"_answers": useless}, liquid={"risk_tier": "tier-0"})
+    result = run("risk-tier", net)
+    assert (result.ok, result.provider, result.risk_tier) == (True, "liquid", "tier-0")
+    assert (net.calls, result.failover_reason) == (["fastino", "liquid"], "fastino: malformed")
+    net = Net(typesafe={"_answers": useless}, fastino={"bucket": "later"})
+    result = run("bucket", net)
+    assert (result.ok, result.provider) == (True, "fastino")
+    assert (net.calls, result.failover_reason) == (["typesafe", "fastino"], "typesafe: malformed")
+
+    # As a second opinion it is a missing one, and it does not touch the first answer.
+    net = Net(fastino={"risk_tier": ("tier-0", 0.7)}, typesafe={"_answers": useless})
+    result = run("risk-tier", net, keys=("fastino", "typesafe"))
+    assert net.calls == ["fastino", "typesafe"]
+    assert (result.ok, result.risk_tier, result.combined_confidence) == (True, "tier-0", 0.7)
+    assert result.second_opinion_unavailable and result.escalate_to_operator
+    assert result.provenance["second_reason"] == "malformed"
+
+
+def test_a_usable_answer_without_a_confidence_is_still_an_answer() -> None:
+    net = Net(typesafe={"risk_tier": ("tier-0", None)})
+    result = run("risk-tier", net, keys=("typesafe",))
+    assert (result.status, result.ok, result.risk_tier) == ("ok", True, "tier-0")
+    assert result.missing_confidence and result.escalate_to_operator
+
+
+def test_provider_max_attempts_limits_only_the_named_provider() -> None:
+    down = {name: _http_error(429) for name in KEYS}
+    net = Net(**down)
+    result = run("bucket", net, provider_max_attempts={"fastino": 1})
+    assert net.calls == ["typesafe"] * 3 + ["fastino"] + ["liquid"] * 3
+    assert result.requests == 7
+    net = Net(**down)
+    run("bucket", net, max_attempts=2, provider_max_attempts={"fastino": 1})
+    assert net.calls == ["typesafe"] * 2 + ["fastino"] + ["liquid"] * 2
 
 
 def test_router_runs_from_the_reviews_bundle() -> None:

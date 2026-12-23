@@ -8,7 +8,8 @@ Requests go through ``decision_router`` as the verb ``sweep``: TypeSafe Jev
 first, another provider when Jev cannot answer, and a second opinion when the
 answer is uncertain. The rate passed in is Jev's. A live request to any other
 provider has no known price unless ``provider_rates`` gives one, so it marks the
-sweep unpriced and stops further paid requests instead of borrowing Jev's rate.
+sweep unpriced and stops further paid requests, its own retries included, instead
+of borrowing Jev's rate.
 
 Loaded the house way, from the directory that holds this file, so the same source
 works in ``fleet_commons/`` and in a generated ``_bundled/`` copy. ``jev.py``'s
@@ -124,6 +125,11 @@ def sweep(
     prices = _rate(rate)
     rates = {name: _rate(row) for name, row in (provider_rates or {}).items()}
     rates[decision_router.TYPESAFE] = prices
+    # A retry is one more request at an unknown price, so these providers get one try.
+    one_try = {
+        name: 1 for name in decision_router.ROUTES[decision_router.SWEEP_VERB].chain
+        if name not in rates
+    }
     prepared_pieces = _pieces(pieces)
     store = cache_dir if cache_dir is not None else jev_log.log_dir()
 
@@ -179,6 +185,7 @@ def sweep(
                 result = decision_router.ask(
                     decision_router.SWEEP_VERB, state, questions=mapping, cache_dir=store,
                     getenv=getenv, urlopen=urlopen, may_spend=may_spend,
+                    provider_max_attempts=one_try,
                 )
                 requests += result.requests
                 cost, unpriced = _attempts_cost(result.attempts, rates)
@@ -271,7 +278,8 @@ def _attempts_cost(
     """The dollars these attempts added, and whether any live one has no known price.
 
     Each attempt is priced at its own provider's rate, whichever answer is used.
-    A refused request reports no usage and adds nothing at a known rate.
+    A refused request reports no usage and adds nothing at a known rate. A reply
+    that answered nothing still reports usage, and is priced like any other.
     """
     total = Decimal(0)
     unpriced = False
@@ -281,7 +289,7 @@ def _attempts_cost(
         rate = rates.get(attempt.provider)
         if rate is None:
             unpriced = True
-        elif attempt.ok:
+        elif attempt.ok or attempt.usage:
             cost, unknown = _live_cost(attempt, rate)
             total += cost
             unpriced = unpriced or unknown

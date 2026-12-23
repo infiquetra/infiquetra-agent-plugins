@@ -3,8 +3,8 @@
 # source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/decision_router.py
-# source-sha256: 8b773aeccb88912343ceb73cdaf0dbc8e2886fbb74aa74b8b3b5ebd346411489
-# output-sha256: 8b773aeccb88912343ceb73cdaf0dbc8e2886fbb74aa74b8b3b5ebd346411489
+# source-sha256: a6491b064c0e07a718c07c7b218280b3f8503602d6ae995b8024128884330bdc
+# output-sha256: a6491b064c0e07a718c07c7b218280b3f8503602d6ae995b8024128884330bdc
 # --- end generated bundle stamp ---
 """Route each judgment verb across three System One providers (issue #438).
 
@@ -90,6 +90,7 @@ LIQUID = systemone_client.PROVIDER_LIQUID
 TYPESAFE = systemone_client.PROVIDER_TYPESAFE
 
 STATUS_OK = typesafe_client.STATUS_OK
+STATUS_MALFORMED = typesafe_client.STATUS_MALFORMED
 STATUS_UNAVAILABLE = "router_unavailable"
 
 SWEEP_VERB = "sweep"
@@ -527,7 +528,8 @@ def _normalize(raw: Any, question: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _value(answer: Mapping[str, Any]) -> Any:
-    return answer.get({"noul": "noul", "choice": "choice", "score": "score"}[answer["type"]])
+    kind = answer["type"]
+    return answer.get(kind) if kind in ("noul", "choice", "score") else None
 
 
 def _lowest_confidence(answers: Mapping[str, Mapping[str, Any]]) -> float | None:
@@ -569,6 +571,18 @@ def configured(provider: str, *, getenv: Callable[[str], str | None] | None = No
     """Is there a key for ``provider``? Reads only whether one is set."""
     read = getenv if getenv is not None else os.environ.get
     return bool(read(systemone_client.KEY_ENVS[provider]))
+
+
+def _answered(answers: Mapping[str, Any], questions: Mapping[str, Any], **fields: Any) -> Attempt:
+    """The attempt for a reply that arrived: failed when it answers none of the questions.
+
+    One usable value is enough, with or without a confidence. The usage is kept
+    either way, because the provider did the work.
+    """
+    normalized = {key: _normalize(answers.get(key), spec) for key, spec in questions.items()}
+    if all(_value(answer) is None for answer in normalized.values()):
+        return Attempt(ok=False, status=STATUS_MALFORMED, reason=STATUS_MALFORMED, **fields)
+    return Attempt(ok=True, status=STATUS_OK, answers=normalized, **fields)
 
 
 def _reason(status: str, http_status: int | None) -> str:
@@ -655,10 +669,8 @@ def call_provider(
             )
             return Attempt(ok=False, status=status, reason=reason, **common)
         raw = result.answers if isinstance(result.answers, Mapping) else {}
-        return Attempt(
-            ok=True, status=STATUS_OK, model=_safe_model(result.model, read),
-            usage=_usage(result.usage),
-            answers={key: _normalize(raw.get(key), spec) for key, spec in questions.items()},
+        return _answered(
+            raw, questions, model=_safe_model(result.model, read), usage=_usage(result.usage),
             **common,
         )
 
@@ -676,7 +688,7 @@ def call_provider(
         elif isinstance(exc, systemone_client.SystemOneTransportError):
             status, reason = "error", _reason("error", code)
         elif isinstance(exc, systemone_client.SystemOneProtocolError):
-            status, reason = "malformed", "malformed"
+            status, reason = STATUS_MALFORMED, STATUS_MALFORMED
         elif isinstance(exc, systemone_client.SystemOneConfigError):
             status, reason = "error", "config_error"
         else:
@@ -702,13 +714,11 @@ def call_provider(
         }
         for key, answer in answered.answers.items()
     }
-    return Attempt(
-        ok=True, status=STATUS_OK, model=_safe_model(answered.resolved_model, read),
+    return _answered(
+        raw_answers, questions, model=_safe_model(answered.resolved_model, read),
         transport=answered.transport, requests=answered.attempts,
         latency_ms=answered.latency_ms, usage=_usage(answered.usage),
-        truncation=answered.truncation,
-        answers={key: _normalize(raw_answers.get(key), spec) for key, spec in questions.items()},
-        **base,
+        truncation=answered.truncation, **base,
     )
 
 
@@ -803,6 +813,7 @@ def ask(
     sleep: Callable[[float], None] | None = None,
     timeout: float | None = None,
     max_attempts: int | None = None,
+    provider_max_attempts: Mapping[str, int] | None = None,
     total_deadline: float | None = None,
     cache_dir: Any = None,
     wall_clock: Callable[[], float] = time.time,
@@ -816,7 +827,9 @@ def ask(
     the evaluation harness needs to score a model alone.
 
     ``may_spend`` is consulted before every request after the first with the
-    attempts made so far. When it returns false nothing more is sent.
+    attempts made so far. When it returns false nothing more is sent. It cannot
+    stop the retries inside one provider's turn, so ``provider_max_attempts``
+    limits those by provider name. Other providers follow ``max_attempts``.
 
     Raises ``ValueError`` for an unknown verb or provider. Every provider
     failure is reported in the result instead.
@@ -847,7 +860,8 @@ def ask(
         attempt = call_provider(
             provider, state, questions, role=role, model=model, transport=transport,
             getenv=getenv, urlopen=urlopen, clock=clock, sleep=sleep, timeout=timeout,
-            max_attempts=max_attempts, total_deadline=total_deadline, cache_dir=cache_dir,
+            max_attempts=(provider_max_attempts or {}).get(provider, max_attempts),
+            total_deadline=total_deadline, cache_dir=cache_dir,
         )
         attempts.append(attempt)
         return attempt

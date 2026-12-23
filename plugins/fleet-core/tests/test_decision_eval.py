@@ -202,6 +202,48 @@ def test_calibration_harness_scores_all_three_models_and_cascade(tmp_path: Path)
         assert secret not in shown
 
 
+def test_a_reply_with_no_answers_is_unavailable_not_correct() -> None:
+    # The router's floor for an outage is tier-1, so this fixture would be scored right by luck.
+    row = [_row("standard", "risk-tier", "tier-1")]
+    tier = {"type": "choice", "choice": "tier-1", "confidence": 0.95,
+            "probabilities": {"tier-0": 0.03, "tier-1": 0.95, "tier-2": 0.02}}
+
+    def scored(keys: tuple[str, ...], modes: tuple[str, ...], **replies: Any) -> dict[str, Any]:
+        def urlopen(request: Any, timeout: float | None = None) -> io.BytesIO:
+            del timeout
+            body = json.loads(request.data)
+            provider = next(name for name in MODES if name in request.full_url)
+            return io.BytesIO(json.dumps({
+                "model": body["model"], "usage": {"input_tokens": 100, "output_tokens": 5},
+                "answers": replies.get(provider, {}),
+            }).encode())
+
+        env = {name: KEYS[name] for name in keys}
+        return ev.evaluate_fixtures(
+            row, modes=modes,
+            router_fn=lambda verb, state, **kwargs: ev.decision_router.ask(
+                verb, state, urlopen=urlopen, getenv=env.get, **kwargs
+            ),
+        )["modes"]
+
+    report = scored(("TYPESAFE_API_KEY",), ("typesafe", "cascade"))
+    for mode in ("typesafe", "cascade"):
+        metrics = report[mode]
+        assert (metrics["answered"], metrics["correct"], metrics["unavailable_count"]) == (0, 0, 1)
+        assert (metrics["answered_accuracy"], metrics["effective_accuracy"]) == (0.0, 0.0)
+        assert (metrics["brier_count"], metrics["operator_escalations"]) == (0, 0)
+        # The empty reply still cost tokens.
+        assert (metrics["requests"], metrics["total_tokens"]) == (1, 105)
+
+    # The first provider replies with nothing and the next one answers.
+    flags = {name: {"type": "noul", "noul": 0.02} for name in ev.decision_router.BOUNDARY_FLAGS}
+    metrics = scored(
+        ("FASTINO_API_KEY", "LIQUID_API_KEY"), ("cascade",), liquid={"risk_tier": tier, **flags}
+    )["cascade"]
+    assert (metrics["answered"], metrics["correct"], metrics["unavailable_count"]) == (1, 1, 0)
+    assert metrics["requests"] == 2
+
+
 def test_decision_eval_command_line(tmp_path: Path) -> None:
     """Run the way a user runs it, with no key in the environment."""
     fixtures = tmp_path / "rows.jsonl"

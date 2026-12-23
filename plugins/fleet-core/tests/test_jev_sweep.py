@@ -583,7 +583,8 @@ MILLION = 1_000_000
 def _routed(tmp_path: Path, scripts: dict[str, Any], pieces: list, *, rate=None, **kwargs: Any):
     """Sweep through the real router against scripted vendors. Returns the payload and the calls.
 
-    A script is an exception, or ``(yes probability, input tokens)``.
+    A script is an exception, or ``(yes probability, input tokens)``. A probability of
+    ``None`` replies with no answers at all.
     """
     calls: list[tuple[str, str]] = []
 
@@ -597,7 +598,9 @@ def _routed(tmp_path: Path, scripts: dict[str, Any], pieces: list, *, rate=None,
             raise script
         probability, tokens = script
         return io.BytesIO(json.dumps({
-            "answers": {key: {"type": "noul", "noul": probability} for key in body["questions"]},
+            "answers": {} if probability is None else {
+                key: {"type": "noul", "noul": probability} for key in body["questions"]
+            },
             "model": body["model"],
             "usage": {"input_tokens": tokens, "output_tokens": 0},
         }).encode())
@@ -639,8 +642,9 @@ def test_real_sweep_uses_pinned_model_failover_and_unpriced_guard(tmp_path: Path
     assert Decimal(result["spend"]) == Decimal(0)
     assert result["items"][0]["classifier"] == {"name": "jev", "model": "fastino/GLiDE"}
     assert result["degraded"] == [{"reason": "spend", "piece": "b.py:1-2", "question": "leak"}]
-    # Retries are requests too.
+    # Jev has a price, so it is retried as usual. Retries are requests too.
     result, calls = _routed(tmp_path / "retry", {**scripts, "typesafe": _refused(429)}, pieces[:1])
+    assert [name for name, _ in calls] == ["typesafe"] * 3 + ["fastino"]
     assert result["requests"] == len(calls) == 4
 
     # An uncertain answer gets a live second opinion, which has no known price either. The Jev
@@ -698,3 +702,56 @@ def test_real_sweep_uses_pinned_model_failover_and_unpriced_guard(tmp_path: Path
     result, calls = _routed(tmp_path / "guarded", down, pieces)
     assert [name for name, _ in calls] == ["typesafe", "fastino"]
     assert (result["items"], result["failed"], result["unpriced"]) == ([], True, True)
+
+
+def test_an_unpriced_provider_gets_one_request_and_no_retry(tmp_path: Path) -> None:
+    pieces = [_piece("a.py"), _piece("b.py")]
+    skipped = [{"reason": "spend", "piece": "b.py:1-2", "question": "leak"}]
+
+    # An uncertain Jev answer, then a Liquid status the client would normally retry.
+    unsure: dict[str, Any] = {
+        "typesafe": (0.6, MILLION), "fastino": (0.95, 10), "liquid": _refused(503),
+    }
+    result, calls = _routed(tmp_path / "second", unsure, pieces)
+    assert [name for name, _ in calls] == ["typesafe", "liquid"]
+    assert (result["requests"], result["unpriced"], result["failed"]) == (2, True, False)
+    assert Decimal(result["spend"]) == Decimal("0.042")
+    assert result["second_opinion_unavailable"] == [{"piece": "a.py:1-2", "reason": "http_503"}]
+    assert result["degraded"] == skipped
+
+    # Jev refuses, then so does Fastino, again with a status that is normally retried.
+    refused = {"typesafe": _refused(400), "fastino": _refused(429), "liquid": (0.95, 10)}
+    result, calls = _routed(tmp_path / "failover", refused, pieces)
+    assert [name for name, _ in calls] == ["typesafe", "fastino"]
+    assert (result["requests"], result["unpriced"], result["failed"]) == (2, True, True)
+    assert (result["items"], Decimal(result["spend"])) == ([], Decimal(0))
+
+    # A provider with a known price keeps its retries.
+    rates = {"liquid": _rate(uncached_input=0.1)}
+    result, calls = _routed(tmp_path / "priced", unsure, pieces[:1], provider_rates=rates)
+    assert [name for name, _ in calls] == ["typesafe"] + ["liquid"] * 3
+    assert (result["requests"], result["unpriced"]) == (4, False)
+
+    # A cached answer from an unpriced provider is still free.
+    answers = {**unsure, "liquid": (0.97, 10)}
+    _routed(tmp_path / "cached", answers, pieces[:1])
+    result, calls = _routed(tmp_path / "cached", answers, pieces[:1])
+    assert (calls, result["requests"], result["unpriced"]) == ([], 0, False)
+    assert Decimal(result["spend"]) == Decimal(0)
+
+
+def test_a_reply_with_no_answers_is_still_priced(tmp_path: Path) -> None:
+    pieces = [_piece("a.py")]
+    result, calls = _routed(tmp_path / "alone", {"typesafe": (None, MILLION)}, pieces)
+    assert len(calls) == 1
+    assert (result["items"], result["failed"], result["unpriced"]) == ([], True, False)
+    assert Decimal(result["spend"]) == Decimal("0.042")
+    assert result["degraded"] == [{
+        "reason": "classifier", "request": "malformed", "http_status": None,
+        "transport_error": None,
+    }]
+    # That cost can reach the cap, and then nothing more is asked.
+    scripts: dict[str, Any] = {"typesafe": (None, MILLION), "fastino": (0.95, 10)}
+    result, calls = _routed(tmp_path / "cap", scripts, pieces, rate=_rate(uncached_input=1.0))
+    assert [name for name, _ in calls] == ["typesafe"]
+    assert (Decimal(result["spend"]), result["failed"]) == (Decimal(1), True)

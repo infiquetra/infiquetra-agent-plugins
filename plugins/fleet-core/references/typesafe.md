@@ -270,7 +270,7 @@ margin). This gives the next author a baseline for trying different wording.
 | `triage`, `tier`, `risk-tier`, `issue-flags`, `qa-strategies`, `lenses`, `consequence`, `handoff-check` | Fastino | Liquid, TypeSafe | Liquid, Fastino, TypeSafe |
 | `readiness`, `preflight` | Liquid | Fastino, TypeSafe | Fastino, Liquid, TypeSafe |
 
-**Failover.** The router moves to the next provider when one has no key, refuses the request, times out, or returns a body the client cannot believe. `failover_reason` records why, as a provider name and a short code.
+**Failover.** The router moves to the next provider when one has no key, refuses the request, times out, returns a body the client cannot believe, or answers none of the questions with a usable value. A reply that gives at least one usable value counts as an answer, and any answer without a confidence sends the result to the operator. `failover_reason` records why, as a provider name and a short code.
 
 **Second opinion.** The router asks a different provider when the lowest confidence in the answer set is below 0.80 or missing. It also asks when `has_security` or one of the seven approval boundaries has a yes probability of 0.35 or more. That second test reads the raw probability, not the confidence. The provider that answered is never asked to confirm itself, and a provider that already failed during the same call is not asked again.
 
@@ -282,7 +282,7 @@ margin). This gives the next author a baseline for trying different wording.
 
 **When nobody answers.** `status` is `router_unavailable`, `ok` is false and `jev` exits 1. `risk_tier` is then `tier-1`, or `tier-2` when a pattern matches. The sweep turns the same outage into its usual degraded result with no items and exits 0.
 
-**What the sweep pays.** `requests`, `seconds` and `spend` count every attempt, including retries, failover and second opinions. A TypeSafe answer is priced at the rate passed in and a cached answer costs nothing. A live request to Fastino or Liquid has no price in the table, so it sets `unpriced` and stops further paid requests. In practice, once a Fastino or Liquid key is set, the first uncertain answer that gets a second opinion ends the live part of the sweep, and the remaining questions are marked `spend`. When the $1 cap or an unpriced request prevents a required second opinion, or when no other provider has a key, `second_opinion_unavailable` names the piece and the reason.
+**What the sweep pays.** `requests`, `seconds` and `spend` count every attempt, including retries, failover and second opinions. A TypeSafe answer is priced at the rate passed in and a cached answer costs nothing. A live request to Fastino or Liquid has no price in the table, so it sets `unpriced` and stops further paid requests. Such a provider gets one try with no retry, because each retry is another request at an unknown price. In practice, once a Fastino or Liquid key is set, the first uncertain answer that gets a second opinion ends the live part of the sweep, and the remaining questions are marked `spend`. When the $1 cap or an unpriced request prevents a required second opinion, or when no other provider has a key, `second_opinion_unavailable` names the piece and the reason.
 
 **Pinning a call.** `--provider`, `--model` or `--transport` sends the call to one provider with no failover and no second opinion. A verb's uncertain answer then goes to the operator. `jev ask` asks TypeSafe unless told otherwise.
 
