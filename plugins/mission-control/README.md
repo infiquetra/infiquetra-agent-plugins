@@ -1,8 +1,8 @@
 # mission-control portable package
 
 Portable Agent Plugins 1.0 package for managing the software development
-lifecycle on Infiquetra's 17 active per-project `stage_flow` boards,
-#4 and #10–#25 (upstream plugin version 2.21.0).
+lifecycle on Infiquetra's 18 active per-project `stage_flow` boards,
+#4 and #10–#26 (upstream plugin version 2.21.0).
 This tree is authored in this repository from the import of
 `infiquetra-claude-plugins` (a retired, archived repository; this one is the only
 plugin source) at `acc99fe7`. The package version is 2.23.0.
@@ -27,6 +27,7 @@ are `issue prepare` and `issue create-prepared`.
 | `scripts/check_pagination.py` | Pagination check for `gh api` list calls |
 | `scripts/sync_template_docs.py` | Regenerates the issue-template reference from infiquetra-sdlc |
 | `scripts/executor_profile_lint.py` | Executor-profile lint over the bundled tier palette |
+| `scripts/qa_directive.py` | QA Directive checks and the team-hermod intake compiler; imported by the CLI, not a second entrypoint |
 | `scripts/triage_suggest.py` | Advisory triage judgments; imported by the CLI, not a second entrypoint |
 | `skills/` | The three skills below |
 | `config/` | Vendored board and workflow configuration |
@@ -82,7 +83,7 @@ Every GitHub access goes through the `gh` CLI. The split recorded in
 | `metrics` | `cycle-time`, `throughput`, `wip-age`, `column-time` | — |
 | `milestones` | `list`, `progress` | `create`, `link` |
 | `rollout` | `status`, `gap-analysis` | `deploy-labels`, `deploy-templates`, `deploy-all` |
-| `flow` | `field-options`, `discover-project`, `validate-card` | `set-field`, `assign-mimir`, `link-sub-issue`, `unlink-sub-issue`, `verify-label`, `repair-window` |
+| `flow` | `field-options`, `discover-project`, `validate-card`, `compile-qa-intake` | `set-field`, `assign-mimir`, `link-sub-issue`, `unlink-sub-issue`, `verify-label`, `repair-window` |
 | `config` | `show`, `show-defaults`, `init-defaults` | — |
 | `audit-ingest` | Default preview or `--dry-run` | `--apply` |
 
@@ -113,6 +114,25 @@ markers across open and closed issues and reads back each item after setting its
 If a run stops partway through, rerun the same command to finish pending items.
 Run one apply per repository at a time. GitHub issue creation and fingerprint lookup
 are separate requests.
+
+## Sending a card to team-hermod for testing
+
+`### QA Directive` is an optional card section that says who tests the change. It takes one
+`key: value` per line: `mode` (`hermod`, `self-verify` or `none`), `environment` (`nonprod` or
+`staging`), `bench_tags`, `personas`, `journeys` and `regression_ring`. A card labeled
+`qa:required` must have one, with mode `hermod` or `self-verify`. Leaving out `regression_ring`
+means true; a blank value is refused. Never put a password, token or access code in it:
+validation refuses the card and does not repeat the value.
+
+When the mode is `hermod`, this command prints the request that team-hermod takes:
+
+```text
+python3 scripts/sdlc_manager.py flow compile-qa-intake --repo REPO --number N --build REF [--format json]
+```
+
+`--build` names the commit, version or nonprod URL to test. The default output is the Markdown
+intake brief, and `--format json` prints the job payload. The command reads the issue, writes
+nothing to GitHub, and prints no request when the card fails validation.
 
 ## Authentication and environment
 

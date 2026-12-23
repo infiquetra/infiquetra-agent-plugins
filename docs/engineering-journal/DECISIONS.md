@@ -1,5 +1,44 @@
 # Decisions - infiquetra-agent-plugins
 
+## 2026-12-23
+
+### Both card validators carry one identical block for the security boundary and the QA Directive
+
+Issue #439 re-vendors the issue contract from infiquetra-sdlc `09787614` into
+mission-control and adds `scripts/qa_directive.py`. The matching home-lab change is
+home-lab#821. The contract lets a low-risk defect use five sections, so both validators
+now refuse that short form to a card that touches the security boundary, and both check
+the optional QA Directive section.
+
+- **One block, two copies.** The code between `BEGIN shared-card-checks` and
+  `END shared-card-checks` is identical in both repositories.
+  `test_card_validator_agreement.py` compares the text, then the messages, word for word
+  and in order.
+- **The body decides.** The tier in the `### Risk` section selects the requirements. A
+  `risk:<level>` label or Risk metadata that disagrees is an error and never relaxes
+  anything. `validate_card_body` with the body alone still needs all nine sections and
+  nothing more.
+- **No type label means the shared rules.** A fetched issue without one gets the rules every
+  type shares, so a high-risk card cannot skip its extra sections by not being labeled.
+  Home-lab skips such issues silently, so there is no verdict to agree with.
+- **The compiler prints, it does not file.** `flow compile-qa-intake` turns a
+  `mode: hermod` directive into a team-hermod request. It refuses when the card is invalid.
+- **Older messages stay.** Missing-section and shape errors keep each repository's own
+  wording, so the test compares which sections they name.
+
+Rejected:
+
+- Comparing verdicts only: two validators can both say no for different reasons, and the
+  author would get different instructions from each.
+- Hand-copied tag lists and patterns: they come from the vendored contract data (KTD2, the
+  rule that contract data is generated upstream and only the algorithm is written here).
+- Importing home-lab's validator: an installed plugin has no home-lab checkout.
+- Reading team-hermod's schema at run time: that repository is private. The tests use a
+  copy pinned at `ef575f3c05d71a8c818b554c1a0e8e5acb06cc0c`.
+
+Revisit when infiquetra-sdlc generates validator code as well as data, or when team-hermod
+changes its job payload.
+
 ## 2026-12-22
 
 ### Three decision models answer the judgment verbs, and a disagreement can only widen

@@ -1,5 +1,55 @@
 # Learnings - infiquetra-agent-plugins
 
+## 2026-12-23
+
+### When a section's value starts to decide the rules, a loose parser becomes a way around them
+
+**Evidence.** Issue #439. `_split_sections` in
+`plugins/mission-control/scripts/sdlc_manager.py` treated every `### ` line as a heading,
+including lines inside a fenced code example. Home-lab's validator already skipped fences.
+`test_a_fenced_example_heading_is_not_a_section` covers the fix.
+
+**Mechanism.** Before this change every card needed the same nine sections, so a stray
+heading inside an example rarely mattered. The new contract reads the tier from the body's
+`### Risk` section and asks a low-risk defect for less. An example showing `### Risk` and
+`low`, placed after a card's own `medium`, would have replaced it and opened the short form.
+
+**Generalizable rule.** Before a parsed value is allowed to relax a check, give every parser of that value the same rules.
+
+### Two copies of the same code agree on the same mistake
+
+**Evidence.** Issue #439, pull request #442. Code review found five accepted inputs that
+should have been refused, after a throwaway script had compared mission-control and
+home-lab on 132,059 random cards with no disagreement. The regression tests are
+`test_every_entry_point_reads_context_none_and_risk_justification_alike` and
+`test_an_issue_without_a_type_label_still_owes_its_high_risk_sections` in
+`test_card_validator.py`, and `test_refuses_with_empty_stdout_in_both_formats` in
+`test_qa_directive_compile.py`.
+
+**Mechanism.** Three of the five were in the block both repositories share, so comparing
+the copies could never show them. A second script did compare the boundary check with
+infiquetra-sdlc's own evaluator, but it skipped a bare `None` under Context library links
+because the two were known to differ there. That skip was the defect. The other two came
+from paths the scripts never took: an issue with no type label, and a direct call to
+`validate_card_body` with an issue type.
+
+**Generalizable rule.** Agreement between two copies proves only that they are copies: compare against the source of the rule, and treat every input a comparison skips as an open question to report, not a detail.
+
+### A stricter parser can hide input instead of refusing it
+
+**Evidence.** Issue #439, pull request #442, review findings 6 and 7, both introduced by the
+fix for the five findings above. The regression tests are
+`test_a_flat_list_compiles_every_step` and `test_refuses_with_empty_stdout_in_both_formats`
+in `test_qa_directive_compile.py`.
+
+**Mechanism.** The filter that dropped `[]` also ran on bench tags, so in
+`env:web-box, ???` the `???` was gone before the vocabulary check could refuse it. A rule
+for `- urls: []` read any `Word:` bullet as an unknown key and ended the list, so
+`- Search: enter a term` and every later step were missing from the compiled request.
+The tests asked whether bad cards were refused, not whether good input all arrived.
+
+**Generalizable rule.** When a parser gets stricter, compare its output with the previous version on random input and explain every item that is gone. A checker must refuse what it cannot read, never drop it.
+
 ## 2026-12-22
 
 ### A model's product name is not the name its endpoint accepts

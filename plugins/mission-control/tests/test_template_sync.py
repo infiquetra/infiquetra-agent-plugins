@@ -50,6 +50,7 @@ EXPECTED_OPTIONAL_ACTIONABLE_FIELDS = {
         "Failure modes / pre-mortem",
         "Stop conditions",
         "Notes / conventions",
+        "QA Directive",
         "Lifecycle Origin",
         "Capability size (human planning hint)",
     ],
@@ -58,6 +59,7 @@ EXPECTED_OPTIONAL_ACTIONABLE_FIELDS = {
         "Failure modes / pre-mortem",
         "Stop conditions",
         "Notes / conventions",
+        "QA Directive",
         "Lifecycle Origin",
     ],
     "defect": [
@@ -65,6 +67,7 @@ EXPECTED_OPTIONAL_ACTIONABLE_FIELDS = {
         "Failure modes / pre-mortem",
         "Stop conditions",
         "Notes / conventions",
+        "QA Directive",
         "Lifecycle Origin",
     ],
 }
@@ -143,6 +146,51 @@ def test_actionable_fields_match_canonical_contract() -> None:
             assert f"- {field_name}" in section
         for field_name in optional_fields:
             assert f"- {field_name}" in section
+
+
+def test_fast_track_companion_is_rendered_apart_from_the_full_forms() -> None:
+    """The five-section defect form is a companion of Defect, not a fourth full form."""
+    assert sync_template_docs.ACTIONABLE_TEMPLATES == ("capability", "enhancement", "defect")
+    template = _load_template("defect-fast-track")
+    required_fields, optional_fields = sync_template_docs.extract_fields(template)
+    assert required_fields == [
+        "Objective",
+        "Files expected to change",
+        "Acceptance criteria",
+        "Verification",
+        "Risk",
+    ]
+    assert optional_fields == ["QA Directive"]
+
+    markdown = sync_template_docs.render_reference()
+    section = _section(markdown, template["name"])
+    assert "File: `defect-fast-track.yml`" in section
+    assert "Labels: `defect`, `needs-plan`, `risk:low`" in section
+    listed = [line[2:] for line in section.splitlines() if line.startswith("- ")]
+    for field_name in required_fields + optional_fields:
+        assert field_name in listed
+    for field_name in ("Intent", "Tests to add or update", "Context library links"):
+        assert field_name not in listed
+        assert f"`{field_name}`" in section
+    assert "production configuration" in section
+
+    taxonomy = _section(markdown, "Card taxonomy")
+    assert "Actionable templates: `capability.yml`, `enhancement.yml`, `defect.yml`." in taxonomy
+    assert "Companion template: `defect-fast-track.yml`" in taxonomy
+    assert "- QA Directive" in _section(markdown, "Shared actionable optional fields")
+
+
+def test_missing_fast_track_template_fails_loudly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / ".github" / "ISSUE_TEMPLATE"
+    target.mkdir(parents=True)
+    for template in TEMPLATE_DIR.glob("*.yml"):
+        if template.stem != "defect-fast-track":
+            (target / template.name).write_bytes(template.read_bytes())
+    monkeypatch.setenv("INFIQUETRA_SDLC_PATH", str(tmp_path))
+    with pytest.raises(FileNotFoundError, match="defect-fast-track.yml"):
+        sync_template_docs.render_reference()
 
 
 def test_stale_actionable_label_and_field_terms_are_absent() -> None:

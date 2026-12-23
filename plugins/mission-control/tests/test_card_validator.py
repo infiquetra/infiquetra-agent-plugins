@@ -6,12 +6,16 @@ the #1000 common Risk field),
 AC has >=1 checklist item AND names a runnable check (executable acceptance,
 R2/KTD8), Verification has >=1 fenced code block, Files-expected has >=1 path-like
 line, no placeholder-only sections (the Context library links `_none_`
-declaration excepted). The risk-conditional matrix (R5-R7) is the home-lab gate's
-job -- the shim has no Risk/issue-type input.
+declaration excepted). Given an issue type, it also applies the generated matrix keyed
+by the body's Risk tier, including the five-section fast track for a low-risk defect.
 """
 
+import base64
 import sys
 from pathlib import Path
+from unittest.mock import patch
+
+import pytest
 
 # Make scripts importable as a package: tests/ is sibling of scripts/
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
@@ -21,9 +25,8 @@ import sdlc_manager  # noqa: E402
 # Updated 2026-06-14 for the U8 context-package contract expansion: the card now
 # carries the new always-required Intent (R1), the acceptance criteria name a
 # runnable check (R2/KTD8 — `code spans`), and Context library links is required
-# (R4). The shim validates the body alone (no Risk/issue-type), so it enforces
-# the always-required headers + executable acceptance; the risk-conditional
-# fields (R5-R7) are the home-lab gate's job.
+# (R4). Without an issue type the shim enforces the always-required headers +
+# executable acceptance; the risk-conditional fields (R5-R7) need the type.
 VALID_BODY = """### Objective
 Add schema validator that gates plan-review on structured card fields.
 
@@ -279,9 +282,15 @@ def test_executable_acceptance_via_fenced_block_accepted() -> None:
     assert is_valid, f"Expected fenced-block AC to be executable; got: {errors}"
 
 
+def _with_risk(tier: str, body: str = VALID_BODY) -> str:
+    """`body` with its Risk tier replaced; the body's tier decides what a card needs."""
+    assert "### Risk\nmedium\n" in body
+    return body.replace("### Risk\nmedium\n", f"### Risk\n{tier}\n")
+
+
 def test_context_aware_validator_keeps_low_risk_body_compatible() -> None:
     is_valid, errors = sdlc_manager.validate_card_body_for_context(
-        VALID_BODY, issue_type="capability", risk="low"
+        _with_risk("low"), issue_type="capability", risk="low"
     )
 
     assert is_valid, f"Expected low-risk card to pass; got: {errors}"
@@ -289,7 +298,7 @@ def test_context_aware_validator_keeps_low_risk_body_compatible() -> None:
 
 def test_context_aware_validator_requires_high_risk_sections() -> None:
     is_valid, errors = sdlc_manager.validate_card_body_for_context(
-        VALID_BODY, issue_type="capability", risk="high"
+        _with_risk("high"), issue_type="capability", risk="high"
     )
 
     assert not is_valid
@@ -300,7 +309,7 @@ def test_context_aware_validator_requires_high_risk_sections() -> None:
 
 def test_context_aware_validator_rejects_empty_high_risk_section() -> None:
     body = (
-        VALID_BODY
+        _with_risk("high")
         + "\n\n### Inputs inventory\n\n### Failure modes / pre-mortem\n_No response_\n\n### Stop conditions\n_No response_\n"
     )
 
@@ -350,3 +359,274 @@ def test_tier_band_stamping_helpers_are_gone() -> None:
     )
     for name in retired:
         assert not hasattr(sdlc_manager, name), name
+
+
+# --- Low-risk defect fast track and its security boundary (#439) -------------
+
+FIVE_SECTIONS = {
+    "Objective": "Fix the clipped badge on the portfolio page",
+    "Files expected to change": "src/views/PortfolioBadge.tsx",
+    "Acceptance criteria": "- [ ] `npm test` exits 0",
+    "Verification": "```bash\nnpm test\n```",
+    "Risk": "low\nStyling change on one page.",
+}
+RELAXED_SECTIONS = {
+    "Intent": "The badge text is cut off on narrow screens.",
+    "Out-of-scope / non-goals": "- No other page changes",
+    "Tests to add or update": "tests/PortfolioBadge.test.tsx",
+    "Context library links": "_none_",
+}
+RELAXED_KEYS = ("intent", "non_goals", "tests_required", "context_library_links")
+# One harmless-looking term per boundary category, in contract order.
+BOUNDARY_TERMS = {
+    "auth_credentials": "Refresh the OAuth session",
+    "iam_permissions": "Show the permissions list",
+    "billing_payment": "Correct the invoice total",
+    "destructive_operations": "Purge the stale cache",
+    "production_configuration": "Update the production banner",
+}
+PLAIN_TITLE = "[DEFECT] Badge is clipped"
+
+
+def _card(sections: dict[str, str]) -> str:
+    return "\n\n".join(f"### {name}\n\n{text}" for name, text in sections.items()) + "\n"
+
+
+def _boundary_error(categories: str, missing: str) -> str:
+    return (
+        f"C4 failed: the card touches the Tier-0 security boundary ({categories}), so it "
+        f"does not get the low-risk defect fast track; supply {missing}; promote Risk to "
+        "medium or higher and supply the full 9/12 sections"
+    )
+
+
+def _via_body(body: str, labels: list[str], title: str) -> list[str]:
+    return sdlc_manager.validate_card_body(body, labels=labels, title=title)[1]
+
+
+def _via_context(body: str, labels: list[str], title: str) -> list[str]:
+    return sdlc_manager.validate_card_body_for_context(
+        body, labels[0], None, labels=labels, title=title
+    )[1]
+
+
+def _via_flow(body: str, labels: list[str], title: str) -> list[str]:
+    issue = {"title": title, "body": body, "labels": [{"name": name} for name in labels]}
+    with patch.object(sdlc_manager, "_rest_get", return_value=issue):
+        try:
+            sdlc_manager.flow_validate_card("campps-platform", 42, "json")
+        except sdlc_manager.CardValidationError as error:
+            return error.errors
+    return []
+
+
+def _via_prepared(body: str, labels: list[str], title: str) -> list[str]:
+    # A draft records its tier as metadata too, whether or not the body justifies it.
+    risk = sdlc_manager._body_risk_tier(sdlc_manager._split_sections(body))
+    issue = sdlc_manager.PreparedIssue(
+        title=title,
+        repo="campps-platform",
+        issue_type=labels[0],
+        team="campps",
+        project="campps",
+        status="Triage",
+        labels=[*labels, "needs-plan"],
+        risk=risk,
+        mode=None,
+        body=body,
+        stage="Intake",
+    )
+    return sdlc_manager._readiness_for_prepared_issue(issue).blocking_gaps
+
+
+def _via_interactive(body: str, labels: list[str], title: str) -> list[str]:
+    issue = {"title": title, "body": body, "labels": labels}
+    with (
+        patch.object(sdlc_manager, "_rest_get", return_value=issue),
+        patch.object(sdlc_manager, "_out") as out,
+    ):
+        if sdlc_manager._gate_created_issue_body("campps-platform", 42, labels[0], "json"):
+            return []
+    return out.call_args.args[0]["errors"]
+
+
+ENTRY_POINTS = [_via_body, _via_context, _via_flow, _via_prepared, _via_interactive]
+
+
+@pytest.mark.parametrize("validate", ENTRY_POINTS)
+def test_validate_card_body_and_flow_validate_card_apply_reduced_matrix_and_reject_security_boundary_downgrades(  # noqa: E501
+    validate, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every way into the validator gives a five-section card the same answer."""
+    # A benign low-risk defect needs only five sections; nothing else does.
+    assert validate(_card(FIVE_SECTIONS), ["defect"], PLAIN_TITLE) == []
+    rejected = [(["defect"], tier) for tier in ("medium", "high", "very-high")]
+    rejected += [
+        (["enhancement"], "low"),
+        (["capability"], "low"),
+        (["defect", "capability"], "low"),
+    ]
+    for labels, tier in rejected:
+        body = _card(FIVE_SECTIONS | {"Risk": f"{tier}\nWider change."})
+        errors = validate(body, labels, PLAIN_TITLE)
+        missing = [error for error in errors if error.startswith("Missing required H3 sections")]
+        assert len(missing) == 1, (labels, tier, errors)
+        for header in RELAXED_SECTIONS:
+            assert header in missing[0]
+
+    # A label cannot lower or raise the body's tier.
+    assert validate(_card(FIVE_SECTIONS), ["defect", "risk:high"], PLAIN_TITLE) == [
+        "**Risk**: body tier 'low' does not match label 'risk:high'; "
+        "reconcile the body and label before planning"
+    ]
+
+    # Five, six, seven or eight sections inside the boundary are refused; nine are not.
+    for category, term in BOUNDARY_TERMS.items():
+        for title, sections in (
+            (f"[DEFECT] {term}", FIVE_SECTIONS),
+            (PLAIN_TITLE, FIVE_SECTIONS | {"Objective": term}),
+        ):
+            card = dict(sections)
+            for count, (header, text) in enumerate(RELAXED_SECTIONS.items()):
+                expected = [_boundary_error(category, ", ".join(RELAXED_KEYS[count:]))]
+                assert validate(_card(card), ["defect"], title) == expected
+                with_directive = _card(card | {"QA Directive": "_none_"})
+                assert validate(with_directive, ["defect"], title) == expected
+                placeholder = _card(card | {header: "_No response_"})
+                assert validate(placeholder, ["defect"], title) == expected
+                card[header] = text
+            assert validate(_card(card), ["defect"], title) == []
+
+    every_term = "[DEFECT] " + ", ".join(reversed(BOUNDARY_TERMS.values()))
+    assert validate(_card(FIVE_SECTIONS), ["defect"], every_term) == [
+        _boundary_error(", ".join(BOUNDARY_TERMS), ", ".join(RELAXED_KEYS))
+    ]
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize("validate", ENTRY_POINTS)
+def test_every_entry_point_reads_context_none_and_risk_justification_alike(
+    validate, capsys: pytest.CaptureFixture[str]
+) -> None:
+    complete = FIVE_SECTIONS | RELAXED_SECTIONS
+    billing = "[DEFECT] Billing total"
+    assert validate(_card(complete), ["defect"], billing) == []
+    for bare in ("None", "none"):
+        card = _card(complete | {"Context library links": bare})
+        assert validate(card, ["defect"], billing) == [
+            _boundary_error("billing_payment", "context_library_links")
+        ]
+        assert validate(card, ["defect"], PLAIN_TITLE) == []
+
+    for risk in ("low", "low\n", "low\n\n_No response_", "low\nNone", "low\n- [ ]\n-"):
+        for sections in (FIVE_SECTIONS, complete):
+            errors = validate(_card(sections | {"Risk": risk}), ["defect"], PLAIN_TITLE)
+            assert errors == [
+                "Risk section is missing its justification: add a one-sentence "
+                "rationale below the tier token."
+            ], risk
+    capsys.readouterr()
+
+
+def test_any_metadata_turns_on_the_risk_checks() -> None:
+    """A type, a risk value or a label each makes the caller's request a typed one."""
+    unjustified = _card(FIVE_SECTIONS | RELAXED_SECTIONS | {"Risk": "low"})
+    assert sdlc_manager.validate_card_body(unjustified) == (True, [])
+    for metadata in ({"issue_type": "defect"}, {"risk": "low"}, {"labels": ["qa:required"]}):
+        errors = sdlc_manager.validate_card_body(unjustified, **metadata)[1]
+        assert any("missing its justification" in error for error in errors), metadata
+
+
+@pytest.mark.parametrize("labels", [[], ["needs-plan"], ["qa:required"], ["exploration"]])
+def test_an_issue_without_a_type_label_still_owes_its_high_risk_sections(
+    labels: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    directive = {"QA Directive": "mode: self-verify"}
+    complete = FIVE_SECTIONS | RELAXED_SECTIONS | directive
+    for tier in ("high", "very-high"):
+        errors = _via_flow(_card(complete | {"Risk": f"{tier}\nWider."}), labels, PLAIN_TITLE)
+        assert errors == [
+            "Missing required H3 sections: "
+            "['Inputs inventory', 'Failure modes / pre-mortem', 'Stop conditions']"
+        ]
+    assert _via_flow(_card(complete), labels, PLAIN_TITLE) == []
+    # Without a type there is no fast track, and Risk must still be well formed.
+    errors = _via_flow(_card(FIVE_SECTIONS | directive), labels, PLAIN_TITLE)
+    assert errors == [f"Missing required H3 sections: {list(RELAXED_SECTIONS)}"]
+    errors = _via_flow(_card(complete | {"Risk": "low"}), labels, PLAIN_TITLE)
+    assert len(errors) == 1 and "justification" in errors[0]
+    # The body alone keeps its older, baseline-only answer.
+    body = _card(complete | {"Risk": "high\nWider."})
+    assert sdlc_manager.validate_card_body(body) == (True, [])
+    capsys.readouterr()
+
+
+def test_risk_metadata_never_opens_the_fast_track() -> None:
+    body = _card(FIVE_SECTIONS | {"Risk": "medium\nTouches two pages."})
+    errors = sdlc_manager.validate_card_body_for_context(body, "defect", "low")[1]
+    assert errors[0] == (
+        "**Risk**: body tier 'medium' does not match the risk metadata 'low'; "
+        "reconcile the body and metadata before planning"
+    )
+    assert errors[1].startswith("Missing required H3 sections")
+    # Without a real tier in the body, the card needs the baseline.
+    for risk in ("UNKNOWN\nNot assessed yet.", "Low-ish\nProbably.", ""):
+        body = _card(FIVE_SECTIONS | {"Risk": risk})
+        errors = sdlc_manager.validate_card_body_for_context(body, "defect", "low")[1]
+        assert errors[0].startswith("Missing required H3 sections"), risk
+
+
+def test_a_fenced_example_heading_is_not_a_section() -> None:
+    """An example that shows `### Risk` must not lower the card's own tier."""
+    example = "Copy this:\n```markdown\n### Risk\nlow\nJust an example.\n```"
+    card = FIVE_SECTIONS | {"Risk": "medium\nTouches two pages.", "Notes / conventions": example}
+    errors = sdlc_manager.validate_card_body_for_context(_card(card), "defect", None)[1]
+    assert errors[0].startswith("Missing required H3 sections")
+    # The same example is harmless content on a complete card.
+    is_valid, errors = sdlc_manager.validate_card_body(_card(card | RELAXED_SECTIONS))
+    assert is_valid, errors
+
+
+def test_contract_headings_match_in_any_letter_case() -> None:
+    body = VALID_BODY.replace("### Objective", "### OBJECTIVE").replace("### Risk", "### risk")
+    is_valid, errors = sdlc_manager.validate_card_body(body)
+    assert is_valid, errors
+
+
+def test_body_only_validation_still_needs_every_baseline_section() -> None:
+    is_valid, errors = sdlc_manager.validate_card_body(_card(FIVE_SECTIONS))
+    assert not is_valid
+    assert errors == [f"Missing required H3 sections: {list(RELAXED_SECTIONS)}"]
+
+
+def test_rollout_checks_for_and_deploys_the_fast_track_template(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    names = ["capability", "context-update", "defect", "enhancement", "exploration"]
+    with (
+        patch.object(sdlc_manager, "load_config", return_value={}),
+        patch.object(sdlc_manager, "_rest_list_paginated", return_value=[]),
+        patch.object(sdlc_manager, "_rest_get") as rest_get,
+    ):
+        rest_get.return_value = [{"name": f"{name}.yml"} for name in names]
+        sdlc_manager.rollout_gap_analysis("campps-platform", "text")
+        assert "Missing templates: defect-fast-track.yml" in capsys.readouterr().out
+        rest_get.return_value.append({"name": "defect-fast-track.yml"})
+        sdlc_manager.rollout_gap_analysis("campps-platform", "text")
+        assert "All issue templates present" in capsys.readouterr().out
+
+    template_dir = tmp_path / ".github" / "ISSUE_TEMPLATE"
+    template_dir.mkdir(parents=True)
+    for name in [*names, "defect-fast-track"]:
+        (template_dir / f"{name}.yml").write_text(f"name: {name}\n", encoding="utf-8")
+    monkeypatch.setenv("INFIQUETRA_SDLC_PATH", str(tmp_path))
+    with (
+        patch.object(sdlc_manager, "_rest_get", side_effect=RuntimeError("not there yet")),
+        patch.object(sdlc_manager, "_rest_put") as rest_put,
+    ):
+        sdlc_manager.rollout_deploy_templates("campps-platform", "text")
+    written = {call.args[0].rsplit("/", 1)[1]: call.args[1] for call in rest_put.call_args_list}
+    assert sorted(written) == sorted(f"{name}.yml" for name in [*names, "defect-fast-track"])
+    content = base64.b64decode(written["defect-fast-track.yml"]["content"]).decode()
+    assert content == "name: defect-fast-track\n"
+    assert "OK: defect-fast-track.yml" in capsys.readouterr().out

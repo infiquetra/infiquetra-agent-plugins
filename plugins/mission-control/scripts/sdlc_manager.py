@@ -77,7 +77,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -92,6 +92,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 
 import triage_suggest  # noqa: E402 - must follow the sys.path line above
 import audit_cards  # noqa: E402
+import qa_directive  # noqa: E402
 
 # ===========================
 # CONFIGURATION
@@ -2646,6 +2647,7 @@ def rollout_gap_analysis(repo: str, fmt: str) -> None:
     template_names = [
         "capability.yml",
         "context-update.yml",
+        "defect-fast-track.yml",
         "defect.yml",
         "enhancement.yml",
         "exploration.yml",
@@ -2776,6 +2778,7 @@ def rollout_deploy_all(repo: str, fmt: str) -> None:
 #   - link-sub-issue     wrap the native sub-issue API
 #   - verify-label       self-heal missing labels (404 → create; exists → no-op)
 #   - validate-card      run the card_validator schema check on an issue body
+#   - compile-qa-intake  print a card's QA Directive as a team-hermod intake
 #
 # #812 correction seam: saga submits Stage/Status through ``flow set-field --correction``.
 # The operator CLI without ``--correction`` still sets Initiative / Objective / other
@@ -4174,15 +4177,43 @@ _NONE_MARKER_RE = re.compile(r"^_?none_?$", re.IGNORECASE)
 _PLACEHOLDER_LINES = frozenset(_shim.PLACEHOLDER_LINES)
 
 
+# Contract headers match whatever their letter case, as in the home-lab gate.
+_CANONICAL_HEADERS = {header.lower(): header for header in _CONTRACT_FIELD_HEADERS.values()}
+_FENCE_LINE_RE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
+
+
 def _split_sections(body: str) -> dict[str, str]:
-    """Split a card body on `### H3` headers. Returns {header_text: section_text}."""
-    matches = list(_HEADER_RE.finditer(body))
+    """Split a card body on `### H3` headers. Returns {header_text: section_text}.
+
+    Mirrors home-lab `_extract_fields`: a heading inside a fenced code example is
+    content. The body's Risk decides which sections a card needs, so an example that
+    shows `### Risk` must not replace the card's own.
+    """
+    fence = ""
+    offset = 0
+    matches: list[re.Match[str]] = []
+    for line in body.splitlines(keepends=True):
+        fence_match = _FENCE_LINE_RE.match(line)
+        if fence_match:
+            marker, rest = fence_match.groups()
+            if fence:
+                # Only a bare, same-kind fence at least as long can close.
+                if marker[0] == fence[0] and len(marker) >= len(fence) and not rest.strip():
+                    fence = ""
+            elif marker[0] != "`" or "`" not in rest:
+                fence = marker
+        elif not fence:
+            match = _HEADER_RE.match(body, offset)
+            if match is not None:
+                matches.append(match)
+        offset += len(line)
+
     sections: dict[str, str] = {}
     for i, m in enumerate(matches):
         header = m.group(1).strip()
         start = m.end()
         end = matches[i + 1].start() if i + 1 < len(matches) else len(body)
-        sections[header] = body[start:end].strip()
+        sections[_CANONICAL_HEADERS.get(header.lower(), header)] = body[start:end].strip()
     return sections
 
 
@@ -4241,37 +4272,127 @@ def _risk_from_body(body: str) -> tuple[str | None, list[str]]:
     return token, []
 
 
-def validate_card_body(body: str) -> tuple[bool, list[str]]:
+def _required_contract_field_keys(issue_type: str, risk: str) -> list[str]:
+    required_by_field = {
+        field: bool(_CONTRACT_REQUIRED_MATRIX.get("default_required", False))
+        for field in _CONTRACT_REQUIRED_MATRIX["axes"]["field"]
+    }
+    for rule in _CONTRACT_REQUIRED_MATRIX["rules"]:
+        if rule["issue_type"] not in ("*", issue_type) or rule["risk"] not in ("*", risk):
+            continue
+        for field in rule["fields"]:
+            required_by_field[field] = bool(rule["required"])
+    return [
+        field
+        for field in _CONTRACT_REQUIRED_MATRIX["axes"]["field"]
+        if required_by_field.get(field) and field not in _CONTRACT_AUTO_FIELDS
+    ]
+
+
+def _contract_issue_type(issue_type: str | None, labels: set[str]) -> str:
+    """The type that keys the matrix, from the caller's type and the type labels.
+
+    When they disagree, the first in the matrix's axis order wins, as in the home-lab
+    gate. `defect` is last, so adding it to a capability never relaxes anything. With no
+    known type the answer is "*", which matches only the rules every type shares.
+    """
+    for known in _CONTRACT_REQUIRED_MATRIX["axes"]["issue_type"]:
+        if known == issue_type or known in labels:
+            return str(known)
+    return issue_type or "*"
+
+
+def _body_risk_tier(sections: dict[str, str]) -> str:
+    """The tier on the first line of `### Risk`, or "*" when there is no real tier.
+
+    This only keys the matrix. `_risk_from_body` judges the section's format.
+    """
+    lines = sections.get("Risk", "").splitlines()
+    tier = lines[0].strip().lower() if lines else ""
+    return tier if tier in _RISK_TIER_VOCABULARY else "*"
+
+
+def _risk_conflicts(tier: str, risk: str | None, labels: set[str]) -> list[str]:
+    """Risk metadata and `risk:<level>` labels must repeat the body's tier, never change it."""
+    if tier == "*":
+        return []
+    errors = []
+    if risk and risk != tier:
+        errors.append(
+            f"**Risk**: body tier '{tier}' does not match the risk metadata '{risk}'; "
+            "reconcile the body and metadata before planning"
+        )
+    for label in sorted(labels):
+        prefix, _, level = label.partition(":")
+        level = level.strip().lower()
+        if prefix == "risk" and level in _RISK_TIER_VOCABULARY and level != tier:
+            errors.append(
+                f"**Risk**: body tier '{tier}' does not match label '{label}'; "
+                "reconcile the body and label before planning"
+            )
+    return errors
+
+
+def validate_card_body(
+    body: str,
+    *,
+    issue_type: str | None = None,
+    risk: str | None = None,
+    labels: Iterable[str] = (),
+    title: str = "",
+) -> tuple[bool, list[str]]:
     """Run the card_validator schema check on an issue body.
 
     Mirrors home-lab card_validator.py's high-leverage checks. When that
     file's contract changes, update this shim in the same PR.
 
-    Returns (is_valid, errors). The checks (mirror the home-lab validator's
-    always-required, body-only surface — the shim has no Risk/issue-type input,
-    so the risk-conditional matrix R5-R7 is enforced by the authoritative
-    home-lab gate, not here):
-      1. All required H3 sections present (now incl. Intent and Context library
-         links per the U8 context package).
-      2. Acceptance criteria has at least one `- [ ]` / `* [ ]` checklist item.
-      2b. Acceptance criteria is EXECUTABLE (R2/KTD8): a criterion names a
-         runnable check — a `code span` or a ``` fenced block.
-      3. Verification has at least one fenced code block (≥2 ``` markers).
-      4. Files expected to change has at least one path-like line.
-      5. No required section consists of only placeholder lines — EXCEPT the
+    With the body alone, every card needs the full baseline and nothing more. Once the
+    caller supplies an issue type, ``risk`` or labels, the generated matrix decides,
+    keyed by the type and by the tier in the body's own Risk section, and that section
+    must be well formed. An unknown type gets the rules every type shares, never the
+    five-section form. ``risk`` and any ``risk:<level>`` label are only checked against
+    the body; they never choose the requirements.
+
+    Returns (is_valid, errors), in this order:
+      1. Risk metadata or labels that contradict the body.
+      2. All required H3 sections present.
+      3. Acceptance criteria has at least one `- [ ]` / `* [ ]` checklist item, and is
+         EXECUTABLE (R2/KTD8): a criterion names a runnable check, as a `code span` or
+         a ``` fenced block.
+      4. Verification has at least one fenced code block (≥2 ``` markers).
+      5. Files expected to change has at least one path-like line.
+      6. No required section consists of only placeholder lines — EXCEPT the
          Context library links `_none_` declaration (R4), which is a valid
          "no link applies" marker, not leftover placeholder chrome.
+      7. A low-risk defect that omits a relaxed baseline section stays outside the
+         Tier-0 security boundary, scanned over ``title`` and the whole body.
+      8. The QA Directive is valid when filled in, and present under `qa:required`.
+      9. Risk opens with a tier and gives a justification (not with the body alone).
+    Checks 7 and 8 use the home-lab validator's exact wording.
     """
-    errors: list[str] = []
     sections = _split_sections(body)
-    section_names = set(sections.keys())
+    label_set = {label for label in labels if label}
+    has_metadata = bool(issue_type or risk or label_set)
+    tier = _body_risk_tier(sections)
+    errors = _risk_conflicts(tier, risk, label_set)
 
-    # 1. Required headers present
-    missing = [h for h in _REQUIRED_H3_HEADERS if h not in section_names]
+    required_headers: Sequence[str] = _REQUIRED_H3_HEADERS
+    relaxed_fields: list[str] = []
+    if has_metadata:
+        required_fields = _required_contract_field_keys(
+            _contract_issue_type(issue_type, label_set), tier
+        )
+        required_headers = [_CONTRACT_FIELD_HEADERS[field] for field in required_fields]
+        relaxed_fields = [
+            field
+            for field in _required_contract_field_keys("*", tier)
+            if field not in required_fields
+        ]
+
+    missing = [h for h in required_headers if h not in sections]
     if missing:
         errors.append(f"Missing required H3 sections: {missing}")
 
-    # 2 + 2b. Acceptance criteria: a checklist item AND an executable criterion.
     if "Acceptance criteria" in sections:
         ac = sections["Acceptance criteria"]
         if not _CHECKLIST_RE.search(ac):
@@ -4286,7 +4407,6 @@ def validate_card_body(body: str) -> tuple[bool, list[str]]:
                 "span` or a ``` fenced block -- with its expected result)"
             )
 
-    # 3. Verification has ≥1 fenced code block
     if "Verification" in sections:
         v = sections["Verification"]
         # Need at least 2 ``` markers to form one fenced block
@@ -4296,7 +4416,6 @@ def validate_card_body(body: str) -> tuple[bool, list[str]]:
                 "(card_validator requires at least one ``` block)"
             )
 
-    # 4. Files expected has ≥1 path-like line
     if "Files expected to change" in sections:
         f = sections["Files expected to change"]
         if not _PATH_LINE_RE.search(f):
@@ -4305,8 +4424,7 @@ def validate_card_body(body: str) -> tuple[bool, list[str]]:
                 "(card_validator requires at least one `dir/file` style entry)"
             )
 
-    # 5. No placeholder-only sections (Context library links `_none_` exempt).
-    for header in _REQUIRED_H3_HEADERS:
+    for header in required_headers:
         if header not in sections:
             continue
         text = sections[header].strip()
@@ -4322,75 +4440,68 @@ def validate_card_body(body: str) -> tuple[bool, list[str]]:
         if lines and all(ln.lower() in _PLACEHOLDER_LINES for ln in lines):
             errors.append(f"'{header}' contains only placeholder text")
 
+    fields = {
+        field: sections[header]
+        for field, header in _CONTRACT_FIELD_HEADERS.items()
+        if header in sections
+    }
+    boundary_failure = qa_directive.tier0_boundary_failure(
+        qa_directive.missing_relaxed_fields(fields, relaxed_fields), title, body
+    )
+    if boundary_failure:
+        errors.append(boundary_failure)
+    _directive, qa_failures = qa_directive.check_qa_directive(fields.get("qa_directive"), label_set)
+    errors.extend(qa_failures)
+
+    # #1000 R3: the Risk section's FORMAT (tier token + justification) is
+    # mission-control reader logic layered on the matrix, which only keys off the tier.
+    # A malformed Risk (prose first line, missing justification, unrecognized token)
+    # blocks here.
+    if has_metadata:
+        _risk_token, risk_errors = _risk_from_body(body)
+        errors.extend(risk_errors)
+
     return (len(errors) == 0, errors)
 
 
-def _rule_matches(rule_value: str, actual: str | None) -> bool:
-    return rule_value == "*" or rule_value == (actual or "")
-
-
-def _required_contract_field_keys(issue_type: str, risk: str | None) -> list[str]:
-    required_by_field = {
-        field: bool(_CONTRACT_REQUIRED_MATRIX.get("default_required", False))
-        for field in _CONTRACT_REQUIRED_MATRIX["axes"]["field"]
-    }
-    normalized_risk = risk or "*"
-    for rule in _CONTRACT_REQUIRED_MATRIX["rules"]:
-        if not _rule_matches(rule["issue_type"], issue_type):
-            continue
-        if not _rule_matches(rule["risk"], normalized_risk):
-            continue
-        for field in rule["fields"]:
-            required_by_field[field] = bool(rule["required"])
-    return [
-        field
-        for field in _CONTRACT_REQUIRED_MATRIX["axes"]["field"]
-        if required_by_field.get(field) and field not in _CONTRACT_AUTO_FIELDS
-    ]
-
-
 def validate_card_body_for_context(
-    body: str, issue_type: str, risk: str | None
+    body: str,
+    issue_type: str,
+    risk: str | None,
+    *,
+    labels: Iterable[str] = (),
+    title: str = "",
 ) -> tuple[bool, list[str]]:
-    """Validate a prepared issue body when issue type and risk are known.
+    """Validate an issue body whose issue type is known, or "*" when it is not.
 
-    `validate_card_body` intentionally remains body-only for compatibility. This
-    wrapper layers the generated required matrix on top for prepared drafts.
+    ``risk`` is metadata to check against the body, which alone decides the
+    requirements. Pass ``labels`` and ``title`` whenever the caller has them:
+    `qa:required`, a contradicting risk label and a title inside the security boundary
+    are invisible without them.
     """
-    valid, errors = validate_card_body(body)
-    sections = _split_sections(body)
-    required_headers = [
-        _CONTRACT_FIELD_HEADERS[field] for field in _required_contract_field_keys(issue_type, risk)
-    ]
-    missing = [header for header in required_headers if header not in sections]
-    if missing:
-        errors.append(
-            f"Missing required H3 sections for {issue_type}/{risk or 'unknown-risk'}: {missing}"
-        )
+    return validate_card_body(body, issue_type=issue_type, risk=risk, labels=labels, title=title)
 
-    for header in required_headers:
-        if header not in sections:
-            continue
-        text = sections[header].strip()
-        if header == "Context library links" and _NONE_MARKER_RE.match(text):
-            continue
-        if not text:
-            errors.append(f"'{header}' is empty")
-            continue
-        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-        if lines and all(ln.lower() in _PLACEHOLDER_LINES for ln in lines):
-            errors.append(f"'{header}' contains only placeholder text")
 
-    # #1000 R3: the Risk section's FORMAT (tier token + justification) is
-    # mission-control reader logic layered here — the shim stays the vendored
-    # always-required surface, and the matrix keys the risk-conditional fields
-    # off the tier. A present-but-malformed Risk (prose first line, missing
-    # justification, unrecognized token) blocks alongside the matrix checks; the
-    # missing-section case is already reported above by both header passes.
-    _risk_token, risk_errors = _risk_from_body(body)
-    errors.extend(risk_errors)
+def _validate_fetched_issue(data: dict[str, Any]) -> tuple[bool, list[str]]:
+    """Validate a GitHub issue payload with its own body, title and labels.
 
-    return (valid and not errors, errors)
+    An issue without a type label gets the rules every type shares, so a high-risk card
+    cannot skip its extra sections by not being labeled.
+    """
+    body = data.get("body") or ""
+    if not body.strip():
+        return False, ["Issue has empty body"]
+    title, labels = data.get("title") or "", _issue_label_names(data)
+    return validate_card_body_for_context(body, "*", None, labels=labels, title=title)
+
+
+def _issue_label_names(data: dict[str, Any]) -> list[str]:
+    """Label names from an issue payload, which lists them as objects or as strings."""
+    names = (
+        label.get("name") if isinstance(label, dict) else label
+        for label in data.get("labels") or []
+    )
+    return [str(name) for name in names if name]
 
 
 class CardValidationError(RuntimeError):
@@ -4419,12 +4530,7 @@ def flow_validate_card(repo: str, number: int, fmt: str) -> None:
         data = _rest_get(f"repos/{ORG}/{repo}/issues/{number}")
     except RuntimeError as e:
         raise RuntimeError(f"Could not fetch issue {issue_ref}: {e}") from e
-    body = data.get("body") or ""
-    if not body:
-        # Empty body fails trivially — report via the standard error path
-        raise CardValidationError(issue_ref, ["Issue has empty body"])
-
-    is_valid, errors = validate_card_body(body)
+    is_valid, errors = _validate_fetched_issue(data)
     if is_valid:
         _out(f"VALID: {issue_ref} passes card_validator schema check.", fmt)
         return
@@ -4438,6 +4544,57 @@ def flow_validate_card(repo: str, number: int, fmt: str) -> None:
         for err in errors:
             print(f"   - {err}")
     raise CardValidationError(issue_ref, errors)
+
+
+def flow_compile_qa_intake(
+    repo: str,
+    number: int,
+    build: str,
+    requester: str = "mission-control",
+    intake_format: str = "markdown",
+) -> None:
+    """Compile a card's `mode: hermod` QA Directive into a team-hermod request.
+
+    Prints the request and writes nothing to GitHub. Refuses, with no output on stdout,
+    when the card itself fails validation, when its directive is missing or invalid, or
+    when the directive does not route to team-hermod.
+    """
+    issue_ref = f"{ORG}/{repo}#{number}"
+    try:
+        data = _rest_get(f"repos/{ORG}/{repo}/issues/{number}")
+    except RuntimeError as e:
+        raise RuntimeError(f"Could not fetch issue {issue_ref}: {e}") from e
+    is_valid, errors = _validate_fetched_issue(data)
+    if not is_valid:
+        raise CardValidationError(issue_ref, errors)
+
+    labels = _issue_label_names(data)
+    section = _split_sections(data["body"]).get("QA Directive")
+    directive, _failures = qa_directive.check_qa_directive(section, labels)
+    if directive is None or directive["mode"] != "hermod":
+        raise RuntimeError(
+            f"{issue_ref} has no QA Directive with mode hermod, so there is no intake to compile"
+        )
+    if directive["type"] and directive["type"] not in qa_directive.JOB_TYPES:
+        _warn(
+            "the QA Directive's type is not one of "
+            f"{', '.join(qa_directive.JOB_TYPES)}; compiling an e2e request"
+        )
+    try:
+        payload = qa_directive.compile_qa_intake_payload(
+            directive,
+            title=data.get("title") or "",
+            source_issue=issue_ref,
+            build=build,
+            requester=requester,
+            labels=labels,
+        )
+    except qa_directive.QaIntakeError as e:
+        raise RuntimeError(f"Cannot compile a QA intake for {issue_ref}: {e}") from e
+    if intake_format == "json":
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        print(qa_directive.render_qa_intake_markdown(payload), end="")
 
 
 # ===========================
@@ -5930,7 +6087,7 @@ def _readiness_for_prepared_issue(
     sections = _split_sections(issue.body)
     if issue.issue_type in _DISPATCH_ACTIONABLE_TYPES:
         valid_body, body_errors = validate_card_body_for_context(
-            issue.body, issue.issue_type, issue.risk
+            issue.body, issue.issue_type, issue.risk, labels=issue.labels, title=issue.title
         )
         if not valid_body:
             blocking.extend(body_errors)
@@ -7340,7 +7497,7 @@ def _gate_created_issue_body(repo: str, issue_number: int, issue_type: str, fmt:
     wearing exactly the same labels as a conformant card, which is the single
     most direct generator of board inconsistency.
 
-    Scope: only the contract-bearing types carry the eight-section contract.
+    Scope: only the contract-bearing types carry the card contract.
     `exploration` and `context-update` ship deliberately different field sets and
     are not validated here — validating them would reject correct cards.
 
@@ -7364,7 +7521,13 @@ def _gate_created_issue_body(repo: str, issue_number: int, issue_type: str, fmt:
     is_valid, errors = (
         (False, ["Issue has empty body"])
         if not body.strip()
-        else validate_card_body_for_context(body, issue_type, None)
+        else validate_card_body_for_context(
+            body,
+            issue_type,
+            None,
+            labels=_issue_label_names(data),
+            title=data.get("title") or "",
+        )
     )
     if is_valid:
         return True
@@ -8509,6 +8672,24 @@ def main() -> None:
     flow_validate_p.add_argument("--repo", required=True, type=_normalize_repo_arg)
     flow_validate_p.add_argument("--number", required=True, type=int)
 
+    flow_intake_p = flow_sp.add_parser(
+        "compile-qa-intake",
+        help="Print a card's QA Directive as a team-hermod intake (read-only)",
+    )
+    flow_intake_p.add_argument("--repo", required=True, type=_normalize_repo_arg)
+    flow_intake_p.add_argument("--number", required=True, type=int)
+    flow_intake_p.add_argument(
+        "--build", required=True, help="Commit, version or nonprod URL of the build to test"
+    )
+    flow_intake_p.add_argument("--requester", default="mission-control")
+    # dest != "format": a subcommand default would overwrite the global --format.
+    flow_intake_p.add_argument(
+        "--format",
+        dest="intake_format",
+        choices=("markdown", "json"),
+        help="Intake brief or job payload (default: markdown, or json with the global --format json)",
+    )
+
     flow_repair_p = flow_sp.add_parser(
         "repair-window",
         help=(
@@ -8757,6 +8938,14 @@ def main() -> None:
                 flow_verify_label(args.repo, args.name, args.color, args.description, fmt)
             elif args.action == "validate-card":
                 flow_validate_card(args.repo, args.number, fmt)
+            elif args.action == "compile-qa-intake":
+                flow_compile_qa_intake(
+                    args.repo,
+                    args.number,
+                    args.build,
+                    args.requester,
+                    args.intake_format or ("json" if fmt == "json" else "markdown"),
+                )
             elif args.action == "repair-window":
                 flow_repair_window(args.repo, args.number, args.repair_action, args.citation, fmt)
 

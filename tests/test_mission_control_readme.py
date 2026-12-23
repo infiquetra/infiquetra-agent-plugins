@@ -113,6 +113,7 @@ READ_ONLY_VERBS = frozenset(
         "field-options",
         "discover-project",
         "validate-card",
+        "compile-qa-intake",
         # config
         "show",
         "show-defaults",

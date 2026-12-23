@@ -30,7 +30,9 @@ DEFAULT_SDLC_PATH = Path.home() / "workspace" / "infiquetra" / "infiquetra-sdlc"
 
 ACTIONABLE_TEMPLATES = ("capability", "enhancement", "defect")
 NON_ACTIONABLE_TEMPLATES = ("exploration", "context-update")
-TEMPLATE_ORDER = ACTIONABLE_TEMPLATES + NON_ACTIONABLE_TEMPLATES
+# A shorter form for an existing issue type, not a type of its own.
+FAST_TRACK_TEMPLATE = "defect-fast-track"
+TEMPLATE_ORDER = (*ACTIONABLE_TEMPLATES, FAST_TRACK_TEMPLATE, *NON_ACTIONABLE_TEMPLATES)
 CONTRACT_DATA_PATH = PACKAGE_ROOT / "config" / "generated" / "issue_contract_data.py"
 
 _contract_spec = importlib.util.spec_from_file_location("issue_contract_data", CONTRACT_DATA_PATH)
@@ -184,6 +186,43 @@ def _render_actionable(template_name: str, template: dict[str, Any]) -> list[str
     return lines
 
 
+def _render_fast_track(template: dict[str, Any]) -> list[str]:
+    """Render the defect form's short companion, which asks for fewer sections."""
+    required_fields, optional_fields = extract_fields(template)
+    relaxed_fields = [field for field in CONTRACT_REQUIRED_FIELDS if field not in required_fields]
+
+    return [
+        f"## {template['name']}",
+        "",
+        f"- File: `{FAST_TRACK_TEMPLATE}.yml`",
+        f"- Title prefix: `{template['title']}`",
+        "- Card contract: required, reduced for a low-risk defect",
+        f"- Labels: {format_inline_code(template['labels'])}",
+        "- Summary: A shorter Defect form for a small, low-risk bug outside the security boundary.",
+        "",
+        "### Required fields",
+        "",
+        *_render_field_list(required_fields),
+        "",
+        "### Optional fields",
+        "",
+        *_render_field_list(optional_fields),
+        "",
+        "### Fast-track rules",
+        "",
+        "- Only a `defect` whose Risk section starts with `low` may omit "
+        f"{format_inline_code(relaxed_fields)}.",
+        "- A card that omits any of them is refused when its title or body touches the security",
+        f"  boundary: {', '.join(_boundary_names())}.",
+        "- A refused card needs Risk `medium` or higher and the full Defect form.",
+        "",
+    ]
+
+
+def _boundary_names() -> list[str]:
+    return [name.replace("_", " ") for name in _contract.TIER0_SECURITY_BOUNDARY_PATTERNS]
+
+
 def _render_non_actionable(template_name: str, template: dict[str, Any]) -> list[str]:
     required_fields, optional_fields = extract_fields(template)
     labels = template["labels"]
@@ -242,6 +281,7 @@ def render_reference() -> str:
         "## Card taxonomy",
         "",
         f"- Actionable templates: {format_template_files(ACTIONABLE_TEMPLATES)}.",
+        f"- Companion template: `{FAST_TRACK_TEMPLATE}.yml`, a five-section form for low-risk defects.",
         "- Actionable labels: `needs-plan` plus the type label.",
         f"- Non-actionable templates: {format_template_files(NON_ACTIONABLE_TEMPLATES)}.",
         "- Non-actionable labels: template-specific context labels only.",
@@ -261,12 +301,15 @@ def render_reference() -> str:
         "## Shared actionable optional fields",
         "",
         "- Notes / conventions",
+        "- QA Directive",
         "- Capability size (human planning hint) on capability cards only",
         "",
     ]
 
     for template_name in ACTIONABLE_TEMPLATES:
         lines.extend(_render_actionable(template_name, load_template(template_name)))
+
+    lines.extend(_render_fast_track(load_template(FAST_TRACK_TEMPLATE)))
 
     for template_name in NON_ACTIONABLE_TEMPLATES:
         lines.extend(_render_non_actionable(template_name, load_template(template_name)))

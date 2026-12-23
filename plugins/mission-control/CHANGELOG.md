@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+- Accept a low-risk defect with five sections: Objective, Files expected to change,
+  Acceptance criteria, Verification and Risk. A card that omits a baseline section this way
+  is refused when its title or body touches authentication, permissions, billing, destructive
+  operations or production configuration. The tier in the body's Risk section decides what a
+  card needs, and Risk metadata or a `risk:<level>` label that contradicts it is an error.
+- `flow validate-card` checks the Risk section's justification and, for a high-risk card,
+  the three extra sections. An issue without a type label gets the rules every type shares.
+- Validate the optional QA Directive section, and require it on a card labeled `qa:required`.
+- Add `flow compile-qa-intake`, which prints a `mode: hermod` directive as a team-hermod
+  intake brief or job payload. It files nothing.
+- Ignore headings inside fenced code when splitting a card into sections.
+- Refresh mappings, workflow schema and issue contract from infiquetra-sdlc revision
+  `09787614908c9862e583b93103f0511e70b98256`. Quality Assurance is Project #26, the 18th board,
+  and holds `team-hermod`. The rollout gap check now also looks for `defect-fast-track.yml`.
+
 ## [2.23.0] - 2026-12-02
 
 - Consolidate eight skills into `issues`, `board-ops`, and the explicitly

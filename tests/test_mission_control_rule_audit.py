@@ -127,6 +127,9 @@ The fixture stays inside the existing card contract.
 - architecture_decisions: https://github.com/infiquetra/blueprint/adr/042.md
 """
 
+# The body's own Risk tier decides what a card needs, so a high-risk case must say so there.
+VALID_CARD_HIGH_RISK = VALID_CARD_CANONICAL.replace("### Risk\nlow\n", "### Risk\nhigh\n")
+
 
 # ─── 1. Card Validator Audit & Verdict Agreement ─────────────────────────────
 
@@ -414,8 +417,9 @@ Section order is not part of the contract.
 
     def test_verdict_agreement_high_risk_missing_sections(self) -> None:
         """High risk cards missing high-blast sections are rejected by both."""
-        auth_passed, auth_fails = self._eval_authority(VALID_CARD_CANONICAL, ["capability", "risk:high"])
-        port_valid, port_errs = self._eval_portable_context(VALID_CARD_CANONICAL, "capability", "high")
+        body = VALID_CARD_HIGH_RISK
+        auth_passed, auth_fails = self._eval_authority(body, ["capability", "risk:high"])
+        port_valid, port_errs = self._eval_portable_context(body, "capability", "high")
         self.assertFalse(auth_passed)
         self.assertFalse(port_valid)
         self.assertTrue(any("Inputs inventory" in f for f in auth_fails))
@@ -423,7 +427,7 @@ Section order is not part of the contract.
 
     def test_verdict_agreement_high_risk_populated_passes(self) -> None:
         """High risk cards with Inputs, Failure modes, and Stop conditions pass."""
-        high_body = VALID_CARD_CANONICAL + """
+        high_body = VALID_CARD_HIGH_RISK + """
 
 ### Inputs inventory
 - config/sdlc-schema.json
@@ -443,7 +447,7 @@ Section order is not part of the contract.
 
     def test_verdict_agreement_high_risk_placeholder_sections_rejected(self) -> None:
         """High risk cards with placeholder in risk sections are rejected."""
-        high_body = VALID_CARD_CANONICAL + """
+        high_body = VALID_CARD_HIGH_RISK + """
 
 ### Inputs inventory
 _No response_
@@ -472,9 +476,10 @@ _No response_
                 "context_library_links",
                 "acceptance_criteria",
                 "verification",
+                "risk",
             ),
         )
-        self.assertEqual(len(self.authority.FIELD_HEADERS), 13)
+        self.assertEqual(len(self.authority.FIELD_HEADERS), 15)
 
 
 # ─── 2. Issue Contract Parity Audit ──────────────────────────────────────────
