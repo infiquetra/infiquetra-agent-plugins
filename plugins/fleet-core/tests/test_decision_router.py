@@ -426,6 +426,24 @@ def test_a_reply_with_no_usable_answer_is_a_failed_attempt(useless: dict[str, An
     assert result.provenance["second_reason"] == "malformed"
 
 
+@pytest.mark.parametrize("useless", [{}, {"bucket": None}, {"bucket": {"type": "choice"}}])
+def test_a_cached_reply_with_no_usable_answer_is_asked_again(
+    useless: dict[str, Any], tmp_path: Path
+) -> None:
+    only = {"keys": ("typesafe",), "cache_dir": tmp_path}
+    assert run("bucket", Net(typesafe={"_answers": useless}), **only).ok is False
+    # The provider has recovered. The bad reply in the cache must not hide that.
+    net = Net(typesafe={"bucket": "later"})
+    result = run("bucket", net, **only)
+    assert (result.ok, result.answers["bucket"]["choice"]) == (True, "later")
+    assert (net.calls, result.requests) == (["typesafe"], 1)
+    # Still failing: one live request, reported as such.
+    net = Net(typesafe={"_answers": useless})
+    result = run("bucket", net, **only, state={"title": "another"})
+    result = run("bucket", net, **only, state={"title": "another"})
+    assert (result.status, result.requests, len(net.calls)) == ("router_unavailable", 1, 2)
+
+
 def test_a_usable_answer_without_a_confidence_is_still_an_answer() -> None:
     net = Net(typesafe={"risk_tier": ("tier-0", None)})
     result = run("risk-tier", net, keys=("typesafe",))

@@ -55,7 +55,9 @@ correct. `test_a_reply_with_no_usable_answer_is_a_failed_attempt` and
 meant for outages, so once an empty reply counted as success, the floor looked like
 the model's own judgment. A reply that answers no question is now a failed attempt.
 It keeps its token usage, because dropping that would have made it free under the
-sweep's spend cap.
+sweep's spend cap. The TypeSafe client caches any reply it can parse, so the router
+also asks again when a cached reply is useless. Otherwise one bad reply would have
+become a permanent outage for that input.
 
 **Generalizable rule.** Decide success from the value the caller needs, not from the
 HTTP status, and test a fallback with an input that matches it by luck.

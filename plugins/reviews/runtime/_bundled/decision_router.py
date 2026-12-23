@@ -3,8 +3,8 @@
 # source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/decision_router.py
-# source-sha256: a6491b064c0e07a718c07c7b218280b3f8503602d6ae995b8024128884330bdc
-# output-sha256: a6491b064c0e07a718c07c7b218280b3f8503602d6ae995b8024128884330bdc
+# source-sha256: ad8a6bc5b42bc7c2b54b494f6a4576c33c3f6efcf5a57c453a1705e752b3a2a6
+# output-sha256: ad8a6bc5b42bc7c2b54b494f6a4576c33c3f6efcf5a57c453a1705e752b3a2a6
 # --- end generated bundle stamp ---
 """Route each judgment verb across three System One providers (issue #438).
 
@@ -212,7 +212,8 @@ def _words(*alternatives: str) -> re.Pattern[str]:
 
 MECHANICAL_PATTERNS: Mapping[str, re.Pattern[str]] = {
     "has_security": _words(
-        r"security", r"vulnerabilit(?:y|ies)", r"cve", r"auth[nz]?", r"authenticat(?:e[sd]?|ion|or)",
+        r"security", r"vulnerabilit(?:y|ies)", r"cve", r"auth[nz]?",
+        r"authenticat(?:e[sd]?|ion|or)",
         r"authori[sz](?:e[sd]?|ation|er)", r"oauth2?", r"oidc", r"saml", r"sso", r"jwts?", r"csrf",
         r"xss", r"mfa", r"totp", r"passkeys?", r"crypto(?:graph(?:y|ic))?",
         r"(?:en|de)crypt(?:s|ed|ion|ing)?", r"tls", r"ssl",
@@ -573,16 +574,23 @@ def configured(provider: str, *, getenv: Callable[[str], str | None] | None = No
     return bool(read(systemone_client.KEY_ENVS[provider]))
 
 
-def _answered(answers: Mapping[str, Any], questions: Mapping[str, Any], **fields: Any) -> Attempt:
+def _read(answers: Any, questions: Mapping[str, Any]) -> dict[str, Any]:
+    """Every question's normalized answer, or nothing when none has a usable value."""
+    raw = answers if isinstance(answers, Mapping) else {}
+    read = {key: _normalize(raw.get(key), spec) for key, spec in questions.items()}
+    return read if any(_value(answer) is not None for answer in read.values()) else {}
+
+
+def _answered(answers: Any, questions: Mapping[str, Any], **fields: Any) -> Attempt:
     """The attempt for a reply that arrived: failed when it answers none of the questions.
 
     One usable value is enough, with or without a confidence. The usage is kept
     either way, because the provider did the work.
     """
-    normalized = {key: _normalize(answers.get(key), spec) for key, spec in questions.items()}
-    if all(_value(answer) is None for answer in normalized.values()):
+    read = _read(answers, questions)
+    if not read:
         return Attempt(ok=False, status=STATUS_MALFORMED, reason=STATUS_MALFORMED, **fields)
-    return Attempt(ok=True, status=STATUS_OK, answers=normalized, **fields)
+    return Attempt(ok=True, status=STATUS_OK, answers=read, **fields)
 
 
 def _reason(status: str, http_status: int | None) -> str:
@@ -643,6 +651,11 @@ def call_provider(
             return Attempt(ok=False, status="error", reason="config_error", **base)
         try:
             result = typesafe_client.ask(state, questions, model=wire, **options)
+            if getattr(result, "transport", "") == "cache" and not _read(result.answers, questions):
+                # This client caches any reply it could parse. Replaying one that answers
+                # nothing would make a passing fault permanent, so ask past the cache.
+                options.pop("cache_dir", None)
+                result = typesafe_client.ask(state, questions, model=wire, **options)
         except Exception as exc:  # noqa: BLE001 - a cache that cannot be written raises
             return Attempt(
                 ok=False, status="error", reason="error", requests=1, latency_ms=_elapsed(),
@@ -668,10 +681,9 @@ def call_provider(
                 else _reason(status, common["http_status"])
             )
             return Attempt(ok=False, status=status, reason=reason, **common)
-        raw = result.answers if isinstance(result.answers, Mapping) else {}
         return _answered(
-            raw, questions, model=_safe_model(result.model, read), usage=_usage(result.usage),
-            **common,
+            result.answers, questions, model=_safe_model(result.model, read),
+            usage=_usage(result.usage), **common,
         )
 
     if not configured(provider, getenv=read):
