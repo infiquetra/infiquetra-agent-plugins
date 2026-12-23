@@ -699,7 +699,7 @@ def call_provider(
             status, reason = "error", "request_refused"
         return Attempt(
             ok=False, status=status, reason=reason, requests=exc.attempts, http_status=code,
-            latency_ms=_elapsed(), **base,
+            usage=_usage(getattr(exc, "usage", None)), latency_ms=_elapsed(), **base,
         )
     except Exception as exc:  # noqa: BLE001 - never pass an unexamined failure on
         return Attempt(

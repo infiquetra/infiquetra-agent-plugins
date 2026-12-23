@@ -755,3 +755,29 @@ def test_a_reply_with_no_answers_is_still_priced(tmp_path: Path) -> None:
     result, calls = _routed(tmp_path / "cap", scripts, pieces, rate=_rate(uncached_input=1.0))
     assert [name for name, _ in calls] == ["typesafe"]
     assert (Decimal(result["spend"]), result["failed"]) == (Decimal(1), True)
+
+
+def test_an_empty_fallback_reply_can_reach_the_cap(tmp_path: Path) -> None:
+    # $1 for 1,000 input tokens, so the empty Fastino reply spends the whole cap.
+    rate = _rate(uncached_input=1000)
+    rates = {"fastino": rate, "liquid": rate}
+    scripts = {"typesafe": _refused(400), "fastino": (None, 1000), "liquid": (0.99, 1)}
+    result, calls = _routed(tmp_path, scripts, [_piece("a.py")], rate=rate, provider_rates=rates)
+    assert [name for name, _ in calls] == ["typesafe", "fastino"]
+    assert (Decimal(result["spend"]), result["unpriced"]) == (Decimal(1), False)
+    assert (result["items"], result["failed"]) == ([], True)
+
+
+def test_an_empty_second_opinion_can_reach_the_cap(tmp_path: Path) -> None:
+    rate = _rate(uncached_input=1000)
+    scripts = {"typesafe": (0.6, 100), "liquid": (None, 900)}
+    result, calls = _routed(
+        tmp_path, scripts, [_piece("a.py"), _piece("b.py")], rate=rate,
+        provider_rates={"liquid": rate},
+    )
+    assert [name for name, _ in calls] == ["typesafe", "liquid"]
+    assert (Decimal(result["spend"]), result["unpriced"]) == (Decimal(1), False)
+    # Jev's own answer is kept. Only the second piece is skipped.
+    assert (len(result["items"]), result["failed"]) == (1, False)
+    assert result["second_opinion_unavailable"] == [{"piece": "a.py:1-2", "reason": "malformed"}]
+    assert result["degraded"] == [{"reason": "spend", "piece": "b.py:1-2", "question": "leak"}]

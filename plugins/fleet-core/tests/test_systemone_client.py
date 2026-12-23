@@ -802,6 +802,39 @@ def test_malformed_bodies_are_protocol_errors() -> None:
         _ask(FakeOpener({"model": "d1.2"}), NOUL_Q)
 
 
+@pytest.mark.parametrize("provider", ["liquid", "fastino"])
+@pytest.mark.parametrize("answers", [
+    {}, None, [], {"defect": None}, {"defect": {"type": "noul"}}, {"other": {"type": "noul"}},
+    {"defect": {"type": "noul", "noul": 10**400}},  # too large to be read as a float
+])
+def test_a_refused_reply_keeps_its_reported_usage(provider: str, answers: Any) -> None:
+    reply = {
+        "answers": answers,
+        "usage": {
+            "input_tokens": 1000, "output_tokens": 0, "cached": True, "cost": 0.5, "tier": "x",
+            SENTINEL_KEY: 7,
+        },
+    }
+    keys = _env(FASTINO_API_KEY=SENTINEL_KEY)
+    opener = FakeOpener(reply)
+    with pytest.raises(sc.SystemOneProtocolError) as caught:
+        _ask(opener, NOUL_Q, provider=provider, getenv=keys)
+    # Integer counts only, and no name that holds the key.
+    assert caught.value.usage == {"input_tokens": 1000, "output_tokens": 0}
+    assert (caught.value.attempts, opener.calls) == (1, 1)
+    assert SENTINEL_KEY not in f"{caught.value}{caught.value.args!r}{vars(caught.value)!r}"
+
+
+@pytest.mark.parametrize("body", [
+    b"<html>", [], {"answers": {}}, {"answers": {}, "usage": None}, {"answers": {}, "usage": [1]},
+    {"usage": {"input_tokens": "1000"}},
+])
+def test_a_refused_reply_without_usage_reports_none(body: Any) -> None:
+    with pytest.raises(sc.SystemOneProtocolError) as caught:
+        _ask(FakeOpener(body), NOUL_Q)
+    assert caught.value.usage == {}
+
+
 # --------------------------------------------------------------------------- #
 # Retry
 # --------------------------------------------------------------------------- #

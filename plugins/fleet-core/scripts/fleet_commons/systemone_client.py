@@ -304,7 +304,16 @@ class SystemOneTimeoutError(SystemOneTransportError):
 
 
 class SystemOneProtocolError(SystemOneError):
-    """A response body this client cannot believe: bad JSON or an unknown schema."""
+    """A response body this client cannot believe: bad JSON or an unknown schema.
+
+    ``usage`` holds the integer token counts the body reported, because the
+    provider did that work even though the answers are refused. It is empty when
+    the body reported none.
+    """
+
+    def __init__(self, message: str, *, usage: Mapping[str, int] | None = None) -> None:
+        super().__init__(message)
+        self.usage: dict[str, int] = dict(usage or {})
 
 
 # --------------------------------------------------------------------------- #
@@ -1346,8 +1355,18 @@ def _send(
     except Exception:  # noqa: BLE001 - any parse failure is a malformed body
         raise SystemOneProtocolError("the response body is not valid JSON") from None
     if not isinstance(parsed, dict) or not isinstance(parsed.get("answers"), dict):
-        raise SystemOneProtocolError("the response body has no 'answers' mapping")
+        raise SystemOneProtocolError(
+            "the response body has no 'answers' mapping", usage=_token_counts(parsed)
+        )
     return parsed
+
+
+def _token_counts(parsed: Any) -> dict[str, int]:
+    """The integer counts in a reply's ``usage``. Anything else is dropped."""
+    raw = parsed.get("usage") if isinstance(parsed, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    return {k: v for k, v in raw.items() if isinstance(v, int) and not isinstance(v, bool)}
 
 
 def _resolve_key(provider: str, getenv: Callable[[str], str | None]) -> str:
@@ -1364,6 +1383,9 @@ def _without_key(exc: SystemOneError, key: str) -> SystemOneError:
     message = str(exc)
     if key and key in message:
         exc.args = (message.replace(key, _typesafe.REDACTION_PLACEHOLDER),)
+    if key and isinstance(exc, SystemOneProtocolError):
+        # The vendor chose these names, so one could echo the key.
+        exc.usage = {name: count for name, count in exc.usage.items() if key not in name}
     return exc
 
 
@@ -1523,7 +1545,17 @@ def ask(
             retry_after=lambda exc: getattr(exc, "retry_after", None),
             sleep=_bounded_sleep,
         )
-        answers = parse_answers(parsed.get("answers"), questions, provider=provider)
+        # Read before the answers are judged: a refused reply was still paid for.
+        usage = _token_counts(parsed)
+        try:
+            answers = parse_answers(parsed.get("answers"), questions, provider=provider)
+        except SystemOneProtocolError as exc:
+            exc.usage = usage
+            raise
+        except Exception as exc:  # noqa: BLE001 - such as a number too large for a float
+            raise SystemOneProtocolError(
+                f"the answers could not be read ({type(exc).__name__})", usage=usage
+            ) from None
     except _Timeout as exc:
         raise _without_key(
             SystemOneTimeoutError(str(exc), provider=provider, attempts=attempts), key
@@ -1549,12 +1581,6 @@ def ask(
             f"the request failed ({type(exc).__name__})", provider=provider, attempts=attempts
         ) from None
 
-    usage_raw = parsed.get("usage")
-    usage = (
-        {k: v for k, v in usage_raw.items() if isinstance(v, int) and not isinstance(v, bool)}
-        if isinstance(usage_raw, dict)
-        else {}
-    )
     resolved = str(parsed.get("model") or "")
     result = SystemOneResult(
         provider=provider,

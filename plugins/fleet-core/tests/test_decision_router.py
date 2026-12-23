@@ -426,6 +426,19 @@ def test_a_reply_with_no_usable_answer_is_a_failed_attempt(useless: dict[str, An
     assert result.provenance["second_reason"] == "malformed"
 
 
+@pytest.mark.parametrize("provider", ["fastino", "liquid"])
+def test_a_malformed_reply_keeps_its_usage_on_the_failed_attempt(provider: str) -> None:
+    result = run("risk-tier", Net(**{provider: {"_answers": {}}}), keys=(provider,))
+    failed = next(a for a in result.attempts if a.provider == provider)
+    assert (failed.ok, failed.reason, failed.requests) == (False, "malformed", 1)
+    assert dict(failed.usage) == {"input_tokens": 100, "output_tokens": 1}
+    assert result.usage == {"input_tokens": 100, "output_tokens": 1}
+    # A refusal reports no usage, and still shows none.
+    result = run("risk-tier", Net(**{provider: _http_error(400)}), keys=(provider,))
+    failed = next(a for a in result.attempts if a.provider == provider)
+    assert (failed.reason, dict(failed.usage)) == ("http_400", {})
+
+
 @pytest.mark.parametrize("useless", [{}, {"bucket": None}, {"bucket": {"type": "choice"}}])
 def test_a_cached_reply_with_no_usable_answer_is_asked_again(
     useless: dict[str, Any], tmp_path: Path

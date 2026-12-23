@@ -3,8 +3,8 @@
 # source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/decision_router.py
-# source-sha256: ad8a6bc5b42bc7c2b54b494f6a4576c33c3f6efcf5a57c453a1705e752b3a2a6
-# output-sha256: ad8a6bc5b42bc7c2b54b494f6a4576c33c3f6efcf5a57c453a1705e752b3a2a6
+# source-sha256: 01fa9860c627ecd8be13e9325d9cca0f7a408ed801cf8375e11362c50bdd0d3c
+# output-sha256: 01fa9860c627ecd8be13e9325d9cca0f7a408ed801cf8375e11362c50bdd0d3c
 # --- end generated bundle stamp ---
 """Route each judgment verb across three System One providers (issue #438).
 
@@ -707,7 +707,7 @@ def call_provider(
             status, reason = "error", "request_refused"
         return Attempt(
             ok=False, status=status, reason=reason, requests=exc.attempts, http_status=code,
-            latency_ms=_elapsed(), **base,
+            usage=_usage(getattr(exc, "usage", None)), latency_ms=_elapsed(), **base,
         )
     except Exception as exc:  # noqa: BLE001 - never pass an unexamined failure on
         return Attempt(

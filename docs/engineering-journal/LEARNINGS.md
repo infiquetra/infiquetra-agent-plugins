@@ -76,6 +76,22 @@ through `provider_max_attempts`. Providers with a price keep their retries.
 **Generalizable rule.** Put a request limit at the layer that sends the requests, or
 pass it down to that layer, and count requests at the transport when testing it.
 
+### An error that drops the token count makes a paid request look free
+
+**Evidence.** The second review of pull request 441 gave Fastino and Liquid a price
+and had each return 900 or 1,000 tokens with no answers. The sweep passed its spend
+cap and kept asking. `test_an_empty_fallback_reply_can_reach_the_cap` and
+`test_an_empty_second_opinion_can_reach_the_cap` cover it.
+
+**Mechanism.** `systemone_client.ask` checked the answers before it read `usage`, so
+a refused reply raised an error without the count, and the sweep prices a failed
+attempt only from its usage. The client now reads the usage first and carries it on
+`SystemOneProtocolError`. Random replies found a second route: a number too large for
+a float was reported as a transport failure, which also lost the count.
+
+**Generalizable rule.** Read what a reply cost before deciding whether to believe it,
+and carry that cost on the error.
+
 ## 2026-12-15
 
 ### A Playwright file argument is a regular expression, and its exit status is not a test result
