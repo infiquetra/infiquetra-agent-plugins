@@ -1041,6 +1041,7 @@ def _directive_without(line_start: str) -> str:
     return "\n".join(line for line in DIRECTIVE.splitlines() if not line.startswith(line_start))
 
 
+FLAT_DIRECTIVE = "- mode: hermod\n- environment: staging\n- bench_tags: env:web-box\n"
 QA_CASES: list[tuple[str | None, str | None, str | None]] = [
     # (section, failure without qa:required, failure with it)
     (DIRECTIVE, None, None),
@@ -1056,6 +1057,11 @@ QA_CASES: list[tuple[str | None, str | None, str | None]] = [
     (DIRECTIVE.replace("\nregression_ring: true", ""), None, None),
     (DIRECTIVE.replace("parent, student", "[]"), None, None),
     (DIRECTIVE.replace("journeys:\n- ", "journeys: []\ndesired_outcomes: "), None, None),
+    (
+        f"{FLAT_DIRECTIVE}- journeys:\n- Open the app\n- Search: enter a term\n- Close the app",
+        None,
+        None,
+    ),
     *(
         (section, _qa_failure(problem), _qa_failure(problem))
         for section, problem in (
@@ -1127,6 +1133,22 @@ QA_CASES: list[tuple[str | None, str | None, str | None]] = [
                 "mode: self-verify\nbench_tags: env:nope",
                 f"unknown bench tag env:nope {TAG_GUIDE}",
             ),
+            *(
+                (malformed, f"unknown bench tag (value withheld) {TAG_GUIDE}")
+                for malformed in (
+                    DIRECTIVE.replace("env:aws-nonprod", "???"),
+                    DIRECTIVE.replace("env:web-box, env:aws-nonprod", "???"),
+                    DIRECTIVE.replace("env:aws-nonprod", "none"),
+                    "mode: self-verify\nbench_tags: env:web-box, ???",
+                )
+            ),
+            *(
+                (
+                    FLAT_DIRECTIVE + empty,
+                    "mode hermod needs at least one journey (a bullet under `journeys:`)",
+                )
+                for empty in ("- journeys:\n- urls: []", "- journeys:\n  - urls: []")
+            ),
         )
     ),
 ]
@@ -1143,6 +1165,12 @@ def test_diagnostic_agreement_qa_directive_matrix() -> None:
             expected = (failure is None, [] if failure is None else [failure])
             case = f"qa-{section!r}-{labels}"
             assert _agreed_diagnostics(auth, sections, labels, PLAIN_TITLE, case) == expected
+
+    sections = FIVE_SECTIONS | {"QA Directive": "mode: none\nbench_tags: env:web-box, ???"}
+    assert _agreed_diagnostics(auth, sections, ["defect"], PLAIN_TITLE, "none-malformed-tag") == (
+        False,
+        [_qa_failure(f"unknown bench tag (value withheld) {TAG_GUIDE}")],
+    )
 
     # Mode none with a blank ring: both failures, the required label first.
     sections = FIVE_SECTIONS | {"QA Directive": "mode: none\nregression_ring:"}

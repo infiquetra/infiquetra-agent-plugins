@@ -35,6 +35,21 @@ from paths the scripts never took: an issue with no type label, and a direct cal
 
 **Generalizable rule.** Agreement between two copies proves only that they are copies: compare against the source of the rule, and treat every input a comparison skips as an open question to report, not a detail.
 
+### A stricter parser can hide input instead of refusing it
+
+**Evidence.** Issue #439, pull request #442, review findings 6 and 7, both introduced by the
+fix for the five findings above. The regression tests are
+`test_a_flat_list_compiles_every_step` and `test_refuses_with_empty_stdout_in_both_formats`
+in `test_qa_directive_compile.py`.
+
+**Mechanism.** The filter that dropped `[]` also ran on bench tags, so in
+`env:web-box, ???` the `???` was gone before the vocabulary check could refuse it. A rule
+for `- urls: []` read any `Word:` bullet as an unknown key and ended the list, so
+`- Search: enter a term` and every later step were missing from the compiled request.
+The tests asked whether bad cards were refused, not whether good input all arrived.
+
+**Generalizable rule.** When a parser gets stricter, compare its output with the previous version on random input and explain every item that is gone. A checker must refuse what it cannot read, never drop it.
+
 ## 2026-12-22
 
 ### A model's product name is not the name its endpoint accepts

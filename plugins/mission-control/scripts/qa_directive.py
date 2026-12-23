@@ -132,24 +132,31 @@ def tier0_boundary_failure(missing: Sequence[str], title: str, body: str) -> str
     )
 
 
-def _qa_items(key: str, text: str) -> list[str]:
-    """Split one value or bullet of a list key, dropping blanks and placeholders.
+def _qa_words(item: str) -> str:
+    """The item without the brackets, quotes and asterisks around it."""
+    return item.strip("[]\"'`*, ")
 
-    Brackets and quotes alone say nothing, so an empty list written `[]` or `[""]` has
-    no items.
+
+def _says_nothing(item: str) -> bool:
+    words = _qa_words(item)
+    return words.lower() == _QA_NONE_MARKER or not _has_content(words)
+
+
+def _qa_items(key: str, text: str) -> list[str]:
+    """Split one value or bullet of a list key.
+
+    Free text drops blanks, placeholders and bare punctuation, so `[]` has no items.
+    Bench tags keep every nonempty token: a malformed one is refused later, never ignored.
     """
     if key == "bench_tags":
-        parts = [part.strip("[]`\"'*") for part in re.split(r"[,\s]+", text)]
-    elif key == "personas":
+        tags = (part.strip("[]`\"'*") or part.strip("[]") for part in re.split(r"[,\s]+", text))
+        return [tag for tag in tags if tag]
+    if key == "personas":
         parts = text.strip().strip("[]").split(",")
     else:
         parts = re.sub(r"^\[[ xX]\]\s*", "", text.strip()).split(";")
-    items = []
-    for item in (part.strip() for part in parts):
-        words = item.strip("[]\"'`, ")
-        if re.search(r"\w", words) and _has_content(words) and words.lower() != _QA_NONE_MARKER:
-            items.append(item)
-    return items
+    items = (part.strip() for part in parts)
+    return [item for item in items if re.search(r"\w", item) and not _says_nothing(item)]
 
 
 def _parse_qa_directive(text: str) -> dict[str, Any]:
@@ -177,8 +184,6 @@ def _parse_qa_directive(text: str) -> dict[str, Any]:
         elif key in _QA_LIST_KEYS and starts_key:
             lists[key] = _qa_items(key, value.strip(" \t*"))
             open_key, open_indent = key, indent if bulleted else -1
-        elif bulleted and indent <= open_indent and re.match(r"[A-Za-z_-]+:(?:\s|$)", content):
-            open_key = ""  # an unknown key beside the list's own bullet, not an item
         elif open_key and bulleted:
             lists[open_key].extend(_qa_items(open_key, content))
         elif open_key and indent and lists[open_key] and open_key != "bench_tags":
@@ -187,6 +192,15 @@ def _parse_qa_directive(text: str) -> dict[str, Any]:
             lists[open_key].extend(_qa_items(open_key, content))
         else:
             open_key = ""
+    for key, items in lists.items():
+        # Only placeholders, or only labels without a value such as `urls: []`: an empty list.
+        # Beside a real item they stay: `Search:` may head a step, and a stray tag is an error.
+        if key == "bench_tags":
+            empty = all(_says_nothing(item) for item in items)
+        else:
+            empty = all(_qa_words(item).endswith(":") for item in items)
+        if empty:
+            lists[key] = []
     # None means the key was left out. A blank value stays "", which is not a boolean.
     ring = scalars["regression_ring"].lower() if "regression_ring" in scalars else None
     return {

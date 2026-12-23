@@ -326,6 +326,8 @@ journeys:
 - [ ] Resize to a phone width
 """
 NO_JOURNEY = "mode hermod needs at least one journey"
+FLAT_DIRECTIVE = "- mode: hermod\n- environment: staging\n- bench_tags: env:web-box\n"
+UNKNOWN_TAG = f"unknown bench tag (value withheld) {TAG_GUIDE}"
 NOT_BOOLEAN = "regression_ring is not valid (use true or false)"
 
 
@@ -343,6 +345,10 @@ NOT_BOOLEAN = "regression_ring is not valid (use true or false)"
             _issue(_directive_with("env:web-box, env:aws-nonprod", "[]")),
             "mode hermod needs at least one bench tag",
         ),
+        (_issue(_directive_with("env:aws-nonprod", "???")), UNKNOWN_TAG),
+        (_issue("mode: self-verify\nbench_tags: env:web-box, ???"), UNKNOWN_TAG),
+        (_issue("mode: none\nbench_tags: env:web-box, ???"), UNKNOWN_TAG),
+        (_issue(f"{FLAT_DIRECTIVE}- journeys:\n- urls: []"), NO_JOURNEY),
         (
             _issue(title="[DEFECT] Billing badge", sections={"Context library links": "None"}),
             "supply context_library_links",
@@ -364,6 +370,10 @@ NOT_BOOLEAN = "regression_ring is not valid (use true or false)"
         "empty-outcomes",
         "empty-journey-bullet",
         "empty-bench-tags",
+        "malformed-tag-hermod",
+        "malformed-tag-self-verify",
+        "malformed-tag-none",
+        "only-an-unknown-empty-field",
         "bare-context-none",
         "untyped-high-risk",
         "unjustified-risk",
@@ -376,6 +386,18 @@ def test_refuses_with_empty_stdout_in_both_formats(
     printed = capfd.readouterr()
     assert printed.out == ""
     assert reason in printed.err
+
+
+@pytest.mark.parametrize("key", ["journeys", "desired_outcomes"])
+def test_a_flat_list_compiles_every_step(key: str, capfd: pytest.CaptureFixture[str]) -> None:
+    steps = ["Open the app", "Search: enter a term", "Close the app"]
+    issue = _issue(f"{FLAT_DIRECTIVE}- {key}:\n- " + "\n- ".join(steps))
+    assert _compile(issue, "--format", "json") == 0
+    payload = json.loads(capfd.readouterr().out)
+    assert payload["desired_outcomes"] == steps
+    _assert_matches_team_hermod_schema(payload)
+    assert _compile(issue, "--format", "markdown") == 0
+    assert "- " + "\n- ".join(steps) + "\n" in capfd.readouterr().out
 
 
 def test_empty_personas_and_an_omitted_ring_still_compile(
