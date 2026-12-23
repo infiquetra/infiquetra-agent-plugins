@@ -2,6 +2,49 @@
 
 ## 2026-12-23
 
+### A takeaway reaches long-term memory only on an undisputed yes
+
+Issue #440 adds the `memory-curate` verb. It screens session takeaways before
+home-lab#822 writes them to Honcho, where 99.89% of stored facts over seven days were
+command echo. The job runs with nobody present, so the router returns a verdict and not
+an escalation. `plugins/fleet-core/references/typesafe.md`, section 9, has the full
+contract.
+
+- **Order of the rules.** Outage first, then anything missing, disputed, shortened or
+  below 0.60, then noise, then promotion. A disputed "not durable" is therefore held and is never
+  counted as noise.
+- **Yes starts at 0.50.** The router's agreement test used the verb's 0.60 floor, where
+  0.55 and 0.05 are both "no" and two opposed answers would have agreed. This verb cuts
+  at 0.50 for both the agreement test and the verdict.
+- **Extra second opinions.** An operator preference, or a contradiction probability of
+  0.35 or more, always gets one.
+- **Batches.** TypeSafe screens each item, and the screen may only drop noise it is 0.80
+  sure of. Everything else goes through the normal cascade. If one provider would then
+  promote an item and the screening answer opposes it, the item is held. Two providers
+  that agree outvote the screen. TypeSafe is also the last fallback in that cascade, so
+  its answer can promote when neither Fastino nor Liquid answers.
+- **Oversized input is held.** The client shortens a state above roughly 95,000
+  characters. A provider that saw a shortened takeaway, or a count in place of the prior
+  memories, has not judged what the caller would store.
+- **Data rule (D1).** The operator allowed redacted summaries of Personal takeaways to go
+  to all three vendors on 2026-12-22. Callers must establish that the text is Personal
+  and not a transcript, because redaction cannot.
+
+Rejected:
+
+- Checking for noise before disagreement: a wrong first answer would delete a memory
+  the second provider wanted to keep, and the counts would call it noise.
+- Promoting from the TypeSafe screen when it is confident: Fastino is the provider matched
+  to this verb, and skipping it would hide any conflict between the two. One confident
+  Fastino answer can promote.
+- Asking Liquid to settle a conflict with the screen: it adds a request for every
+  conflict, and holding is already the safe answer.
+- Failing the whole batch when one item fails: the caller would have to resend, and pay
+  for, the items that were judged.
+
+Revisit when `decision_eval.py` has scored labeled takeaways, which first needs its yes/no
+cut to follow this verb's 0.50, or when held items outnumber promoted ones.
+
 ### Both card validators carry one identical block for the security boundary and the QA Directive
 
 Issue #439 re-vendors the issue contract from infiquetra-sdlc `09787614` into

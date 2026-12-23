@@ -509,7 +509,7 @@ def test_jev_cli_risk_tier_multi_harness_and_backward_compatibility(
     assert (payload["risk_tier"], payload["escalate_to_operator"]) == ("tier-2", True)
 
     others = [name for name in jev_verbs.verb_names() if name != "risk-tier"]
-    assert len(others) == 15
+    assert len(others) == 16
     for verb in others:
         code, out, _err = _run([verb, "--state", '{"task": "rename a variable"}'], capsys)
         assert code == 0

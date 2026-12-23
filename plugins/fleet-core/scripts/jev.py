@@ -11,6 +11,7 @@ reason on standard error.
                                 "default_tier": "sonnet/medium"}}'
 
     jev risk-tier --state '{"title": "Fix README typo"}'
+    jev memory-curate --batch --state-file takeaways.json
 
 A named verb goes through ``decision_router``: the provider matched to that verb,
 failover, and a second opinion when the answer is uncertain.  Naming a
@@ -21,6 +22,10 @@ otherwise.
 ``--dry-run`` prints the first request body and makes no call.  The body never
 carries the credential -- it lives only in a request header -- so the dry run is
 safe to print and to paste into an issue.
+
+``jev memory-curate`` adds the promote, hold or drop verdict to its output, and
+``--batch`` takes a JSON list of states.  State that is not JSON, and flags that do
+not go together, exit 2 there; for the other verbs they exit 1.
 """
 
 from __future__ import annotations
@@ -70,12 +75,17 @@ jev_sweep = _load_sibling("jev_sweep")
 jev_verbs = _load_sibling("jev_verbs")
 
 
-def _fail(message: str) -> int:
+def _fail(message: str, code: int = 1) -> int:
     print(f"ERROR: {message}", file=sys.stderr)
-    return 1
+    return code
 
 
-def _load_state(args: argparse.Namespace) -> object:
+def _refuse_constant(name: str) -> object:
+    raise ValueError(f"{name} is not a JSON value")
+
+
+def _load_state(args: argparse.Namespace, *, strict: bool = False) -> object:
+    """``strict`` refuses ``NaN`` and the infinities, which Python reads and JSON does not have."""
     if args.state is not None and args.state_file is not None:
         raise ValueError("pass either --state or --state-file, not both")
     if args.state_file is not None:
@@ -88,8 +98,8 @@ def _load_state(args: argparse.Namespace) -> object:
     else:
         raise ValueError("a state is required; pass --state or --state-file")
     try:
-        return json.loads(raw)
-    except json.JSONDecodeError as exc:
+        return json.loads(raw, parse_constant=_refuse_constant if strict else None)
+    except ValueError as exc:
         source = "--state-file" if args.state_file else "--state"
         raise ValueError(f"{source} is not valid JSON: {exc}") from None
 
@@ -194,6 +204,26 @@ def _ask_one(
     }
 
 
+def _log_answers(
+    args: argparse.Namespace,
+    decision_id: str,
+    state: object,
+    questions: dict[str, object],
+    payload: dict[str, object],
+) -> None:
+    models = payload.get("answer_models") or {}
+    for key, answer in payload["answers"].items():
+        jev_log.record_verdict(
+            decision_id=f"{decision_id}:{key}",
+            state=state,
+            questions=questions,
+            answer=answer,
+            confidence=typesafe_client.answer_confidence(answer),
+            threshold=args.confidence_floor,
+            resolved_model=models.get(key, payload["model"]),
+        )
+
+
 def _run_ask(args: argparse.Namespace, questions: dict[str, object]) -> int:
     try:
         state = _load_state(args)
@@ -220,19 +250,55 @@ def _run_ask(args: argparse.Namespace, questions: dict[str, object]) -> int:
         return _fail(payload.get("note") or f"the request failed with status {result.status}")
 
     if args.log:
-        models = getattr(result, "answer_models", {})
-        for key, answer in result.answers.items():
-            jev_log.record_verdict(
-                decision_id=f"{args.decision_id or args.verb}:{key}",
-                state=state,
-                questions=questions,
-                answer=answer,
-                confidence=typesafe_client.answer_confidence(answer),
-                threshold=args.confidence_floor,
-                resolved_model=models.get(key, result.model),
-            )
+        _log_answers(args, args.decision_id or args.verb, state, questions, payload)
 
     _emit(payload)
+    return 0
+
+
+def _run_curate(args: argparse.Namespace, questions: dict[str, object]) -> int:
+    """Exit 2 on state or flags it cannot use, 1 when nobody judged one takeaway, else 0.
+
+    A batch exits 0 whatever its items say, because each one carries its own status.
+    """
+    try:
+        state = _load_state(args, strict=True)
+        pinned = _pinned_provider(args)
+        if args.batch and (pinned or args.dry_run):
+            raise ValueError(
+                "--batch chooses its own providers; it does not take --provider, --model, "
+                "--transport or --dry-run"
+            )
+        if args.batch and not isinstance(state, list):
+            raise ValueError("--batch takes a JSON list of states")
+    except ValueError as exc:
+        return _fail(str(exc), 2)
+
+    if args.dry_run:
+        first = pinned or decision_router.ROUTES[args.verb].chain[0]
+        return _dry_run(first, state, questions, args.model)
+
+    decision_id = args.decision_id or args.verb
+    if args.batch:
+        payload = decision_router.ask_batch(args.verb, state)
+        judged = [
+            (f"{decision_id}:{index}", item_state, item)
+            for index, (item_state, item) in enumerate(zip(state, payload["items"], strict=True))
+        ]
+    else:
+        payload = decision_router.ask_memory_curate(
+            state, model=args.model, transport=args.transport,
+            providers=(pinned,) if pinned else None,
+        )
+        judged = [(decision_id, state, payload)]
+
+    if args.log:
+        for item_id, item_state, item in judged:
+            _log_answers(args, item_id, item_state, questions, item)
+
+    _emit(payload)
+    if payload["status"] != decision_router.STATUS_OK:
+        return _fail(payload["note"])
     return 0
 
 
@@ -303,6 +369,12 @@ def build_parser() -> argparse.ArgumentParser:
         target = sub.add_parser(name, help=f"{verb.summary} ({verb.state_help})")
         _add_common(target)
         target.set_defaults(confidence_floor=verb.confidence_floor)
+        if name == decision_router.CURATE_VERB:
+            target.add_argument(
+                "--batch",
+                action="store_true",
+                help="the state is a JSON list; judge each entry and keep the order",
+            )
 
     sweep = sub.add_parser("sweep", help="classify pieces into a where-to-look list")
     sweep.add_argument("--bank", required=True, help="question bank JSON file")
@@ -329,6 +401,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         questions = jev_verbs.VERBS[args.verb].question_set()
 
+    if args.verb == decision_router.CURATE_VERB:
+        return _run_curate(args, questions)
     return _run_ask(args, questions)
 
 

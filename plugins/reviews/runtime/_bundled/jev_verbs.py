@@ -3,8 +3,8 @@
 # source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/jev_verbs.py
-# source-sha256: 318ff5d083d2deec4cc83a0da82def54bde7e8e750e032c9ac3e375bce0af137
-# output-sha256: 318ff5d083d2deec4cc83a0da82def54bde7e8e750e032c9ac3e375bce0af137
+# source-sha256: 23642d5a2b6eb499669979243a614250f7ad929f01ec50958a50bc0868c9bfd6
+# output-sha256: 23642d5a2b6eb499669979243a614250f7ad929f01ec50958a50bc0868c9bfd6
 # --- end generated bundle stamp ---
 """The named-verb registry (plan U5, requirement R14).
 
@@ -76,6 +76,21 @@ JOURNAL_POLICY = (
     "test additions, prose edits, and fixes whose cause the diff states plainly."
 )
 
+# What earns a place in long-term memory, and which text may be submitted for that judgment
+# (issue #440, decision D1; typesafe.md section 1).  The data sentences tell a model what it is
+# reading.  They enforce nothing: redaction happens in ``prepare_state``, and only the caller can
+# know that a summary is Personal and is not a transcript.
+MEMORY_CURATION_POLICY = (
+    "The state holds a redacted summary of one takeaway from a Personal agent session or trace. "
+    "A takeaway is durable when a later, unrelated session would work better for knowing it: a "
+    "preference the operator stated, a design decision and its reason, the root cause of a "
+    "failure and what fixed it, or a standing constraint of a repository, host or tool. It is "
+    "not durable when it only reports one moment: command output, build or test results, "
+    "progress updates, greetings, or a next step that will soon be done. Raw transcripts, "
+    "credentials, customer data, and text from the Job area or the work laptop are never "
+    "durable, whatever they say."
+)
+
 
 @dataclass(frozen=True)
 class Verb:
@@ -87,8 +102,9 @@ class Verb:
     questions: dict[str, Any] = field(default_factory=dict)
     confidence_floor: float = 0.6
     #: The confidence at or above which a caller may act on the answer without asking, or
-    #: ``None`` when no answer of this verb is ever automatic.  Only the ``tier`` verb sets it,
-    #: and only for a raise (typesafe.md house rule 10, amended 2026-10-04).
+    #: ``None`` when no answer of this verb is ever automatic.  The ``tier`` verb sets it, only
+    #: for a raise (typesafe.md house rule 10, amended 2026-10-04), and ``memory-curate`` sets
+    #: it, only for dropping noise on one provider's word.
     auto_floor: float | None = None
 
     def question_set(self) -> dict[str, Any]:
@@ -511,6 +527,45 @@ VERBS: dict[str, Verb] = {
             )
         },
     ),
+    # Whether a takeaway belongs in long-term memory. decision_router reads these keys:
+    # ``curate_verdict`` turns the answers into promote, hold or drop, and a yes/no answer here
+    # counts as yes from a probability of 0.50, not from the confidence floor.
+    "memory-curate": Verb(
+        name="memory-curate",
+        summary="Whether a session takeaway is worth keeping in long-term memory",
+        state_help=(
+            'the redacted Personal takeaway and any related memories, as {"takeaway": "...", '
+            '"prior": ["..."]}; prior is optional'
+        ),
+        # Below 0.60 the takeaway is held. At 0.80 one provider's word is enough to drop noise.
+        confidence_floor=0.60,
+        auto_floor=0.80,
+        questions={
+            "durable_worthy": _noul(
+                "Is `takeaway` durable enough to keep in long-term memory?",
+                MEMORY_CURATION_POLICY,
+            ),
+            "contradicts_prior": _noul(
+                "Does `takeaway` contradict a memory listed in `prior`? Answer no when `prior` "
+                "is absent or empty."
+            ),
+            "memory_class": _choice(
+                "Which kind of memory is `takeaway`?",
+                {
+                    "operator_preference": "how the operator wants work done, as they stated it",
+                    "architecture_decision": "a design choice that was made, with its reason",
+                    "root_cause_fix": "why something failed, and the change that fixed it",
+                    "repo_constraint": (
+                        "a standing rule or limit of a repository, host, service or tool"
+                    ),
+                    "ephemeral_noise": (
+                        "command output, status chatter, or anything true only for the moment"
+                    ),
+                },
+                MEMORY_CURATION_POLICY,
+            ),
+        },
+    ),
 }
 
 
@@ -521,6 +576,7 @@ def verb_names() -> tuple[str, ...]:
 __all__: Sequence[str] = (
     "APPROVAL_BOUNDARY_POLICY",
     "JOURNAL_POLICY",
+    "MEMORY_CURATION_POLICY",
     "TIER_POLICY",
     "VERBS",
     "Verb",

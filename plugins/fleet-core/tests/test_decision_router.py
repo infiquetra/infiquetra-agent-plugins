@@ -123,7 +123,7 @@ def run(verb: str, net: Net, *, state: Any = None, keys: tuple[str, ...] = (), *
 
 STRUCTURED = {
     "triage", "tier", "risk-tier", "issue-flags", "qa-strategies", "lenses", "consequence",
-    "handoff-check",
+    "handoff-check", "memory-curate",
 }
 HIGH_VOLUME = {
     "journal-nudge", "journal-route", "bucket", "dedupe", "status", "roster-check", "sweep",
@@ -133,10 +133,13 @@ HIGH_VOLUME = {
 def test_verb_strength_routing_below_080_second_opinion_and_below_060_operator_escalation() -> None:
     # Every verb is routed, and each goes to the provider matched to it.
     assert set(router.ROUTES) == set(router.jev_verbs.verb_names()) | {"sweep"}
-    assert len(router.jev_verbs.verb_names()) == 16
+    assert len(router.jev_verbs.verb_names()) == 17
     one = {"q": {"type": "noul", "instructions": "Is it?"}}
     for verb in router.ROUTES:
-        net = Net()
+        # memory-curate asks twice about an operator preference, which is the first
+        # option the fake would pick.
+        dull = {"memory_class": "architecture_decision"}
+        net = Net(fastino=dull) if verb == "memory-curate" else Net()
         result = run(verb, net, questions=one if verb == "sweep" else None)
         expected = (
             "fastino" if verb in STRUCTURED else "typesafe" if verb in HIGH_VOLUME else "liquid"
