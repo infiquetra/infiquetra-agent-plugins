@@ -24,8 +24,8 @@ carries the credential -- it lives only in a request header -- so the dry run is
 safe to print and to paste into an issue.
 
 ``jev memory-curate`` adds the promote, hold or drop verdict to its output, and
-``--batch`` takes a JSON list of states.  A usage error exits 2 there, as it does
-for ``sweep``; for the other verbs it exits 1.
+``--batch`` takes a JSON list of states.  State that is not JSON, and flags that do
+not go together, exit 2 there; for the other verbs they exit 1.
 """
 
 from __future__ import annotations
@@ -80,7 +80,12 @@ def _fail(message: str, code: int = 1) -> int:
     return code
 
 
-def _load_state(args: argparse.Namespace) -> object:
+def _refuse_constant(name: str) -> object:
+    raise ValueError(f"{name} is not a JSON value")
+
+
+def _load_state(args: argparse.Namespace, *, strict: bool = False) -> object:
+    """``strict`` refuses ``NaN`` and the infinities, which Python reads and JSON does not have."""
     if args.state is not None and args.state_file is not None:
         raise ValueError("pass either --state or --state-file, not both")
     if args.state_file is not None:
@@ -93,8 +98,8 @@ def _load_state(args: argparse.Namespace) -> object:
     else:
         raise ValueError("a state is required; pass --state or --state-file")
     try:
-        return json.loads(raw)
-    except json.JSONDecodeError as exc:
+        return json.loads(raw, parse_constant=_refuse_constant if strict else None)
+    except ValueError as exc:
         source = "--state-file" if args.state_file else "--state"
         raise ValueError(f"{source} is not valid JSON: {exc}") from None
 
@@ -252,12 +257,12 @@ def _run_ask(args: argparse.Namespace, questions: dict[str, object]) -> int:
 
 
 def _run_curate(args: argparse.Namespace, questions: dict[str, object]) -> int:
-    """Exit 2 on a usage error, 1 when no provider judged a single takeaway, else 0.
+    """Exit 2 on state or flags it cannot use, 1 when nobody judged one takeaway, else 0.
 
     A batch exits 0 whatever its items say, because each one carries its own status.
     """
     try:
-        state = _load_state(args)
+        state = _load_state(args, strict=True)
         pinned = _pinned_provider(args)
         if args.batch and (pinned or args.dry_run):
             raise ValueError(

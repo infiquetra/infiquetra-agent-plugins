@@ -497,12 +497,136 @@ def test_memory_curate_batch_prefilter_routes_high_volume_sweeps_via_typesafe_je
     assert (json.loads(out)["status"], json.loads(out)["items"]) == ("ok", [])
     assert wire.sent == []
 
-    # State that is not JSON is a usage error, and no provider is called.
-    for argv in ((VERB, "--state", "{not json"), (VERB, "--batch", "--state", "[{")):
+    # State that is not JSON is a usage error, and no provider is called. Python's decoder
+    # accepts the last three constants, and JSON does not have them.
+    constants = tmp_path / "constants.json"
+    constants.write_text('[{"takeaway": "x", "prior": [-Infinity]}]', encoding="utf-8")
+    for argv in (
+        (VERB, "--state", "{not json"),
+        (VERB, "--batch", "--state", "[{"),
+        (VERB, "--state", '{"takeaway":NaN}'),
+        (VERB, "--batch", "--state", '[{"takeaway":Infinity}]'),
+        (VERB, "--batch", "--state-file", str(constants)),
+    ):
         code, out, err = cli(capsys, *argv)
         assert (code, out) == (2, ""), argv
         assert "not valid JSON" in err
     assert wire.sent == []
+
+
+@pytest.mark.parametrize(
+    ("screen", "disputed"),
+    [
+        (
+            say(durable=0.15, memory_class="ephemeral_noise", class_confidence=0.75),
+            ["durable_worthy", "memory_class"],
+        ),
+        (
+            say(durable=0.03, memory_class="ephemeral_noise", contradicts=0.40),
+            ["durable_worthy", "memory_class"],
+        ),
+        (say(contradicts=0.97), ["contradicts_prior"]),
+    ],
+    ids=["not durable", "not durable, possible contradiction", "durable, contradiction"],
+)
+def test_memory_curate_batch_holds_an_item_whose_screening_answer_conflicts(
+    wire: Wire, capsys: pytest.CaptureFixture[str], screen: dict[str, Any], disputed: list[str]
+) -> None:
+    state = {"takeaway": "The router fails closed when no provider answers."}
+
+    def check(batch: dict[str, Any]) -> None:
+        (item,) = batch["items"]
+        assert verdict(item) == expected(
+            "below_confidence_floor", "architecture_decision", 0.94, FASTINO_MODEL
+        )
+        assert (item["disagreed"], item["escalate_to_operator"]) == (True, True)
+        assert item["disagreements"] == disputed
+        assert wire.providers() == ["typesafe", "fastino"]
+
+    # Fastino alone is confident enough to promote, and TypeSafe said otherwise.
+    wire.reset(typesafe=screen, fastino=say())
+    check(router.ask_batch(VERB, [state]))
+    wire.sent.clear()
+    code, out, err = cli(capsys, VERB, "--batch", "--state", json.dumps([state]))
+    assert code == 0, err
+    check(json.loads(out))
+
+    # A second provider that sides with Fastino settles it, two against one.
+    sure = say(memory_class="operator_preference")
+    wire.reset(typesafe=screen, fastino=sure, liquid=sure)
+    (item,) = router.ask_batch(VERB, [state])["items"]
+    assert (item["promote"], item["disagreed"]) == (True, False)
+
+    # A screening answer with nothing in it for a question is not a conflict.
+    wire.reset(typesafe=say(omit=tuple(disputed)), fastino=say())
+    (item,) = router.ask_batch(VERB, [state])["items"]
+    assert (item["promote"], item["disagreed"]) == (True, False)
+
+
+@pytest.mark.parametrize(
+    ("state", "lost"),
+    [
+        ({"takeaway": f"{'a ' * 30_000}LOST-MARKER{' b' * 30_000}"}, "LOST-MARKER"),
+        (
+            {
+                "takeaway": "Deploys run on Fridays.",
+                "prior": [f"Memory {n}. {'c ' * 90}" for n in range(900)]
+                + ["LOST-MARKER: deploys never run on Fridays."],
+            },
+            "LOST-MARKER",
+        ),
+    ],
+    ids=["takeaway over 100 KB", "prior list elided"],
+)
+def test_memory_curate_holds_a_takeaway_no_provider_saw_in_full(
+    wire: Wire,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    state: dict[str, Any],
+    lost: str,
+) -> None:
+    assert len(json.dumps(state)) > 100_000
+    one, many = tmp_path / "one.json", tmp_path / "many.json"
+    one.write_text(json.dumps(state), encoding="utf-8")
+    many.write_text(json.dumps([state]), encoding="utf-8")
+
+    # A confident yes is held, and so is a confident no: neither judged the whole text.
+    for reply in (say(), NOISE):
+        wire.reset(typesafe=reply, fastino=reply, liquid=reply)
+        results = [curate(state), *router.ask_batch(VERB, [state])["items"]]
+        code, out, err = cli(capsys, VERB, "--state-file", str(one))
+        assert code == 0, err
+        results.append(json.loads(out))
+        code, out, err = cli(capsys, VERB, "--batch", "--state-file", str(many))
+        assert code == 0, err
+        results.extend(json.loads(out)["items"])
+        assert len(results) == 4
+        for result in results:
+            assert (result["promote"], result["disposition"]) == (False, "below_confidence_floor")
+            assert result["truncation"]
+        assert wire.sent and not any(lost in body for _provider, body in wire.sent)
+
+
+def test_memory_curate_counts_shortening_only_for_a_provider_that_answered() -> None:
+    def judged(*attempts: Any) -> str:
+        result = router.RouterResult(
+            verb=VERB, status="ok", model=FASTINO_MODEL, answers=say(),
+            combined_confidence=0.9, attempts=attempts,
+        )
+        return router.curate_verdict(result)["disposition"]
+
+    def attempt(role: str, *, ok: bool = True, cut: bool = False) -> Any:
+        return router.Attempt(
+            provider="fastino", role=role, ok=ok, status="ok" if ok else "error",
+            truncation=("abridge_long_strings",) if cut else (),
+        )
+
+    assert judged(attempt("primary")) == "promote"
+    for role in ("primary", "failover"):
+        assert judged(attempt(role, cut=True)) == "below_confidence_floor"
+    for role in ("second_opinion", "prefilter"):
+        assert judged(attempt("primary"), attempt(role, cut=True)) == "below_confidence_floor"
+        assert judged(attempt("primary"), attempt(role, ok=False, cut=True)) == "promote"
 
 
 @pytest.mark.parametrize("cause", ["every provider 503", "no provider configured"])

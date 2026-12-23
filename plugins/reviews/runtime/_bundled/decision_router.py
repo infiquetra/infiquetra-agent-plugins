@@ -3,8 +3,8 @@
 # source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/decision_router.py
-# source-sha256: 06a7178014f5ed3e76990c93c331d1490a681ccf4bd97d10131088542e196937
-# output-sha256: 06a7178014f5ed3e76990c93c331d1490a681ccf4bd97d10131088542e196937
+# source-sha256: 3b8723214ee91d18c4aa4d3dbb2caf35bb3a489430ba61e44e63da949c7b47c5
+# output-sha256: 3b8723214ee91d18c4aa4d3dbb2caf35bb3a489430ba61e44e63da949c7b47c5
 # --- end generated bundle stamp ---
 """Route each judgment verb across three System One providers (issue #438).
 
@@ -1102,9 +1102,9 @@ def curate_verdict(result: RouterResult, headless: bool = True) -> dict[str, Any
 
     1. No provider answered: ``router_unavailable``.
     2. An answer is missing, the providers disagree, a required second opinion
-       could not be had, or the confidence is missing or below 0.60:
-       ``below_confidence_floor``. The takeaway is held, even when the first
-       provider called it noise.
+       could not be had, the confidence is missing or below 0.60, or a provider
+       that answered was sent a shortened state: ``below_confidence_floor``. The
+       takeaway is held, even when the first provider called it noise.
     3. Not durable, or classed as noise: ``ephemeral_noise``.
     4. Otherwise ``promote``, the only rule that sets ``promote`` to true.
 
@@ -1135,6 +1135,8 @@ def curate_verdict(result: RouterResult, headless: bool = True) -> dict[str, Any
         or confidence < OPERATOR_CONFIDENCE
         or result.disagreed
         or result.second_opinion_unavailable
+        # ``prepare_state`` shortens an oversized state, so nobody judged the whole of it.
+        or any(attempt.ok and attempt.truncation for attempt in result.attempts)
     ):
         disposition = DISPOSITION_HELD
     elif durable < CURATION_YES_PROBABILITY or memory_class == NOISE_CLASS:
@@ -1179,15 +1181,41 @@ def _settled_as_noise(result: RouterResult) -> bool:
     )
 
 
+def _screening_conflicts(screened: RouterResult, result: RouterResult) -> tuple[str, ...]:
+    """The questions on which the screening answer opposes a promotion by one provider.
+
+    When the cascade got a second opinion, two providers have already outvoted
+    the screen and it does not reopen the matter.
+    """
+    if not screened.ok or result.escalated or not curate_verdict(result)["promote"]:
+        return ()
+    return tuple(
+        key
+        for key, answer in result.answers.items()
+        if _value(screened.answers[key]) is not None
+        and not _arbitrate(
+            key, screened.answers[key], answer, threshold=CURATION_YES_PROBABILITY, widen=False
+        )[1]
+    )
+
+
 def _curate_item(state: Any, options: Mapping[str, Any]) -> dict[str, Any]:
     try:
-        result = ask(
+        screened = ask(
             CURATE_VERB, state, providers=(TYPESAFE,), second_opinion=False, **options
         )
-        if not _settled_as_noise(result):
-            screening = tuple(replace(a, role=ROLE_PREFILTER) for a in result.attempts)
+        result = screened
+        if not _settled_as_noise(screened):
+            screening = tuple(replace(a, role=ROLE_PREFILTER) for a in screened.attempts)
             result = ask(CURATE_VERB, state, **options)
             result = replace(result, attempts=(*screening, *result.attempts))
+            if conflicts := _screening_conflicts(screened, result):
+                result = replace(
+                    result,
+                    disagreed=True,
+                    escalate_to_operator=True,
+                    disagreements=(*result.disagreements, *conflicts),
+                )
     except Exception as exc:  # noqa: BLE001 - one bad item must not lose its siblings
         result = RouterResult(
             verb=CURATE_VERB,
@@ -1202,8 +1230,9 @@ def ask_batch(verb: str, states: Sequence[Any], **options: Any) -> dict[str, Any
 
     TypeSafe screens each state first. Noise it is at least 0.80 sure of is
     dropped with no further request. Everything else, including a state TypeSafe
-    could not judge, goes through the same cascade as :func:`ask_memory_curate`,
-    and nothing is promoted on the screening answer alone.
+    could not judge, goes through the same cascade as :func:`ask_memory_curate`.
+    When that cascade would promote on one provider's answer and the screening
+    answer opposes it, the item is held as a disagreement.
 
     The outer ``status`` says that the batch was processed. Each item carries its
     own, and an item that nobody could judge is ``router_unavailable`` without
