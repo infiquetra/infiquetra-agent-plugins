@@ -1,6 +1,6 @@
 {
   "_comment": "Vendored canonical project-to-repository mapping for the Infiquetra org (fallback #2 in _resolve_project_mappings). External $INFIQUETRA_SDLC_PATH/config/project-mappings.json takes precedence when present. Workflow names are NOT pinned here (#1020 U5): sdlc-schema.json boards.<key>.workflow is the single workflow authority.",
-  "_provenance": "Active repository routing for all 17 boards (#4 and #10–#25) from infiquetra/infiquetra-sdlc at 6f1908faf6476cf23542f0f2de5d3a351d4cfb27.",
+  "_provenance": "Active repository routing for all 18 boards (#4 and #10–#26) from infiquetra/infiquetra-sdlc at 09787614908c9862e583b93103f0511e70b98256.",
   "organization": "infiquetra",
   "projects": {
     "campps": {
@@ -48,8 +48,7 @@
         "team-norns",
         "team-mimir",
         "team-njord",
-        "team-heimdall",
-        "team-hermod"
+        "team-heimdall"
       ]
     },
     "argus": {
@@ -212,6 +211,15 @@
       "board_key": "galdris",
       "repositories": [
         "galdris"
+      ]
+    },
+    "quality-assurance": {
+      "number": 26,
+      "id": "PVT_kwDODdfJoc4Bv37V",
+      "name": "Quality Assurance",
+      "board_key": "quality-assurance",
+      "repositories": [
+        "team-hermod"
       ]
     }
   },

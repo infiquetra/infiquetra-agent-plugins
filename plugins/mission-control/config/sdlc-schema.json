@@ -1,5 +1,5 @@
 {
-  "schema_version": "2026-11-29",
+  "schema_version": "2026-12-15",
   "migration_notes": [
     "2026-06-13: Added additive saga_lifecycle block derived from the vendored saga-docs-model.yaml snapshot (plugin 0.21.0). At that migration, this was strictly additive and existing consumers (for example, wip_limits.olympus) were unchanged; superseded for Olympus routing by the 2026-06-17 retirement.",
     "2026-06-13.2: Merged hand-authored config/saga-lifecycle-extras.yaml (combinations, reset_edges, gate_classification, phase_board_map, phase_command_map) into the saga_lifecycle block. Strictly additive; snapshot-derived keys and existing consumers unchanged.",
@@ -36,7 +36,8 @@
     "2026-11-23: Registered the Infiquetra SDLC per-project GitHub Projects V2 board (Project #22, board_key infiquetra-sdlc) for infiquetra/infiquetra-sdlc, moving that repository from Agent Platform (Project #14). Infiquetra SDLC shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map. No top-level key is added or removed.",
     "2026-11-23.1: Registered the Voice Platform per-project GitHub Projects V2 board (Project #23, board_key voice-platform) for infiquetra/voice-forge and infiquetra/voice-forge-context-library, moving voice-forge from Home Lab (Project #15). Voice Platform shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map.",
     "2026-11-26: Registered the Eval Foundry per-project GitHub Projects V2 board (Project #24, board_key eval-foundry) across infiquetra/eval-foundry, infiquetra/campps-eval-corpus, infiquetra/argus-eval-corpus, and infiquetra/pip-eval-corpus. Eval Foundry shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map.",
-    "2026-11-29: Registered the Galdris per-project GitHub Projects V2 board (Project #25, board_key galdris) for infiquetra/galdris. Galdris shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map."
+    "2026-11-29: Registered the Galdris per-project GitHub Projects V2 board (Project #25, board_key galdris) for infiquetra/galdris. Galdris shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map.",
+    "2026-12-15: Registered the Quality Assurance per-project GitHub Projects V2 board (Project #26, board_key quality-assurance) for infiquetra/team-hermod, moving that repository from Infiquetra Company (Project #11). Quality Assurance shares workflows.stage_flow, the four-field contract (Stage, Status, Objective, Priority), dispatch_gates.rule.bound -> planning_to_active_readiness (inherited by contract), and saga_lifecycle.phase_board_map."
   ],
   "status": "active",
   "description": "Canonical Infiquetra SDLC board, team, routing, review, approval, and deployment-state schema. This file intentionally contains no live GitHub Projects field option IDs; tooling must resolve those from GitHub at runtime.",
@@ -274,6 +275,14 @@
       "owner": "operations",
       "workflow": "stage_flow",
       "live_creation": "created_2026-11-29_project_25"
+    },
+    "quality-assurance": {
+      "name": "Quality Assurance",
+      "status": "active",
+      "purpose": "Per-project execution board for the team-hermod quality assurance agent team",
+      "owner": "operations",
+      "workflow": "stage_flow",
+      "live_creation": "created_2026-12-15_project_26"
     }
   },
   "workflows": {
@@ -294,7 +303,7 @@
       "terminal_statuses": ["Ready to close"],
       "entry_option_rule": "The first name in each stage_statuses list is the entry option: defaulting there invents no recorded progress (R49). Ready for Active (Planning) and Ready to close (Verify/Retro) are terminal exceptions that preserve recorded progress.",
       "status_scoping": "A GitHub single-select field cannot scope options per stage, so each board's Status field carries the flat 26-option union and the per-stage sets are authoritative only here. No defensive mechanism blocks a manual out-of-stage choice (R42); consistency is descriptive.",
-      "canonical_for": ["campps", "sovereign-circuit", "company", "argus", "talaria", "agent-platform", "home-lab", "eve-mimir", "cognitive-ai-research", "ai-native-engine", "caliber", "infiquetra-website", "pip-learning-studio", "infiquetra-sdlc", "voice-platform", "eval-foundry", "galdris"]
+      "canonical_for": ["campps", "sovereign-circuit", "company", "argus", "talaria", "agent-platform", "home-lab", "eve-mimir", "cognitive-ai-research", "ai-native-engine", "caliber", "infiquetra-website", "pip-learning-studio", "infiquetra-sdlc", "voice-platform", "eval-foundry", "galdris", "quality-assurance"]
     },
     "campps_initiative": {
       "status": "retired_historical",
@@ -327,7 +336,8 @@
     "infiquetra-sdlc": ["Stage", "Status", "Objective", "Priority"],
     "voice-platform": ["Stage", "Status", "Objective", "Priority"],
     "eval-foundry": ["Stage", "Status", "Objective", "Priority"],
-    "galdris": ["Stage", "Status", "Objective", "Priority"]
+    "galdris": ["Stage", "Status", "Objective", "Priority"],
+    "quality-assurance": ["Stage", "Status", "Objective", "Priority"]
   },
   "work_hierarchy": {
     "source_note": "Canonical machine-readable hierarchy for the Objective, Outcome and Capability roles, plus the structural meaning of Component in the components block below. Component is NOT one of these roles and never was a legitimate one: it is an architectural and structural concept - a named part of a larger system - that an issue may name as scope metadata, never a dispatch role and never an issue type (E7, operator decision 2026-09-06, which closed the graduation hypothesis permanently and superseded the 2026-06-17 role-plus-field decision).",
@@ -491,7 +501,7 @@
     "rule": {
       "applies_to": "every board that uses workflows.stage_flow and dispatches Active work",
       "gate": "planning_to_active_readiness",
-      "bound": ["campps", "sovereign-circuit", "company", "argus", "talaria", "agent-platform", "home-lab", "eve-mimir", "cognitive-ai-research", "ai-native-engine", "caliber", "infiquetra-website", "pip-learning-studio", "infiquetra-sdlc", "voice-platform", "eval-foundry", "galdris"],
+      "bound": ["campps", "sovereign-circuit", "company", "argus", "talaria", "agent-platform", "home-lab", "eve-mimir", "cognitive-ai-research", "ai-native-engine", "caliber", "infiquetra-website", "pip-learning-studio", "infiquetra-sdlc", "voice-platform", "eval-foundry", "galdris", "quality-assurance"],
       "inherited_by_contract": true,
       "note": "adding a board binds it; no per-board policy"
     },
@@ -554,6 +564,9 @@
     "galdris": {
       "Active": ["dispatch_gates.planning_to_active_readiness"]
     },
+    "quality-assurance": {
+      "Active": ["dispatch_gates.planning_to_active_readiness"]
+    },
     "planning_to_active_readiness": {
       "rule_version": "2026-08-30",
       "source_note": "Hand-authored per the W3 plan (issue infiquetra/infiquetra-sdlc#84), generalized by operator decision E3 (2026-09-06), recorded in docs/engineering-journal/narratives/2026-09-06-sdlc-documentation-decision-record.md and landed by unit U6 of docs/plans/2026-09-07-sdlc-documentation-update-plan.md. The single organization-wide Planning-to-Active readiness rule (R14): operations.Active, asgard.Active and campps.Active all reference this one rule object rather than carrying per-team checklists, and no per-team checklist may be introduced to fill the gap. Which boards are bound is stated once in dispatch_gates.rule, not board by board: a board qualifies when it uses this schema's workflows.stage_flow vocabulary AND dispatches Active work, and inherited_by_contract means a future qualifying board is bound without a policy decision, a bespoke checklist, or any edit beyond joining that rule's bound list. Each board's creation-time Ready gate is a different gate at a different boundary and stays distinct. The one reference interpreter is tools/docs/planning_readiness.py; a consumer evaluates this block, never reimplements it.",
@@ -564,13 +577,13 @@
           "condition": "intended_outcome_understandable",
           "statement": "The intended outcome and acceptance expectations are understandable.",
           "evidence_fields": ["objective", "intent", "acceptance_criteria", "verification"],
-          "note": "All four are always-required core fields (issue_fields.required_matrix rules[0]); every conforming card carries them, so C1 evaluates on an ordinary item with nothing to ask."
+          "note": "All four are core fields (issue_fields.required_matrix rules[0]), so C1 evaluates on an ordinary item with nothing to ask. The matrix relaxes intent for a defect at low Risk, and C1 then does not demand it unless the card touches issue_fields.tier0_security_boundary_patterns."
         },
         "C2": {
           "condition": "dependencies_and_ownership_actionable",
           "statement": "Important dependencies and ownership are actionable.",
           "evidence_fields": ["context_library_links", "files_expected"],
-          "note": "context_library_links is required-or-the declared _none_ sentinel: the sentinel means knowingly none and satisfies C2, a card missing the field entirely does not. Ownership and dependency structure (assignee, parent/sub-issue links) come from the same issue fetch as the body."
+          "note": "context_library_links is required-or-the declared _none_ sentinel: the sentinel means knowingly none and satisfies C2, a card missing the field entirely does not. The matrix relaxes the field for a defect at low Risk, on the same terms as intent in C1. Ownership and dependency structure (assignee, parent/sub-issue links) come from the same issue fetch as the body."
         },
         "C3": {
           "condition": "design_decisions_settled",
@@ -2172,7 +2185,8 @@
         "infiquetra-sdlc": ["Intake"],
         "voice-platform": ["Intake"],
         "eval-foundry": ["Intake"],
-        "galdris": ["Intake"]
+        "galdris": ["Intake"],
+        "quality-assurance": ["Intake"]
       },
       "brainstorm": {
         "campps": ["Shaping"],
@@ -2191,7 +2205,8 @@
         "infiquetra-sdlc": ["Shaping"],
         "voice-platform": ["Shaping"],
         "eval-foundry": ["Shaping"],
-        "galdris": ["Shaping"]
+        "galdris": ["Shaping"],
+        "quality-assurance": ["Shaping"]
       },
       "plan": {
         "campps": ["Planning"],
@@ -2210,7 +2225,8 @@
         "infiquetra-sdlc": ["Planning"],
         "voice-platform": ["Planning"],
         "eval-foundry": ["Planning"],
-        "galdris": ["Planning"]
+        "galdris": ["Planning"],
+        "quality-assurance": ["Planning"]
       },
       "review": {
         "campps": ["Planning"],
@@ -2230,6 +2246,7 @@
         "voice-platform": ["Planning"],
         "eval-foundry": ["Planning"],
         "galdris": ["Planning"],
+        "quality-assurance": ["Planning"],
         "note": "The doc-review gate is the Planning->Active gate on all active boards (plan approved before work goes Active)."
       },
       "work": {
@@ -2250,6 +2267,7 @@
         "voice-platform": ["Active"],
         "eval-foundry": ["Active"],
         "galdris": ["Active"],
+        "quality-assurance": ["Active"],
         "note": "Work (with code-review at the PR boundary) runs in Active on all active boards."
       },
       "qa": {
@@ -2270,6 +2288,7 @@
         "voice-platform": ["Verify"],
         "eval-foundry": ["Verify"],
         "galdris": ["Verify"],
+        "quality-assurance": ["Verify"],
         "note": "Verify is entered when delivery succeeds, so a card whose stored phase is already qa can still be sitting in the Active column: the acceptance verdict is evaluated against the delivered outcome once the card is in Verify. The entry condition itself is defined once, in the verify_entry block of config/sdlc-schema.json, and is not restated here."
       },
       "retro": {
@@ -2290,6 +2309,7 @@
         "voice-platform": ["Retro"],
         "eval-foundry": ["Retro"],
         "galdris": ["Retro"],
+        "quality-assurance": ["Retro"],
         "note": "Learn (/retro) runs in the Retro Stage after verification closes."
       }
     },
@@ -2481,6 +2501,42 @@
         }
       },
       {
+        "key": "qa_directive",
+        "header": "QA Directive",
+        "required": false,
+        "qa_parsing": {
+          "modes": [
+            "hermod",
+            "self-verify",
+            "none"
+          ],
+          "none_marker": "_none_",
+          "environments": [
+            "nonprod",
+            "staging"
+          ],
+          "bench_tags": [
+            "env:utm-macos",
+            "env:ios-sim",
+            "env:ios-device",
+            "env:ipados-device",
+            "env:android-pixel",
+            "env:mac-safari",
+            "env:audio-mic",
+            "env:macos-intel",
+            "env:liquid-visual",
+            "env:web-box",
+            "env:linux-runner",
+            "env:aws-nonprod"
+          ]
+        },
+        "template": {
+          "id": "qa_directive",
+          "type": "textarea",
+          "description": "Optional QA routing, one `key: value` per line: mode (hermod, self-verify, none), environment (nonprod, staging), bench_tags (env:utm-macos, env:ios-sim, env:ios-device, env:ipados-device, env:android-pixel, env:mac-safari, env:audio-mic, env:macos-intel, env:liquid-visual, env:web-box, env:linux-runner, env:aws-nonprod), personas, journeys, regression_ring. Write `_none_` when no QA routing applies."
+        }
+      },
+      {
         "key": "acceptance_criteria",
         "header": "Acceptance criteria",
         "required": true,
@@ -2576,6 +2632,7 @@
           "stop_conditions",
           "context_library_links",
           "notes",
+          "qa_directive",
           "acceptance_criteria",
           "verification",
           "risk",
@@ -2614,7 +2671,7 @@
           "issue_type": "*",
           "risk": "*",
           "required": true,
-          "rationale": "Always-required core (context package R1/R3/R4): objective + intent + non_goals + files_expected + tests_required + acceptance_criteria + verification + context_library_links + risk are required for every hermes-task issue type at every Risk. context_library_links is required-or-`_none_`. risk is the field that supplies the tier the risk-conditional rules below key on (decision E1, 2026-09-06), so it is required at every tier and is never itself risk-conditional.",
+          "rationale": "Baseline core (context package R1/R3/R4): objective + intent + non_goals + files_expected + tests_required + acceptance_criteria + verification + context_library_links + risk are required for every hermes-task issue type at every Risk. context_library_links is required-or-`_none_`. risk is the field that supplies the tier the risk-conditional rules below key on (decision E1, 2026-09-06), so it is required at every tier and is never itself risk-conditional. The one exception is the Tier-0 rule for defect + low Risk below.",
           "source": "issue-context-package-requirements.md R1 (Intent), R3 (non-goals), R4 (context-links required-or-_none_); foundation REQUIRED_FIELDS; operator decision E1 (2026-09-06) for risk"
         },
         {
@@ -2623,12 +2680,13 @@
             "inputs",
             "stop_conditions",
             "lifecycle_origin",
-            "notes"
+            "notes",
+            "qa_directive"
           ],
           "issue_type": "*",
           "risk": "*",
           "required": false,
-          "rationale": "Baseline-optional: notes is free-form; failure_modes / inputs / stop_conditions are risk-conditional (a high-blast rule below flips them on); lifecycle_origin is auto-populated by the compile step (R10), never author-required.",
+          "rationale": "Baseline-optional: notes is free-form; qa_directive routes post-merge QA; failure_modes / inputs / stop_conditions are risk-conditional (a high-blast rule below flips them on); lifecycle_origin is auto-populated by the compile step (R10), never author-required.",
           "source": "issue-context-package-requirements.md R5-R7 (risk-conditional), R10 (Lifecycle Origin auto)"
         },
         {
@@ -2654,8 +2712,72 @@
           "required": true,
           "rationale": "Risk-conditional rigor scales to blast radius (completeness != maximalism): a failure-modes pre-mortem, an inputs inventory, and stop-conditions are required at high-blast Risk (very-high).",
           "source": "issue-context-package-requirements.md R5/R6/R7 (high-risk/high-blast); risk tiers from config/labels.json"
+        },
+        {
+          "fields": [
+            "intent",
+            "non_goals",
+            "tests_required",
+            "context_library_links"
+          ],
+          "issue_type": "defect",
+          "risk": "low",
+          "required": false,
+          "rationale": "Tier-0 fast track: a low-risk defect needs only objective, files_expected, acceptance_criteria, verification and risk. A card that touches the security boundary (tier0_security_boundary_patterns) does not get it.",
+          "source": "issue #234"
         }
       ]
-    }
+    },
+    "tier0_security_boundary_patterns": {
+      "auth_credentials": {
+        "pattern": "auth(?!or(?:s|ed|ing|ship|ity|ities|itative|itatively)?(?![a-z]))|oauth|token|key[-_ ]?chain|credential|(?<![a-z])creds(?-i:(?![a-z]))|(?<!by)(?<!com)pass[-_]?key(?!word|board)|fido|saml|kerberos|krb5|(?:open|touch|(?<!inter)(?<!sur)(?<!type)(?<!pre)face)(?: id(?-i:(?![a-zE]))|[-_]?id(?-i:(?!(?:le|eas?)(?![a-z])|(?:LE|EAS?)(?![A-Z])|enti(?!ty)|ENTI(?!TY)|[ex](?![a-z0-9])|[EX](?![A-Za-z0-9])|E(?=[A-Z][a-z]))))|(?<![a-z])(?:oidc|ldap)|(?-i:Oidc|Ldap|(?<![A-Z])(?:OIDC|LDAP)|(?:oidc|ldap)s?(?![a-z]))|(?:oidc|ldap)(?=client|callback|config|connect|provider|handler)|pass[-_]?(?:word|wd|code|phrase)|secret|revok|cookie|(?:api|private|access|signing|ssh)[-_ ]?key|code[-_ ]?sign|log[-_]?ins?(?-i:(?![a-z]))|(?<![a-z])sign[-_ ]?(?:in|on|up)(?-i:(?![a-z]))|(?-i:Sign(?:In|On|Up))|(?<![a-z])(?:jwt|sso|mfa|2fa|otp)s?(?-i:(?![a-z]))|(?<!process)(?<!meta)\\.env(?![a-z])|\\.pem(?![a-z])",
+        "flags": [
+          "IGNORECASE"
+        ],
+        "message": "authentication, credentials or secrets"
+      },
+      "iam_permissions": {
+        "pattern": "(?-i:(?<![A-Za-z])(?:iam|Iam|IAM)s?(?![a-z]))|(?-i:(?<=[a-z0-9])(?:Iam|IAM)s?(?![a-z]))|(?-i:IAM(?=[A-Z][a-z])|(?:AWS|GCP)IAM)|iam[-_]?(?:role|polic|user|group)|permission|(?<![a-z])perms?(?-i:(?![a-z]))|rbac|(?<![a-z])acls?(?-i:(?![a-z]))|(?<![a-z])grants?(?-i:(?![a-z]))|privilege|entitlement|sudo|chmod|chown|(?:assume|user|admin)[-_ ]?role|role[-_ ]?(?:polic|binding)|service[-_ ]?account|access[-_ ]?control|identity[-_ ]?(?:and[-_ ])?access",
+        "flags": [
+          "IGNORECASE"
+        ],
+        "message": "IAM, permissions or access control"
+      },
+      "billing_payment": {
+        "pattern": "billing|(?<![a-z])bills?(?-i:(?![a-z]))|(?<![a-z])pay(?-i:(?![a-z]))|(?-i:Pay(?![a-z]))|pay(?:ment|out|wall|roll|pal)|invoic|refund|chargeback|stripe(?!d)|pricing|purchas|subscri(?:ption|ber)|credit[-_ ]?card|(?<![a-z])charg(?:e|es|ed|ing)(?-i:(?![a-z]))|(?<!git )checkout",
+        "flags": [
+          "IGNORECASE"
+        ],
+        "message": "billing or payment"
+      },
+      "destructive_operations": {
+        "pattern": "destructive|destroy|delet|purge|truncat|migrat|decommission|rmtree|flush(?:all|db)|factory[-_ ]?reset|s3\\s+rm(?![a-z])|(?<![a-z])prun(?:e|es|ed|ing)(?-i:(?![a-z]))|(?-i:(?<![a-z])eras|Eras|ERAS)(?:e|ing|ure)|(?-i:(?<![sS])wipe|Wipe|WIPE)|(?<![a-z])drop(?:s|ped|ping)?(?![a-z])(?![-_ ]down)|drop[-_]?(?:table|database|db|schema|column|index|collection|bucket|user|all)|(?<![a-z])rm\\s+-[a-z]*[rf]|--force|--hard(?![a-z])|push\\s+-f(?![a-z])|force[-_ ]?(?:push|delete|remove)",
+        "flags": [
+          "IGNORECASE"
+        ],
+        "message": "destructive operations"
+      },
+      "production_configuration": {
+        "pattern": "(?-i:(?<![Nn][Oo][Nn])(?<![Nn][Oo][Nn][-_ ])(?:(?<!(?<![A-Za-z])[Rr]e)production|(?<!RE)(?:Production|PRODUCTION)))|(?-i:(?<![Nn][Oo][Nn])(?<![Nn][Oo][Nn][-_ ])(?:(?:prod|Prod)s?(?![a-z])|PRODS?(?![A-Za-z])))|(?<![a-z])prd(?-i:(?![a-z]))|(?<![a-z])(?:sk|pk|rk)_live|live[-_ ]?(?:key|mode|secret|environment|config)",
+        "flags": [
+          "IGNORECASE"
+        ],
+        "message": "production configuration"
+      }
+    },
+    "tier0_defect_required_fields": [
+      "objective",
+      "files_expected",
+      "acceptance_criteria",
+      "verification",
+      "risk"
+    ],
+    "tier0_defect_required_h3_headers": [
+      "Objective",
+      "Files expected to change",
+      "Acceptance criteria",
+      "Verification",
+      "Risk"
+    ]
   }
 }

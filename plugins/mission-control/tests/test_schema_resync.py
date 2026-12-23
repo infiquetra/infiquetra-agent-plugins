@@ -6,13 +6,16 @@ only. They do not call load_config or GitHub.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_PATH = PLUGIN_ROOT / "config" / "sdlc-schema.json"
 SCRIPTS_DIR = PLUGIN_ROOT / "scripts"
-EXPECTED_VERSION = "2026-11-29"
+EXPECTED_VERSION = "2026-12-15"
+# The file is vendored verbatim from infiquetra-sdlc 09787614, so its bytes are pinned.
+EXPECTED_SHA256 = "ce7ca73b43a4d02a559aa86a1f99ba5c8eb8658ae0b87eaf1a84e723700b4007"
 REMOVED_KEYS = ("wip_limits", "component_slices")
 
 
@@ -22,6 +25,7 @@ def test_t999_01_vendored_schema_version_is_current() -> None:
     text = SCHEMA_PATH.read_text(encoding="utf-8")
     assert EXPECTED_VERSION in text
     assert '"schema_version": "2026-08-29"' not in text
+    assert hashlib.sha256(SCHEMA_PATH.read_bytes()).hexdigest() == EXPECTED_SHA256
 
 
 def test_t999_02_no_production_reads_of_removed_keys() -> None:

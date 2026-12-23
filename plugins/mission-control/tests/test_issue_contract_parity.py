@@ -53,13 +53,14 @@ PARITY_PATH = VENDOR_DIR / "check_issue_contract_parity.py"
 # INDEPENDENT oracle: the sha256 of the vendored issue_contract_data.py, pinned
 # here as a literal. Update this DELIBERATELY when re-vendoring a new artifact
 # from infiquetra-sdlc -- a silent data+manifest edit cannot pass this.
-# Updated 2026-09-13 for the common Risk field (#1000 U2, SDLC commit 67845cd).
-EXPECTED_DATA_SHA256 = "de8c98c8ef16d2c5887bb9b1e48a807c0952e614ca2e97776fc3ad3dbd3f52e5"
+# Updated 2026-12-23 for the Tier-0 defect fast track, its security boundary and the
+# QA Directive (#439, SDLC commit 09787614).
+EXPECTED_DATA_SHA256 = "f195dc1e7affc76860b1a0fab71533ec3d7f62faf2d5ca526ac87797aa410b1c"
 # INDEPENDENT oracle for the vendored shim module (same discipline as the data
 # oracle above). Update DELIBERATELY when re-vendoring the shim from sdlc.
-# Updated 2026-09-13 for the common Risk field (#1000 U2, SDLC commit 67845cd;
-# the shim manifest is generated locally -- the source ships no shim sidecar).
-EXPECTED_SHIM_SHA256 = "0e853d5c3a8e36297e8ef0e48f58180bd3ab95373f5a6c969f40f9800c57aa80"
+# Updated 2026-12-23 with the data oracle (#439, SDLC commit 09787614; the shim
+# manifest is generated locally -- the source ships no shim sidecar).
+EXPECTED_SHIM_SHA256 = "adc17ae428ea982973c4ee19c075a1d16267628b03141c7e6ca30515978f386a"
 
 
 def _load_parity():
@@ -151,6 +152,7 @@ EXPECTED_FIELD_HEADERS = {
     "stop_conditions": "Stop conditions",
     "context_library_links": "Context library links",
     "notes": "Notes / conventions",
+    "qa_directive": "QA Directive",
     "acceptance_criteria": "Acceptance criteria",
     "verification": "Verification",
     "risk": "Risk",
@@ -191,6 +193,32 @@ def test_vendored_data_carries_risk_matrix() -> None:
     assert "acceptance_criteria" in namespace["EXECUTABLE_CHECKS"]
 
 
+def test_vendored_data_carries_the_security_boundary_and_qa_vocabulary() -> None:
+    """The boundary patterns and the QA vocabulary are data (KTD2). A lost category or
+    bench tag would weaken both gates without failing any algorithm test."""
+    namespace: dict = {}
+    exec(DATA_PATH.read_text(encoding="utf-8"), namespace)
+    assert len(namespace["FIELD_HEADERS"]) == 15
+    assert list(namespace["TIER0_SECURITY_BOUNDARY_PATTERNS"]) == [
+        "auth_credentials",
+        "iam_permissions",
+        "billing_payment",
+        "destructive_operations",
+        "production_configuration",
+    ]
+    assert namespace["TIER0_DEFECT_REQUIRED_FIELDS"] == (
+        "objective",
+        "files_expected",
+        "acceptance_criteria",
+        "verification",
+        "risk",
+    )
+    vocabulary = namespace["QA_PARSING"]["qa_directive"]
+    assert vocabulary["modes"] == ["hermod", "self-verify", "none"]
+    assert vocabulary["environments"] == ["nonprod", "staging"]
+    assert len(set(vocabulary["bench_tags"])) == len(vocabulary["bench_tags"]) == 12
+
+
 # The shim DATA surface the vendored shim must carry, pinned independently of the
 # round-trip. These are the names sdlc_manager.py's validate_card_body imports
 # (U4); a wrong header, a lost lowercased-placeholder, or a renamed regex const
@@ -215,6 +243,7 @@ EXPECTED_SHIM_OPTIONAL_H3 = (
     "Failure modes / pre-mortem",
     "Stop conditions",
     "Notes / conventions",
+    "QA Directive",
     "Lifecycle Origin",
 )
 EXPECTED_SHIM_PLACEHOLDER_LINES = (

@@ -11,6 +11,8 @@ shim compares against. DATA only -- the shim algorithm is never generated
 (KTD2). The shim is a pre-flight on the body alone (no Risk/type arg), so
 it enforces the always-required headers + the executable-acceptance check;
 the risk-conditional matrix is enforced by the authoritative home-lab gate.
+A defect at low Risk may use TIER0_DEFECT_REQUIRED_H3_HEADERS instead, only
+once TIER0_SECURITY_BOUNDARY_PATTERNS clears its text.
 """
 from __future__ import annotations
 
@@ -32,6 +34,7 @@ OPTIONAL_H3_HEADERS = (
     'Failure modes / pre-mortem',
     'Stop conditions',
     'Notes / conventions',
+    'QA Directive',
     'Lifecycle Origin',
 )
 
@@ -87,6 +90,72 @@ PLACEHOLDER_LINES = (
     '<!-- placeholder -->',
 )
 
+# field_key -> the QA Directive vocabulary: modes, the none marker,
+# environments and the canonical bench tags.
+QA_PARSING = {   'qa_directive': {   'modes': ['hermod', 'self-verify', 'none'],
+                        'none_marker': '_none_',
+                        'environments': ['nonprod', 'staging'],
+                        'bench_tags': [   'env:utm-macos',
+                                          'env:ios-sim',
+                                          'env:ios-device',
+                                          'env:ipados-device',
+                                          'env:android-pixel',
+                                          'env:mac-safari',
+                                          'env:audio-mic',
+                                          'env:macos-intel',
+                                          'env:liquid-visual',
+                                          'env:web-box',
+                                          'env:linux-runner',
+                                          'env:aws-nonprod']}}
+
+# category -> {pattern, flags, message}. A defect at low Risk that relies
+# on the fast track (any other baseline field missing) is refused when any
+# pattern matches any of the card's supplied text, title included.
+TIER0_SECURITY_BOUNDARY_PATTERNS = {
+    'auth_credentials': {
+        'pattern': 'auth(?!or(?:s|ed|ing|ship|ity|ities|itative|itatively)?(?![a-z]))|oauth|token|key[-_ ]?chain|credential|(?<![a-z])creds(?-i:(?![a-z]))|(?<!by)(?<!com)pass[-_]?key(?!word|board)|fido|saml|kerberos|krb5|(?:open|touch|(?<!inter)(?<!sur)(?<!type)(?<!pre)face)(?: id(?-i:(?![a-zE]))|[-_]?id(?-i:(?!(?:le|eas?)(?![a-z])|(?:LE|EAS?)(?![A-Z])|enti(?!ty)|ENTI(?!TY)|[ex](?![a-z0-9])|[EX](?![A-Za-z0-9])|E(?=[A-Z][a-z]))))|(?<![a-z])(?:oidc|ldap)|(?-i:Oidc|Ldap|(?<![A-Z])(?:OIDC|LDAP)|(?:oidc|ldap)s?(?![a-z]))|(?:oidc|ldap)(?=client|callback|config|connect|provider|handler)|pass[-_]?(?:word|wd|code|phrase)|secret|revok|cookie|(?:api|private|access|signing|ssh)[-_ ]?key|code[-_ ]?sign|log[-_]?ins?(?-i:(?![a-z]))|(?<![a-z])sign[-_ ]?(?:in|on|up)(?-i:(?![a-z]))|(?-i:Sign(?:In|On|Up))|(?<![a-z])(?:jwt|sso|mfa|2fa|otp)s?(?-i:(?![a-z]))|(?<!process)(?<!meta)\\.env(?![a-z])|\\.pem(?![a-z])',
+        'flags': ('IGNORECASE', ),
+        'message': 'authentication, credentials or secrets',
+    },
+    'iam_permissions': {
+        'pattern': '(?-i:(?<![A-Za-z])(?:iam|Iam|IAM)s?(?![a-z]))|(?-i:(?<=[a-z0-9])(?:Iam|IAM)s?(?![a-z]))|(?-i:IAM(?=[A-Z][a-z])|(?:AWS|GCP)IAM)|iam[-_]?(?:role|polic|user|group)|permission|(?<![a-z])perms?(?-i:(?![a-z]))|rbac|(?<![a-z])acls?(?-i:(?![a-z]))|(?<![a-z])grants?(?-i:(?![a-z]))|privilege|entitlement|sudo|chmod|chown|(?:assume|user|admin)[-_ ]?role|role[-_ ]?(?:polic|binding)|service[-_ ]?account|access[-_ ]?control|identity[-_ ]?(?:and[-_ ])?access',
+        'flags': ('IGNORECASE', ),
+        'message': 'IAM, permissions or access control',
+    },
+    'billing_payment': {
+        'pattern': 'billing|(?<![a-z])bills?(?-i:(?![a-z]))|(?<![a-z])pay(?-i:(?![a-z]))|(?-i:Pay(?![a-z]))|pay(?:ment|out|wall|roll|pal)|invoic|refund|chargeback|stripe(?!d)|pricing|purchas|subscri(?:ption|ber)|credit[-_ ]?card|(?<![a-z])charg(?:e|es|ed|ing)(?-i:(?![a-z]))|(?<!git )checkout',
+        'flags': ('IGNORECASE', ),
+        'message': 'billing or payment',
+    },
+    'destructive_operations': {
+        'pattern': 'destructive|destroy|delet|purge|truncat|migrat|decommission|rmtree|flush(?:all|db)|factory[-_ ]?reset|s3\\s+rm(?![a-z])|(?<![a-z])prun(?:e|es|ed|ing)(?-i:(?![a-z]))|(?-i:(?<![a-z])eras|Eras|ERAS)(?:e|ing|ure)|(?-i:(?<![sS])wipe|Wipe|WIPE)|(?<![a-z])drop(?:s|ped|ping)?(?![a-z])(?![-_ ]down)|drop[-_]?(?:table|database|db|schema|column|index|collection|bucket|user|all)|(?<![a-z])rm\\s+-[a-z]*[rf]|--force|--hard(?![a-z])|push\\s+-f(?![a-z])|force[-_ ]?(?:push|delete|remove)',
+        'flags': ('IGNORECASE', ),
+        'message': 'destructive operations',
+    },
+    'production_configuration': {
+        'pattern': '(?-i:(?<![Nn][Oo][Nn])(?<![Nn][Oo][Nn][-_ ])(?:(?<!(?<![A-Za-z])[Rr]e)production|(?<!RE)(?:Production|PRODUCTION)))|(?-i:(?<![Nn][Oo][Nn])(?<![Nn][Oo][Nn][-_ ])(?:(?:prod|Prod)s?(?![a-z])|PRODS?(?![A-Za-z])))|(?<![a-z])prd(?-i:(?![a-z]))|(?<![a-z])(?:sk|pk|rk)_live|live[-_ ]?(?:key|mode|secret|environment|config)',
+        'flags': ('IGNORECASE', ),
+        'message': 'production configuration',
+    },
+}
+
+# What a fast-track defect (issue type defect, Risk low) still needs.
+TIER0_DEFECT_REQUIRED_FIELDS = (
+    'objective',
+    'files_expected',
+    'acceptance_criteria',
+    'verification',
+    'risk',
+)
+
+TIER0_DEFECT_REQUIRED_H3_HEADERS = (
+    'Objective',
+    'Files expected to change',
+    'Acceptance criteria',
+    'Verification',
+    'Risk',
+)
+
 __all__ = [
     "REQUIRED_H3_HEADERS",
     "OPTIONAL_H3_HEADERS",
@@ -98,4 +167,8 @@ __all__ = [
     "SEMANTIC_CHECKS",
     "EXECUTABLE_CHECKS",
     "PLACEHOLDER_LINES",
+    "QA_PARSING",
+    "TIER0_SECURITY_BOUNDARY_PATTERNS",
+    "TIER0_DEFECT_REQUIRED_FIELDS",
+    "TIER0_DEFECT_REQUIRED_H3_HEADERS",
 ]

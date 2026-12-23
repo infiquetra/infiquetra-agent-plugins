@@ -52,6 +52,7 @@ def test_entrypoint_help_exits_zero_without_github_credentials(relative: str) ->
     [
         ("galdris", "galdris", "Galdris", 25),
         ("ai-research-lab", "cognitive-ai-research", "AI Research Lab", 17),
+        ("team-hermod", "quality-assurance", "Quality Assurance", 26),
     ],
 )
 def test_board_discovery_uses_the_vendored_registry(
@@ -79,7 +80,7 @@ def test_board_discovery_uses_the_vendored_registry(
     config = run("config", "show")
     assert isinstance(config, dict)
     projects = config["project_mappings"]["projects"]
-    assert {board["number"] for board in projects.values()} == {4, *range(10, 26)}
+    assert {board["number"] for board in projects.values()} == {4, *range(10, 27)}
     assert projects[board_key]["name"] == display_name
     assert run("flow", "discover-project", "--repo", repo) == [
         {"name": display_name, "number": project_number},

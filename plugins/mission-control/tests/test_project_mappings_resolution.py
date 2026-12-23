@@ -110,8 +110,8 @@ def test_returns_empty_dict_when_all_three_fail(tmp_path, fake_vendored_path) ->
 
 
 def test_project_mappings_match_canonical_infiquetra_sdlc_registry() -> None:
-    """The vendored project-mappings.json must declare the canonical 17-board
-    per-project state (#4 CAMPPS plus Projects #10-#25). Retired boards
+    """The vendored project-mappings.json must declare the canonical 18-board
+    per-project state (#4 CAMPPS plus Projects #10-#26). Retired boards
     (Mount Olympus #1, Asgard #2, Operations #3) must NOT appear as active
     projects, and each active repository maps to at most one project board."""
     vendored = sdlc_manager._VENDORED_PROJECT_MAPPINGS_PATH
@@ -141,6 +141,7 @@ def test_project_mappings_match_canonical_infiquetra_sdlc_registry() -> None:
         "voice-platform": 23,
         "eval-foundry": 24,
         "galdris": 25,
+        "quality-assurance": 26,
     }
     assert set(data["projects"].keys()) == set(expected_numbers.keys())
     seen_repos: set[str] = set()
@@ -154,11 +155,12 @@ def test_project_mappings_match_canonical_infiquetra_sdlc_registry() -> None:
         for repo in repos:
             assert sdlc_manager.get_projects_for_repo({"project_mappings": data}, repo) == [proj]
         seen_repos.update(repos)
-    # Pin the routing pairs from upstream 6f1908faf6476cf23542f0f2de5d3a351d4cfb27.
+    assert data["projects"]["quality-assurance"]["repositories"] == ["team-hermod"]
+    # Pin the routing pairs from upstream 09787614908c9862e583b93103f0511e70b98256.
     # Board counts alone cannot detect moving a repository to another valid board.
     routes = sorted((repo, p["number"]) for p in data["projects"].values() for repo in p["repositories"])
     assert hashlib.sha256(json.dumps(routes).encode()).hexdigest() == (
-        "5c542d2cb9ce2925bb4fc97e7fcbec2b809f9376a122435a4732ba80f788d416"
+        "ce7b7fd2c35e946694ca7ed0153b8db646ee6f89ffa22ea2ee2ad33582e529d9"
     )
 
 

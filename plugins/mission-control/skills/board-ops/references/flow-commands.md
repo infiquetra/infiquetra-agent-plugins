@@ -60,6 +60,11 @@ python3 scripts/sdlc_manager.py flow verify-label \
 # Pre-flight a card body against the card_validator schema
 python3 scripts/sdlc_manager.py flow validate-card --repo campps-platform --number 42
 
+# Print a card's QA Directive (mode: hermod) as a team-hermod intake brief.
+# Add --format json for the job payload. Files nothing.
+python3 scripts/sdlc_manager.py flow compile-qa-intake \
+  --repo campps-platform --number 42 --build 1a2b3c4
+
 # Open a repair window: adds the schema-declared `repair-window` label and
 # posts the FAILING result as the citation. --citation is required and must
 # be non-blank. Idempotent: a card already carrying the label is a no-op.
@@ -88,6 +93,7 @@ python3 scripts/sdlc_manager.py flow repair-window \
 | `unlink-sub-issue` | yes (verified issues + absent relationship returns 404 -> success) | Verifies both issues first; rejects PR-as-parent; propagates auth/rate-limit/server errors |
 | `verify-label` | yes (no-op if exists; create if 404) | Raises on auth/rate-limit/server errors (NOT silently treated as missing) |
 | `validate-card` | read-only | Exits non-zero if card body fails validation |
+| `compile-qa-intake` | read-only | Exits non-zero, with nothing on stdout, if the card fails validation, has no QA Directive with mode `hermod`, or would carry a secret |
 | `repair-window` | yes (open: label already present = no mutation, no second comment; close: label absent = no mutation, no second comment) | Refuses BEFORE any network call when `--citation` is missing/blank, or when the vendored schema does not declare a `marker_kind: label` repair-window marker, or when the marker's declared `marker_source` labels config does not define it. Never writes a project field. |
 
 ## Hard rules
@@ -118,7 +124,8 @@ pushing the card to `Ready for Planning` saves a round-trip.
 The card_validator schema is mirrored from
 `home-lab/ansible/roles/hermes_orchestrator/files/card_validator.py`. When
 that file's contract changes, update `validate_card_body` in
-`scripts/sdlc_manager.py` to match.
+`scripts/sdlc_manager.py` to match. The security-boundary and QA Directive checks
+are one block kept identical in that file and in `scripts/qa_directive.py`.
 
 ## Related
 

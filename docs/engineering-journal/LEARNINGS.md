@@ -1,5 +1,26 @@
 # Learnings - infiquetra-agent-plugins
 
+## 2026-12-23
+
+### When a section's value starts to decide the rules, a loose parser becomes a way around them
+
+**Evidence.** Issue #439. `_split_sections` in
+`plugins/mission-control/scripts/sdlc_manager.py` treated every `### ` line as a heading,
+including lines inside a fenced code example. Home-lab's validator already skipped fences.
+`test_a_fenced_example_heading_is_not_a_section` covers the fix.
+
+**Mechanism.** Before this change every card needed the same nine sections, so a stray
+heading inside an example rarely mattered. The new contract reads the tier from the body's
+`### Risk` section and asks a low-risk defect for less. An example showing `### Risk` and
+`low`, placed after a card's own `medium`, would have replaced it and opened the short form.
+
+**What helped.** Hand-written cases compared only the inputs someone had thought of. A
+throwaway script that built 132,059 random cards, with fences, Windows line endings, odd
+heading case and conflicting labels, found no disagreement between the two validators
+once both split sections the same way.
+
+**Generalizable rule.** Before a parsed value is allowed to relax a check, give every parser of that value the same rules, and compare them on random input as well as on chosen cases.
+
 ## 2026-12-22
 
 ### A model's product name is not the name its endpoint accepts

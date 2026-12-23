@@ -3734,6 +3734,261 @@
       "number": 21,
       "title": "Pip Learning Studio"
     },
+    "quality-assurance": {
+      "fields": {
+        "Assignees": {
+          "dataType": "ASSIGNEES",
+          "id": "PVTF_lADODdfJoc4Bv37Vzht2ddI",
+          "name": "Assignees"
+        },
+        "Closed": {
+          "dataType": "CLOSED",
+          "id": "PVTF_lADODdfJoc4Bv37Vzht2dd4",
+          "name": "Closed"
+        },
+        "Created": {
+          "dataType": "CREATED",
+          "id": "PVTF_lADODdfJoc4Bv37Vzht2ddw",
+          "name": "Created"
+        },
+        "Labels": {
+          "dataType": "LABELS",
+          "id": "PVTF_lADODdfJoc4Bv37Vzht2ddQ",
+          "name": "Labels"
+        },
+        "Linked pull requests": {
+          "dataType": "LINKED_PULL_REQUESTS",
+          "id": "PVTF_lADODdfJoc4Bv37Vzht2ddU",
+          "name": "Linked pull requests"
+        },
+        "Milestone": {
+          "dataType": "MILESTONE",
+          "id": "PVTF_lADODdfJoc4Bv37Vzht2ddY",
+          "name": "Milestone"
+        },
+        "Objective": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bv37Vzht2dqw",
+          "name": "Objective",
+          "options": [
+            {
+              "id": "c3418703",
+              "name": "autonomous-qa-core"
+            },
+            {
+              "id": "1c354b5f",
+              "name": "grok-decommission-cutover"
+            },
+            {
+              "id": "4a633899",
+              "name": "multi-surface-harnesses"
+            },
+            {
+              "id": "9a972865",
+              "name": "portfolio-qa-onboarding"
+            }
+          ]
+        },
+        "Parent issue": {
+          "dataType": "PARENT_ISSUE",
+          "id": "PVTF_lADODdfJoc4Bv37Vzht2ddo",
+          "name": "Parent issue"
+        },
+        "Priority": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bv37Vzht2deE",
+          "name": "Priority",
+          "options": [
+            {
+              "id": "add445df",
+              "name": "P0"
+            },
+            {
+              "id": "0997a720",
+              "name": "P1"
+            },
+            {
+              "id": "856c6cd9",
+              "name": "P2"
+            },
+            {
+              "id": "3fb9869c",
+              "name": "P3"
+            }
+          ]
+        },
+        "Repository": {
+          "dataType": "REPOSITORY",
+          "id": "PVTF_lADODdfJoc4Bv37Vzht2ddc",
+          "name": "Repository"
+        },
+        "Reviewers": {
+          "dataType": "REVIEWERS",
+          "id": "PVTF_lADODdfJoc4Bv37Vzht2ddk",
+          "name": "Reviewers"
+        },
+        "Stage": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bv37Vzht2dd8",
+          "name": "Stage",
+          "options": [
+            {
+              "id": "779832e4",
+              "name": "Active"
+            },
+            {
+              "id": "54c3ba79",
+              "name": "Intake"
+            },
+            {
+              "id": "d4a17b66",
+              "name": "Planning"
+            },
+            {
+              "id": "ce36a090",
+              "name": "Retro"
+            },
+            {
+              "id": "7248adf8",
+              "name": "Shaping"
+            },
+            {
+              "id": "46255ad2",
+              "name": "Verify"
+            }
+          ]
+        },
+        "Status": {
+          "dataType": "",
+          "id": "PVTSSF_lADODdfJoc4Bv37Vzht2ddM",
+          "name": "Status",
+          "options": [
+            {
+              "id": "30bb1127",
+              "name": "Awaiting operator input"
+            },
+            {
+              "id": "a2fd26c8",
+              "name": "Awaiting verification"
+            },
+            {
+              "id": "a1e0e126",
+              "name": "Backlog"
+            },
+            {
+              "id": "105076b6",
+              "name": "Blocked"
+            },
+            {
+              "id": "711d3c78",
+              "name": "Capturing"
+            },
+            {
+              "id": "d0947f64",
+              "name": "Capturing learnings"
+            },
+            {
+              "id": "be830e34",
+              "name": "Closeout"
+            },
+            {
+              "id": "81fe31e4",
+              "name": "Code review"
+            },
+            {
+              "id": "4b750190",
+              "name": "Defining requirements"
+            },
+            {
+              "id": "495bbaa4",
+              "name": "Deploying to non-production"
+            },
+            {
+              "id": "a67db2e4",
+              "name": "Design review"
+            },
+            {
+              "id": "22ae669f",
+              "name": "Designing"
+            },
+            {
+              "id": "842312b4",
+              "name": "Discovering"
+            },
+            {
+              "id": "337ec396",
+              "name": "Execution planning"
+            },
+            {
+              "id": "d7d56013",
+              "name": "Gathering evidence"
+            },
+            {
+              "id": "87b08535",
+              "name": "Implementing"
+            },
+            {
+              "id": "fdf376cf",
+              "name": "Integrating"
+            },
+            {
+              "id": "317599fc",
+              "name": "Needs clarification"
+            },
+            {
+              "id": "b582aca3",
+              "name": "Ready for Active"
+            },
+            {
+              "id": "5c7d7906",
+              "name": "Ready for Planning"
+            },
+            {
+              "id": "acb4a325",
+              "name": "Ready to close"
+            },
+            {
+              "id": "624a7d96",
+              "name": "Ready to merge"
+            },
+            {
+              "id": "a252be74",
+              "name": "Repairing"
+            },
+            {
+              "id": "423fedb3",
+              "name": "Triage"
+            },
+            {
+              "id": "25ababa8",
+              "name": "Verification failed"
+            },
+            {
+              "id": "4dd0e7fe",
+              "name": "Verifying"
+            }
+          ]
+        },
+        "Sub-issues progress": {
+          "dataType": "SUB_ISSUES_PROGRESS",
+          "id": "PVTF_lADODdfJoc4Bv37Vzht2dds",
+          "name": "Sub-issues progress"
+        },
+        "Title": {
+          "dataType": "TITLE",
+          "id": "PVTF_lADODdfJoc4Bv37Vzht2ddE",
+          "name": "Title"
+        },
+        "Updated": {
+          "dataType": "UPDATED",
+          "id": "PVTF_lADODdfJoc4Bv37Vzht2dd0",
+          "name": "Updated"
+        }
+      },
+      "id": "PVT_kwDODdfJoc4Bv37V",
+      "number": 26,
+      "title": "Quality Assurance"
+    },
     "sovereign-circuit": {
       "fields": {
         "Assignees": {

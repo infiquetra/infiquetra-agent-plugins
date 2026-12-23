@@ -188,7 +188,7 @@ def test_asgard_campps_model_retires_olympus_as_active_target() -> None:
     schema = json.loads(_read(PLUGIN_ROOT / "config/sdlc-schema.json"))
     roles = schema["work_hierarchy"]["roles"]
 
-    assert schema["schema_version"] == "2026-11-29"
+    assert schema["schema_version"] == "2026-12-15"
     assert roles["objective"]["project_view_group_by"] == "Objective"
     assert roles["outcome"]["required_by_default"] is False
     assert roles["capability"]["default_parent_role"] is None

@@ -1,0 +1,343 @@
+{
+  "$defs": {
+    "JobType": {
+      "enum": [
+        "engagement",
+        "e2e",
+        "security-privacy",
+        "retest"
+      ],
+      "title": "JobType",
+      "type": "string"
+    }
+  },
+  "description": "A QA request. Mirrors the issue forms; see docs/intake/job-payload.schema.json.",
+  "properties": {
+    "type": {
+      "$ref": "#/$defs/JobType"
+    },
+    "title": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "system": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "System",
+      "type": "string"
+    },
+    "environment": {
+      "enum": [
+        "nonprod",
+        "staging"
+      ],
+      "title": "Environment",
+      "type": "string"
+    },
+    "urls": {
+      "items": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Urls",
+      "type": "array"
+    },
+    "priority": {
+      "default": "P2",
+      "enum": [
+        "P0",
+        "P1",
+        "P2",
+        "P3"
+      ],
+      "title": "Priority",
+      "type": "string"
+    },
+    "requester": {
+      "description": "Human handle or name of the sending system/agent",
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Requester",
+      "type": "string"
+    },
+    "idempotency_key": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 8,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Idempotency Key"
+    },
+    "desired_outcomes": {
+      "items": {
+        "maxLength": 8000,
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Desired Outcomes",
+      "type": "array"
+    },
+    "personas": {
+      "items": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 30,
+      "title": "Personas",
+      "type": "array"
+    },
+    "tracks": {
+      "items": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Tracks",
+      "type": "array"
+    },
+    "in_scope": {
+      "anyOf": [
+        {
+          "maxLength": 8000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "In Scope"
+    },
+    "out_of_scope": {
+      "anyOf": [
+        {
+          "maxLength": 8000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Out Of Scope"
+    },
+    "acceptance_bar": {
+      "anyOf": [
+        {
+          "maxLength": 8000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Acceptance Bar"
+    },
+    "deadline": {
+      "anyOf": [
+        {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Deadline"
+    },
+    "build": {
+      "anyOf": [
+        {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Build"
+    },
+    "spec_links": {
+      "items": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 30,
+      "title": "Spec Links",
+      "type": "array"
+    },
+    "findings_repo": {
+      "anyOf": [
+        {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Findings Repo"
+    },
+    "notes": {
+      "anyOf": [
+        {
+          "maxLength": 8000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Notes"
+    },
+    "bench_tags": {
+      "description": "Canonical bench tags (docs/intake/verify-handoff-contract.md section 3)",
+      "items": {
+        "enum": [
+          "env:utm-macos",
+          "env:ios-sim",
+          "env:ios-device",
+          "env:ipados-device",
+          "env:android-pixel",
+          "env:mac-safari",
+          "env:audio-mic",
+          "env:macos-intel",
+          "env:liquid-visual",
+          "env:web-box",
+          "env:linux-runner",
+          "env:aws-nonprod"
+        ],
+        "type": "string"
+      },
+      "title": "Bench Tags",
+      "type": "array",
+      "uniqueItems": true
+    },
+    "deliverable": {
+      "anyOf": [
+        {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Deliverable"
+    },
+    "target_issues": {
+      "items": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Target Issues",
+      "type": "array"
+    },
+    "target_hosts": {
+      "items": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Target Hosts",
+      "type": "array"
+    },
+    "data_sensitivity": {
+      "anyOf": [
+        {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Data Sensitivity"
+    },
+    "exclusions": {
+      "anyOf": [
+        {
+          "maxLength": 8000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Exclusions"
+    },
+    "scope_owner": {
+      "anyOf": [
+        {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Scope Owner"
+    },
+    "scope_acknowledged": {
+      "default": false,
+      "title": "Scope Acknowledged",
+      "type": "boolean"
+    },
+    "retest_issue_refs": {
+      "items": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Retest Issue Refs",
+      "type": "array"
+    },
+    "regression_ring": {
+      "default": true,
+      "title": "Regression Ring",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "type",
+    "title",
+    "system",
+    "environment",
+    "requester"
+  ],
+  "title": "team-hermod QA job payload (POST /v1/jobs)",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
