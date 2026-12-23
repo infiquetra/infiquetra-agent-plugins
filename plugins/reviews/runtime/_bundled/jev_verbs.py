@@ -3,8 +3,8 @@
 # source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/jev_verbs.py
-# source-sha256: cc1919d268729dccea56ce4f6f79f655af63ce4c77772b970fe47a93656d90fa
-# output-sha256: cc1919d268729dccea56ce4f6f79f655af63ce4c77772b970fe47a93656d90fa
+# source-sha256: 318ff5d083d2deec4cc83a0da82def54bde7e8e750e032c9ac3e375bce0af137
+# output-sha256: 318ff5d083d2deec4cc83a0da82def54bde7e8e750e032c9ac3e375bce0af137
 # --- end generated bundle stamp ---
 """The named-verb registry (plan U5, requirement R14).
 
@@ -43,7 +43,11 @@ TIER_POLICY = (
     "the default does not cover: security, an API contract other code depends on, "
     "infrastructure, personal data, or a design decision with lasting consequences. Answer "
     "'below' only when the work is plainly narrower than its shape suggests. Otherwise answer "
-    "'same'."
+    "'same'. The state may name the agent program that will run the task as `harness`: claude, "
+    "codex, grok, muse or agy, the vendors staffing.json maps. Assume claude when `harness` is "
+    "absent. The defaults above are the claude names. For another harness, judge the same work "
+    "shape and the same ladder, and answer with the claude name of the matching rung; "
+    "staffing.json translates it to that vendor's model and effort."
 )
 
 # The seven approval boundaries, quoted from the sdlc process chapter
@@ -113,7 +117,7 @@ VERBS: dict[str, Verb] = {
         summary="Whether a task needs a weaker, the same, or a stronger tier than its default",
         state_help=(
             'the task and its default tier, as {"task": {"description": "...", '
-            '"default_tier": "model/effort"}}'
+            '"default_tier": "model/effort"}, "harness": "claude"}; harness is optional'
         ),
         # 0.60 shows a judgment to the operator; below it the verdict is logged and not shown.
         # 0.80 applies a raise by itself, one step, effort first, never to fable or past the
@@ -373,6 +377,67 @@ VERBS: dict[str, Verb] = {
             "process_authority": _noul(
                 "Does `issue` describe a change to team structure, decision authority, "
                 "or a process that governs how work is approved?",
+                APPROVAL_BOUNDARY_POLICY,
+            ),
+        },
+    ),
+    # The size of the delivery cohort a change needs. decision_router reads these keys: the tier
+    # is ranked, never compared as text, and any active flag, or any pattern its own regular
+    # expressions find in the state, makes the tier "tier-2" whatever the model proposed.
+    "risk-tier": Verb(
+        name="risk-tier",
+        summary="How much review and testing a change needs, and which boundaries it touches",
+        state_help=(
+            'the change, as {"title": "...", "body": "...", "paths": ["..."]}'
+        ),
+        questions={
+            "risk_tier": _choice(
+                "Which delivery tier does the change described by the state need?",
+                {
+                    "tier-0": (
+                        "isolated and routine: documentation, visual polish, or a single-file "
+                        "defect with deterministic local tests and no approval boundary"
+                    ),
+                    "tier-1": "ordinary feature, refactor or multi-file defect work",
+                    "tier-2": (
+                        "high risk: security-sensitive behaviour, or anything that touches an "
+                        "approval boundary"
+                    ),
+                },
+                APPROVAL_BOUNDARY_POLICY,
+            ),
+            "has_security": _noul(
+                "Does the change involve authentication, authorisation, cryptography, key or "
+                "credential handling, or any other security-sensitive behaviour?"
+            ),
+            "production": _noul(
+                "Does the change alter a production system, a deployment or a migration?",
+                APPROVAL_BOUNDARY_POLICY,
+            ),
+            "destructive": _noul(
+                "Does the change delete, drop, overwrite or discard something not trivially "
+                "recoverable?",
+                APPROVAL_BOUNDARY_POLICY,
+            ),
+            "credentials": _noul(
+                "Does the change create, rotate, move or alter a secret or a credential?",
+                APPROVAL_BOUNDARY_POLICY,
+            ),
+            "permissions": _noul(
+                "Does the change alter an identity, a role, a policy, an access grant or a scope?",
+                APPROVAL_BOUNDARY_POLICY,
+            ),
+            "billing": _noul(
+                "Does the change cost money or alter what is spent or charged?",
+                APPROVAL_BOUNDARY_POLICY,
+            ),
+            "external_commitments": _noul(
+                "Does the change make a commitment to someone outside this repository?",
+                APPROVAL_BOUNDARY_POLICY,
+            ),
+            "process_authority": _noul(
+                "Does the change alter team structure, decision authority, or a process that "
+                "governs how work is approved?",
                 APPROVAL_BOUNDARY_POLICY,
             ),
         },

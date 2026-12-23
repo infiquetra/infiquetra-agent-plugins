@@ -1,6 +1,6 @@
-"""Multimodal System One client for Liquid Decisions and TypeSafe (issue #382).
+"""System One client for Liquid Decisions, TypeSafe and Fastino GLiDE (issues #382, #438).
 
-One calling interface over two vendors that share the System One question
+One calling interface over three vendors that share the System One question
 vocabulary but not its image transport:
 
 * ``provider="liquid"`` posts to Liquid's hosted Decisions endpoint with
@@ -20,11 +20,15 @@ vocabulary but not its image transport:
   passes ``allow_typesafe_retained_images=True``, which sends the header. The
   name is the one issue #382 fixed for the parameter. Read it as "allow images
   to leave the machine for TypeSafe", not as a statement of TypeSafe's policy.
+* ``provider="fastino"`` posts text to Fastino's System One endpoint with
+  ``FASTINO_API_KEY`` in an ``X-API-Key`` header. The body holds only ``model``,
+  ``state`` and ``questions``, because the endpoint refuses anything else. This
+  client sends it no images.
 
 Four properties this module exists to guarantee:
 
 * **The key never leaks.** It is read at request time and placed only in the
-  ``Authorization`` header. No result, log record or exception carries it, and
+  provider's credential header. No result, log record or exception carries it, and
   every exception message is scrubbed before it is raised.
 * **A request that the vendor would refuse never leaves the machine.** Image
   formats are identified from their magic bytes, and the count, per-image size,
@@ -36,7 +40,7 @@ Four properties this module exists to guarantee:
   answer is checked against the schema its vendor documents and its question
   type. Anything else raises :class:`SystemOneProtocolError`.
 * **Standard library only.** ``tests/test_systemone_stdlib_imports.py`` enforces
-  it. Redaction, the HTTPS rule and the redirect handler come from the sibling
+  it. Redaction, truncation, the HTTPS rule and the redirect handler come from the sibling
   ``typesafe_client`` and retry comes from ``retry_backoff``, both loaded from
   this file's directory.
 
@@ -105,14 +109,23 @@ _retry_backoff = _load_sibling("retry_backoff")
 
 PROVIDER_LIQUID = "liquid"
 PROVIDER_TYPESAFE = "typesafe"
-PROVIDERS = (PROVIDER_LIQUID, PROVIDER_TYPESAFE)
+PROVIDER_FASTINO = "fastino"
+PROVIDERS = (PROVIDER_LIQUID, PROVIDER_TYPESAFE, PROVIDER_FASTINO)
 USER_AGENT = "infiquetra-systemone-client/1.0"
 
 LIQUID_ENDPOINT = "https://api.liquid.ai/decisions/v1/systemone"
 LIQUID_KEY_ENV = "LIQUID_API_KEY"
-LIQUID_DEFAULT_MODEL = "d1.2-ultra"
+LIQUID_MODEL_ENV = "LIQUID_MODEL"
+LIQUID_DEFAULT_MODEL = "d1.3-ultra"
 LIQUID_FAST_MODEL = "d1.2"
-LIQUID_MODELS = frozenset({LIQUID_DEFAULT_MODEL, LIQUID_FAST_MODEL})
+LIQUID_MODELS = frozenset({LIQUID_DEFAULT_MODEL, "d1.3", "d1.2-ultra", LIQUID_FAST_MODEL})
+# Names in use for this generation that the endpoint itself does not accept
+# (HTTP 404 in live probes on 2026-12-22).
+LIQUID_MODEL_ALIASES: Mapping[str, str] = {
+    "d3.ultra": LIQUID_DEFAULT_MODEL,
+    "d3-ultra": LIQUID_DEFAULT_MODEL,
+    "d3": LIQUID_DEFAULT_MODEL,
+}
 # Deprecated model -> its documented replacement. The deprecated models answer
 # only noul, choice and score and accept no images.
 LIQUID_DEPRECATED_MODELS: Mapping[str, str] = {
@@ -126,10 +139,36 @@ TYPESAFE_BASE_URL_ENV = _typesafe.BASE_URL_ENV
 TYPESAFE_DEFAULT_MODEL = _typesafe.DEFAULT_MODEL
 TYPESAFE_IMAGES_HEADER = "TypeSafe-Danger-Zone-Images"
 
+# From Fastino's documentation. No live request has confirmed these values.
+FASTINO_ENDPOINT = "https://api.fastino.ai/v1/systemone"
+FASTINO_KEY_ENV = "FASTINO_API_KEY"
+FASTINO_KEY_HEADER = "X-API-Key"
+FASTINO_MODEL_ENV = "FASTINO_MODEL"
+FASTINO_DEFAULT_MODEL = "fastino/GLiDE"
+FASTINO_SIZE_PREFIX = "fastino/GLiDE-"
+FASTINO_MODEL_ALIASES: Mapping[str, str] = {
+    "glide": FASTINO_DEFAULT_MODEL,
+    "glide-v1.3": FASTINO_DEFAULT_MODEL,
+}
+FASTINO_NOUL_CRITERIA: Mapping[str, str] = {"true": "Yes", "false": "No"}
+
+KEY_ENVS: Mapping[str, str] = {
+    PROVIDER_LIQUID: LIQUID_KEY_ENV,
+    PROVIDER_TYPESAFE: TYPESAFE_KEY_ENV,
+    PROVIDER_FASTINO: FASTINO_KEY_ENV,
+}
+
 # Retry is per provider. Liquid documents 429, 502, 503 and 504 as retryable;
-# TypeSafe documents 429 and 529. Every other status is the caller's problem.
+# TypeSafe documents 429 and 529. Fastino is treated like Liquid. Every other
+# status is the caller's problem.
 LIQUID_RETRYABLE_STATUSES = frozenset({429, 502, 503, 504})
 TYPESAFE_RETRYABLE_STATUSES = frozenset(_typesafe.RETRYABLE_STATUSES)
+FASTINO_RETRYABLE_STATUSES = LIQUID_RETRYABLE_STATUSES
+RETRYABLE_STATUSES: Mapping[str, frozenset[int]] = {
+    PROVIDER_LIQUID: LIQUID_RETRYABLE_STATUSES,
+    PROVIDER_TYPESAFE: TYPESAFE_RETRYABLE_STATUSES,
+    PROVIDER_FASTINO: FASTINO_RETRYABLE_STATUSES,
+}
 
 MAX_ATTEMPTS = 3
 TOTAL_DEADLINE_SECONDS = 60.0
@@ -172,6 +211,12 @@ LIQUID_QUESTION_TYPES = frozenset({"noul", "choice", "score", "number", "spans",
 # TypeSafe documents four primitives. Boxes, number, spans and multiple choice
 # are Liquid extensions and are refused rather than sent and misread.
 TYPESAFE_QUESTION_TYPES = frozenset({"noul", "choice", "score", "box"})
+FASTINO_QUESTION_TYPES = frozenset({"noul", "choice", "score"})
+QUESTION_TYPES: Mapping[str, frozenset[str]] = {
+    PROVIDER_LIQUID: LIQUID_QUESTION_TYPES,
+    PROVIDER_TYPESAFE: TYPESAFE_QUESTION_TYPES,
+    PROVIDER_FASTINO: FASTINO_QUESTION_TYPES,
+}
 
 _PROBABILITY_SLACK = 1e-6
 
@@ -187,6 +232,9 @@ def _scrub_text(text: str) -> str:
 
 class SystemOneError(RuntimeError):
     """Base class. Every message is composed here and scrubbed before raising."""
+
+    #: Requests sent before the failure. Zero means nothing left the machine.
+    attempts: int = 0
 
     def __init__(self, message: str) -> None:
         super().__init__(_scrub_text(message))
@@ -454,6 +502,8 @@ def check_image_budget(
     The serialized body cap is checked later, once the body exists.
     """
     _check_provider(provider)
+    if provider == PROVIDER_FASTINO and images:
+        raise SystemOneRequestError("this client sends Fastino text only, never images")
     infos = tuple(inspect_image(data, index) for index, data in enumerate(images))
     reasons: list[str] = []
 
@@ -508,15 +558,50 @@ def _check_provider(provider: str) -> None:
         )
 
 
-def resolve_model(provider: str, model: str | None = None) -> str:
-    """The model to request, refusing deprecated and unknown Liquid models."""
+def requested_model(
+    provider: str,
+    model: str | None = None,
+    *,
+    getenv: Callable[[str], str | None] | None = None,
+) -> str:
+    """The name to ask for: explicit argument, then the environment, then the default."""
     _check_provider(provider)
+    read = getenv if getenv is not None else os.environ.get
     if provider == PROVIDER_TYPESAFE:
-        chosen = model or TYPESAFE_DEFAULT_MODEL
-        if not chosen.startswith("jev-"):
-            raise SystemOneConfigError(f"TypeSafe model {chosen!r} is not a jev model")
+        return _typesafe.requested_model(model, getenv=read)
+    if provider == PROVIDER_FASTINO:
+        return model or read(FASTINO_MODEL_ENV) or FASTINO_DEFAULT_MODEL
+    return model or read(LIQUID_MODEL_ENV) or LIQUID_DEFAULT_MODEL
+
+
+def resolve_model(
+    provider: str,
+    model: str | None = None,
+    *,
+    getenv: Callable[[str], str | None] | None = None,
+) -> str:
+    """The model name to put on the wire, refusing deprecated and unknown models.
+
+    An alias resolves to one pinned name. An unknown name is an error, never a
+    silent substitution of an older model.
+    """
+    chosen = requested_model(provider, model, getenv=getenv)
+    if provider == PROVIDER_TYPESAFE:
+        try:
+            return _typesafe.resolve_model(chosen, getenv=getenv)
+        except _typesafe.TypeSafeClientError as exc:
+            raise SystemOneConfigError(str(exc)) from None
+    if provider == PROVIDER_FASTINO:
+        chosen = FASTINO_MODEL_ALIASES.get(chosen, chosen)
+        if chosen != FASTINO_DEFAULT_MODEL and not (
+            chosen.startswith(FASTINO_SIZE_PREFIX) and len(chosen) > len(FASTINO_SIZE_PREFIX)
+        ):
+            raise SystemOneConfigError(
+                f"unknown Fastino model {chosen!r}; expected {FASTINO_DEFAULT_MODEL!r} or a "
+                f"size variant starting {FASTINO_SIZE_PREFIX!r}"
+            )
         return chosen
-    chosen = model or LIQUID_DEFAULT_MODEL
+    chosen = LIQUID_MODEL_ALIASES.get(chosen, chosen)
     if chosen in LIQUID_DEPRECATED_MODELS:
         raise SystemOneConfigError(
             f"Liquid model {chosen!r} is deprecated and accepts no images or typed answers; "
@@ -538,7 +623,7 @@ def validate_questions(
     """Check question shapes and the single-image rule for box questions."""
     if not isinstance(questions, Mapping) or not questions:
         raise SystemOneRequestError("questions must be a non-empty mapping")
-    allowed = LIQUID_QUESTION_TYPES if provider == PROVIDER_LIQUID else TYPESAFE_QUESTION_TYPES
+    allowed = QUESTION_TYPES[provider]
     if provider == PROVIDER_LIQUID and len(questions) > LIQUID_MAX_QUESTIONS:
         raise SystemOneRequestError(
             f"{len(questions)} questions exceeds the limit of {LIQUID_MAX_QUESTIONS}"
@@ -556,12 +641,20 @@ def validate_questions(
                 f"{provider}; expected one of {', '.join(sorted(allowed))}"
             )
         instructions = question.get("instructions")
+        if isinstance(instructions, Mapping):
+            # The verb registry's form: a question with its policy text beside it.
+            policy = instructions.get("policy", "")
+            if set(instructions) - {"question", "policy"} or not isinstance(policy, str):
+                raise SystemOneRequestError(
+                    f"question {key!r}: mapped instructions hold only 'question' and 'policy' text"
+                )
+            instructions = instructions.get("question")
         if not isinstance(instructions, str) or not instructions.strip():
             raise SystemOneRequestError(f"question {key!r} needs non-empty instructions")
         multiple = question.get("multiple", False)
         if not isinstance(multiple, bool):
             raise SystemOneRequestError(f"question {key!r} has a non-boolean 'multiple'")
-        if multiple and (kind != "choice" or provider == PROVIDER_TYPESAFE):
+        if multiple and (kind != "choice" or provider != PROVIDER_LIQUID):
             raise SystemOneRequestError(
                 f"question {key!r}: 'multiple' is a Liquid choice option only"
             )
@@ -576,6 +669,28 @@ def validate_questions(
 # --------------------------------------------------------------------------- #
 # Request building
 # --------------------------------------------------------------------------- #
+
+
+def _wire_questions(provider: str, questions: Mapping[str, Any]) -> dict[str, Any]:
+    """The questions in the form ``provider`` accepts. The caller's mapping is not edited.
+
+    TypeSafe takes a question and its policy as a mapping. Fastino and Liquid
+    take one string. Fastino also needs explicit criteria on a yes/no question.
+    """
+    wired: dict[str, Any] = {}
+    for key, question in questions.items():
+        item = dict(question)
+        if provider != PROVIDER_TYPESAFE and isinstance(item.get("instructions"), Mapping):
+            parts = item["instructions"]
+            text = parts["question"]
+            if parts.get("policy"):
+                text = f"{text}\n\nPolicy:\n{parts['policy']}"
+            item["instructions"] = text
+        if provider == PROVIDER_FASTINO and item.get("type") == "noul":
+            if not item.get("criteria"):
+                item["criteria"] = dict(FASTINO_NOUL_CRITERIA)
+        wired[key] = item
+    return wired
 
 
 def _typesafe_reference(info: ImageInfo) -> str:
@@ -603,6 +718,14 @@ class PreparedSystemOneRequest:
     headers: dict[str, str]
     budget: ImageBudget
     payload: bytes = field(repr=False)
+    #: The name the caller asked for, before an alias was resolved to ``model``.
+    requested_model: str = ""
+    #: What ``prepare_state`` returned. Its private token is what lets the body be sent.
+    prepared: Any = field(repr=False, default=None)
+
+    @property
+    def truncation(self) -> tuple[str, ...]:
+        return tuple(getattr(self.prepared, "truncation", ()))
 
 
 def build_request(
@@ -617,12 +740,14 @@ def build_request(
 ) -> PreparedSystemOneRequest:
     """Run every pre-flight check and build the body. Opens no socket.
 
-    State and questions are redacted before the images are attached, so the
-    redactor never sees, and never mangles, base64 image data.
+    State and questions go through ``typesafe_client.prepare_state`` before the
+    images are attached, so the redactor never sees, and never mangles, base64
+    image data.
     """
     read = getenv if getenv is not None else os.environ.get
     _check_provider(provider)
-    chosen_model = resolve_model(provider, model)
+    asked_model = requested_model(provider, model, getenv=read)
+    chosen_model = resolve_model(provider, asked_model, getenv=read)
     images = list(images)
     validate_questions(questions, provider=provider, image_count=len(images))
 
@@ -636,8 +761,11 @@ def build_request(
             )
 
     budget = check_image_budget(images, provider=provider)
-    safe_state = _typesafe.redact(state)
-    safe_questions = _typesafe.redact(dict(questions))
+    try:
+        prepared = _typesafe.prepare_state(state, _wire_questions(provider, questions))
+    except _typesafe.TypeSafeClientError as exc:
+        raise SystemOneRequestError(str(exc)) from None
+    safe_state, safe_questions = prepared.state, prepared.questions
     headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
 
     if provider == PROVIDER_LIQUID:
@@ -652,6 +780,12 @@ def build_request(
                 for info, data in zip(budget.images, images, strict=True)
             ]
         url = LIQUID_ENDPOINT
+        max_body = LIQUID_MAX_BODY_BYTES
+    elif provider == PROVIDER_FASTINO:
+        # Exactly these three keys: the endpoint answers any other with HTTP 422.
+        body = {"model": chosen_model, "state": safe_state, "questions": safe_questions}
+        url = FASTINO_ENDPOINT
+        # Fastino documents no body limit. The shared token budget is far below this one.
         max_body = LIQUID_MAX_BODY_BYTES
     else:
         body = {"model": chosen_model, "questions": safe_questions}
@@ -688,6 +822,8 @@ def build_request(
         headers=headers,
         budget=budget,
         payload=payload,
+        requested_model=asked_model,
+        prepared=prepared,
     )
 
 
@@ -744,7 +880,8 @@ class Answer:
     """One parsed answer. ``value`` depends on the type:
 
     noul -> probability; choice -> option name, or a tuple of names when
-    ``multiple``; score -> expected level; number -> number or ``None``;
+    ``multiple``; score -> expected level, with the most likely whole level in
+    ``level`` and the expected level again in ``expected_level``; number -> number or ``None``;
     spans -> tuple of :class:`Span`; box -> :class:`NormalizedBox` or ``None``;
     boxes -> tuple of :class:`NormalizedBox`.
     """
@@ -764,6 +901,8 @@ class Answer:
     text: str | None = None
     span: tuple[int, int] | None = None
     interval: tuple[float, float] | None = None
+    level: int | None = None
+    expected_level: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         value = self.value
@@ -787,6 +926,8 @@ class Answer:
             "text": self.text,
             "span": list(self.span) if self.span is not None else None,
             "interval": list(self.interval) if self.interval is not None else None,
+            "level": self.level,
+            "expected_level": self.expected_level,
         }
 
 
@@ -906,6 +1047,37 @@ def _optional_str(answer: Mapping[str, Any], key: str, name: str) -> str | None:
     return value
 
 
+def likely_level(probabilities: Mapping[str, float], expected: float) -> int:
+    """The most likely whole level, or the expected level rounded when there is no spread.
+
+    A tie goes to the higher level, which is the cautious reading of a risk scale.
+    """
+    levels = {int(name): p for name, p in probabilities.items() if str(name).isdecimal()}
+    if levels:
+        return max(levels, key=lambda level: (levels[level], level))
+    return math.floor(expected + 0.5)
+
+
+def _score_levels(
+    raw: Mapping[str, Any], key: str, probabilities: Mapping[str, float], provider: str
+) -> tuple[int, float]:
+    """``(level, expected level)`` from either vendor form.
+
+    Liquid and TypeSafe put the expected level in ``score``. Fastino puts the
+    most likely whole level there and the expected level in ``expected_level``.
+    """
+    if provider != PROVIDER_FASTINO or "expected_level" not in raw:
+        expected = _number(raw.get("score"), key, "score")
+        return likely_level(probabilities, expected), expected
+    expected = _number(raw["expected_level"], key, "expected_level")
+    if raw.get("score") is None:
+        return likely_level(probabilities, expected), expected
+    score = _number(raw["score"], key, "score")
+    if not score.is_integer():
+        raise _bad(key, "score is not a whole level")
+    return int(score), expected
+
+
 def parse_answer(
     key: str, raw: Any, question: Mapping[str, Any], *, provider: str = PROVIDER_LIQUID
 ) -> Answer:
@@ -957,12 +1129,16 @@ def parse_answer(
             isinstance(v, str) for v in legend_raw.values()
         ):
             raise _bad(key, "legend is not a mapping of level to description")
+        probabilities = _probabilities(raw, key)
+        level, expected = _score_levels(raw, key, probabilities, provider)
         return Answer(
             key=key,
             type=kind,
-            value=_number(raw.get("score"), key, "score"),
+            value=expected,
+            level=level,
+            expected_level=expected,
             legend={str(k): v for k, v in legend_raw.items()},
-            probabilities=_probabilities(raw, key),
+            probabilities=probabilities,
             confidence=_optional_fraction(raw, key, "confidence"),
         )
 
@@ -1135,9 +1311,17 @@ def _send(
     urlopen: Callable[..., Any],
     timeout: float,
 ) -> dict[str, Any]:
+    # The last point before the bytes leave the machine, so the guard is here too.
+    try:
+        _typesafe._require_prepared(prepared.prepared)
+    except _typesafe.TypeSafeClientError as exc:
+        raise SystemOneRequestError(str(exc)) from None
     headers = dict(prepared.headers)
-    headers["Authorization"] = f"Bearer {key}"
-    request = urllib.request.Request(  # noqa: S310 - https enforced for both providers
+    if prepared.provider == PROVIDER_FASTINO:
+        headers[FASTINO_KEY_HEADER] = key
+    else:
+        headers["Authorization"] = f"Bearer {key}"
+    request = urllib.request.Request(  # noqa: S310 - https enforced for every provider
         prepared.url, data=prepared.payload, method="POST", headers=headers
     )
     try:
@@ -1167,8 +1351,8 @@ def _send(
 
 
 def _resolve_key(provider: str, getenv: Callable[[str], str | None]) -> str:
-    # SECRET BOUNDARY: the value is placed only in the Authorization header.
-    name = LIQUID_KEY_ENV if provider == PROVIDER_LIQUID else TYPESAFE_KEY_ENV
+    # SECRET BOUNDARY: the value is placed only in the provider's credential header.
+    name = KEY_ENVS[provider]
     key = getenv(name)
     if not key:
         raise SystemOneConfigError(f"{name} is not set in the environment; no request was sent")
@@ -1199,6 +1383,7 @@ class SystemOneResult:
     transport: str = "http"
     # Non-empty when cache_dir was given and the answer could not be cached.
     cache_write_error: str = ""
+    truncation: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -1213,6 +1398,7 @@ class SystemOneResult:
             "latency_ms": self.latency_ms,
             "attempts": self.attempts,
             "transport": self.transport,
+            "truncation": list(self.truncation),
         }
 
 
@@ -1266,11 +1452,14 @@ def ask(
             state=prepared.body.get("state"),
             questions=prepared.body["questions"],
         )
+        # An entry counts only while the pin records the version that produced it.
+        pinned = store.read_pins(cache_dir).get(f"{provider}:{prepared.model}")
+        # Read the cache even with no pin, so an unreadable one stops the call before it is paid for.
         hit = store.cache_lookup(cache_key, directory=cache_dir)
-        if hit is not None:
+        if hit is not None and pinned and hit.get("resolved_model") == pinned:
             return SystemOneResult(
                 provider=provider,
-                requested_model=prepared.model,
+                requested_model=prepared.requested_model,
                 resolved_model=str(hit.get("resolved_model") or ""),
                 answers=parse_answers(hit.get("raw_answers"), questions, provider=provider),
                 raw_answers=dict(hit.get("raw_answers") or {}),
@@ -1279,11 +1468,10 @@ def ask(
                 latency_ms=0,
                 attempts=0,
                 transport="cache",
+                truncation=prepared.truncation,
             )
 
-    retryable = (
-        LIQUID_RETRYABLE_STATUSES if provider == PROVIDER_LIQUID else TYPESAFE_RETRYABLE_STATUSES
-    )
+    retryable = RETRYABLE_STATUSES[provider]
     started = clock()
     deadline = started + total_deadline
     attempts = 0
@@ -1354,6 +1542,7 @@ def ask(
             key,
         ) from None
     except SystemOneError as exc:
+        exc.attempts = attempts
         raise _without_key(exc, key) from None
     except Exception as exc:  # noqa: BLE001 - never pass an unexamined string on
         raise SystemOneTransportError(
@@ -1369,7 +1558,7 @@ def ask(
     resolved = str(parsed.get("model") or "")
     result = SystemOneResult(
         provider=provider,
-        requested_model=prepared.model,
+        requested_model=prepared.requested_model,
         resolved_model=resolved,
         answers=answers,
         raw_answers=dict(parsed["answers"]),
@@ -1377,6 +1566,7 @@ def ask(
         budget=prepared.budget,
         latency_ms=int((clock() - started) * 1000),
         attempts=attempts,
+        truncation=prepared.truncation,
     )
 
     if store is not None and cache_key is not None:
@@ -1402,6 +1592,9 @@ def ask(
 
 __all__: Sequence[str] = (
     "Answer",
+    "FASTINO_DEFAULT_MODEL",
+    "FASTINO_ENDPOINT",
+    "FASTINO_KEY_ENV",
     "ImageBudget",
     "ImageBudgetExceededError",
     "ImageInfo",
@@ -1410,6 +1603,7 @@ __all__: Sequence[str] = (
     "LIQUID_ENDPOINT",
     "LIQUID_FAST_MODEL",
     "NormalizedBox",
+    "PROVIDER_FASTINO",
     "PROVIDER_LIQUID",
     "PROVIDER_TYPESAFE",
     "PreparedSystemOneRequest",
@@ -1427,8 +1621,10 @@ __all__: Sequence[str] = (
     "build_request",
     "check_image_budget",
     "inspect_image",
+    "likely_level",
     "parse_answer",
     "parse_answers",
+    "requested_model",
     "resolve_model",
     "sniff_format",
     "validate_questions",

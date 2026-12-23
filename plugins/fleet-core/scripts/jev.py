@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""``jev`` -- the command-line front door to the TypeSafe client (plan U5).
+"""``jev`` -- the command-line front door to the decision models (plan U5, issue #438).
 
 Any harness that can run a shell command can use this without the plugin being
 visible to it.  Output is JSON on standard output; failures exit non-zero with a
@@ -10,9 +10,17 @@ reason on standard error.
     jev tier --state '{"task": {"description": "rename a variable across 12 files",
                                 "default_tier": "sonnet/medium"}}'
 
-``--dry-run`` prints the request body and makes no call.  The body never carries
-the credential -- it lives only in the ``Authorization`` header -- so the dry run
-is safe to print and to paste into an issue.
+    jev risk-tier --state '{"title": "Fix README typo"}'
+
+A named verb goes through ``decision_router``: the provider matched to that verb,
+failover, and a second opinion when the answer is uncertain.  Naming a
+``--provider``, a ``--model`` or a ``--transport`` pins the call to one provider
+instead.  ``jev ask`` has no verb to route by, so it asks TypeSafe unless told
+otherwise.
+
+``--dry-run`` prints the first request body and makes no call.  The body never
+carries the credential -- it lives only in a request header -- so the dry run is
+safe to print and to paste into an issue.
 """
 
 from __future__ import annotations
@@ -55,6 +63,8 @@ def _load_sibling(name: str):
     return loaded
 
 typesafe_client = _load_sibling("typesafe_client")
+systemone_client = _load_sibling("systemone_client")
+decision_router = _load_sibling("decision_router")
 jev_log = _load_sibling("jev_log")
 jev_sweep = _load_sibling("jev_sweep")
 jev_verbs = _load_sibling("jev_verbs")
@@ -126,29 +136,91 @@ def _emit(payload: object) -> None:
     print(json.dumps(payload, indent=2, sort_keys=True, default=str))
 
 
+def _pinned_provider(args: argparse.Namespace) -> str | None:
+    """The one provider the flags ask for, or ``None`` when the verb may be routed."""
+    if args.transport and args.provider not in (None, decision_router.TYPESAFE):
+        raise ValueError("--transport applies to the typesafe provider only")
+    if args.provider or args.transport:
+        return args.provider or decision_router.TYPESAFE
+    if not args.model:
+        return None
+    for provider in systemone_client.PROVIDERS:
+        try:
+            systemone_client.resolve_model(provider, args.model)
+        except systemone_client.SystemOneConfigError:
+            continue
+        return provider
+    raise ValueError("--model names no model that any provider here accepts")
+
+
+def _dry_run(provider: str, state: object, questions: dict[str, object], model: str | None) -> int:
+    try:
+        if provider == decision_router.TYPESAFE:
+            prepared = typesafe_client.prepare_state(state, questions)
+            body = typesafe_client.build_body(prepared, typesafe_client.resolve_model(model))
+        else:
+            prepared = systemone_client.build_request(
+                state, questions, provider=provider, model=model
+            )
+            body = prepared.body
+    except (typesafe_client.TypeSafeClientError, systemone_client.SystemOneError) as exc:
+        return _fail(str(exc))
+    _emit(
+        {
+            "dry_run": True,
+            "provider": provider,
+            "request": body,
+            "truncation": list(prepared.truncation),
+        }
+    )
+    return 0
+
+
+def _ask_one(
+    provider: str, state: object, questions: dict[str, object], args: argparse.Namespace
+) -> tuple[object, dict[str, object]]:
+    """An ad-hoc question set to one provider, with no routing and no second opinion."""
+    if provider == decision_router.TYPESAFE:
+        result = typesafe_client.ask(state, questions, model=args.model, transport=args.transport)
+        return result, result.to_dict()
+    result = decision_router.call_provider(provider, state, questions, model=args.model)
+    note = "" if result.ok else f"{provider}: {result.reason}"
+    return result, {
+        **result.to_dict(),
+        "answers": result.answers,
+        "model": result.model,
+        "truncation": list(result.truncation),
+        "note": note,
+    }
+
+
 def _run_ask(args: argparse.Namespace, questions: dict[str, object]) -> int:
     try:
         state = _load_state(args)
+        pinned = _pinned_provider(args)
     except ValueError as exc:
         return _fail(str(exc))
 
     if args.dry_run:
-        try:
-            prepared = typesafe_client.prepare_state(state, questions)
-            body = typesafe_client.build_body(prepared, args.model)
-        except typesafe_client.TypeSafeClientError as exc:
-            return _fail(str(exc))
-        _emit({"dry_run": True, "request": body, "truncation": list(prepared.truncation)})
-        return 0
+        routed = decision_router.ROUTES.get(args.verb)
+        first = pinned or (routed.chain[0] if routed else decision_router.TYPESAFE)
+        return _dry_run(first, state, questions, args.model)
 
-    result = typesafe_client.ask(state, questions, model=args.model, transport=args.transport)
-    payload = result.to_dict()
+    if args.verb == "ask":
+        result, payload = _ask_one(pinned or decision_router.TYPESAFE, state, questions, args)
+    else:
+        result = decision_router.ask(
+            args.verb, state, questions=questions, model=args.model, transport=args.transport,
+            providers=(pinned,) if pinned else None,
+        )
+        payload = result.to_dict()
 
     if result.status != typesafe_client.STATUS_OK:
         _emit(payload)
-        return _fail(result.note or f"the request failed with status {result.status}")
+        return _fail(payload.get("note") or f"the request failed with status {result.status}")
 
     if args.log:
+        models = getattr(result, "answer_models", {})
         for key, answer in result.answers.items():
             jev_log.record_verdict(
                 decision_id=f"{args.decision_id or args.verb}:{key}",
@@ -157,7 +229,7 @@ def _run_ask(args: argparse.Namespace, questions: dict[str, object]) -> int:
                 answer=answer,
                 confidence=typesafe_client.answer_confidence(answer),
                 threshold=args.confidence_floor,
-                resolved_model=result.model,
+                resolved_model=models.get(key, result.model),
             )
 
     _emit(payload)
@@ -201,14 +273,15 @@ def _run_sweep(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="jev", description="Typed judgments from the TypeSafe System One endpoint."
+        prog="jev", description="Typed judgments from the System One decision models."
     )
     sub = parser.add_subparsers(dest="verb", required=True)
 
     def _add_common(target: argparse.ArgumentParser) -> None:
         target.add_argument("--state", help="the state as an inline JSON document")
         target.add_argument("--state-file", help="a file holding the state as JSON")
-        target.add_argument("--model", default=typesafe_client.DEFAULT_MODEL)
+        target.add_argument("--provider", choices=list(systemone_client.PROVIDERS))
+        target.add_argument("--model", help="a model name; pins the call to its provider")
         target.add_argument("--transport", choices=list(typesafe_client.TRANSPORTS))
         target.add_argument(
             "--dry-run",

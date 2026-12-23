@@ -2,13 +2,15 @@
 
 This is the policy that governs every use of the TypeSafe System One endpoint from this fleet. The client that enforces it is `plugins/fleet-core/scripts/fleet_commons/typesafe_client.py`; the command-line front door is `plugins/fleet-core/scripts/jev.py`.
 
+The named verbs and the sweep can also reach Liquid and Fastino, through the decision router described in §9. The data rule in §1 and the house rules in §3 apply to all three vendors.
+
 Read this before wiring a judgment into any skill, hook, or command.
 
 ---
 
 ## 1. The data rule — what may leave the machine
 
-State sent to TypeSafe leaves this machine and reaches a third-party vendor. The rule below was decided once and is recorded in `docs/engineering-journal/DECISIONS.md`; it is not a per-caller judgment.
+State sent to TypeSafe, Liquid or Fastino leaves this machine and reaches a third-party vendor. The rule below was decided once and is recorded in `docs/engineering-journal/DECISIONS.md`; it is not a per-caller judgment.
 
 ### May be sent, after redaction
 
@@ -53,6 +55,8 @@ The high-entropy rule deliberately does **not** fire on a line that looks like a
 ### The key itself
 
 `TYPESAFE_API_KEY` is read through an injected environment reader at request-build time and placed only in the `Authorization` header. It is not a field of any result, it is never logged, and it is never interpolated into an exception message — vendor exceptions are re-raised with text this repository composes, so a vendor string quoting request details cannot reach a log unexamined. This holds on both transports: the SDK is handed the key explicitly rather than being left to read the environment through its own code.
+
+`FASTINO_API_KEY` and `LIQUID_API_KEY` follow the same rule. Fastino's key travels in an `X-API-Key` header and Liquid's in `Authorization`. A redirect to another host loses both headers, whatever their letter case. A redirect from HTTPS to HTTP is refused, even on the same host.
 
 Because the key lives only in the header, `jev ask --dry-run` is safe to print and safe to paste into an issue.
 
@@ -101,7 +105,9 @@ A yes/no (`noul`) answer carries a probability and **no confidence field**; choi
 
 ### The model alias and the cache
 
-The cache is keyed on the **requested** model alias, because the resolved version is only known from the response while a lookup necessarily happens before the call. A pin file records what each alias last resolved to; when the resolution moves, the whole bucket for that alias is invalidated rather than served. Keying on the alias alone would silently replay a `jev-1.13.0` answer after the alias moved on.
+The default model is the pinned version `jev-1.16.0`, not the moving `jev-latest` alias, so cached answers and evaluations name one model. `TYPESAFE_MODEL` overrides it and an explicit argument overrides both. `jev-1.16`, `jev-v1.16` and `v1.16` are accepted as other names for `jev-1.16.0`, because the endpoint itself refuses the first two. `jev-latest` and older versions such as `jev-1.14.0` still work when asked for.
+
+The client scopes its cache keys to the provider. It serves an entry only while the pin file records the version that produced it, so an entry with no recorded pin is a miss. The cache is keyed on the **requested** model alias, because the resolved version is only known from the response while a lookup necessarily happens before the call. A pin file records what each alias last resolved to; when the resolution moves, the whole bucket for that alias is invalidated rather than served. Keying on the alias alone would silently replay a `jev-1.13.0` answer after the alias moved on.
 
 ---
 
@@ -251,3 +257,33 @@ Keep a question history in each consuming repository at
 wording, its hash, what prompted the edit, the resolved model, and the control
 results (expected answer, number of fresh samples, observed spread and decision
 margin). This gives the next author a baseline for trying different wording.
+
+---
+
+## 9. The three-provider decision router
+
+`plugins/fleet-core/scripts/fleet_commons/decision_router.py` sends each verb to the provider matched to it. `jev <verb>` and `jev sweep` use it. Callers that use `typesafe_client.ask` or `jev_widen.widen` directly still ask TypeSafe alone.
+
+| Verbs | First | Then | Second opinion, in order of preference |
+|---|---|---|---|
+| `journal-nudge`, `journal-route`, `bucket`, `dedupe`, `status`, `roster-check`, `sweep` | TypeSafe | Fastino, Liquid | Liquid, Fastino, TypeSafe |
+| `triage`, `tier`, `risk-tier`, `issue-flags`, `qa-strategies`, `lenses`, `consequence`, `handoff-check` | Fastino | Liquid, TypeSafe | Liquid, Fastino, TypeSafe |
+| `readiness`, `preflight` | Liquid | Fastino, TypeSafe | Fastino, Liquid, TypeSafe |
+
+**Failover.** The router moves to the next provider when one has no key, refuses the request, times out, or returns a body the client cannot believe. `failover_reason` records why, as a provider name and a short code.
+
+**Second opinion.** The router asks a different provider when the lowest confidence in the answer set is below 0.80 or missing. It also asks when `has_security` or one of the seven approval boundaries has a yes probability of 0.35 or more. That second test reads the raw probability, not the confidence. The provider that answered is never asked to confirm itself, and a provider that already failed during the same call is not asked again.
+
+**Combining two answers.** Answers with an order take the more severe one: the higher `risk_tier`, `direction` or score level, and the more severe consequence group (harm, then visible, then upkeep). Yes answers that add a flag, a lens, a testing strategy or a place to look take the higher probability. Every other question keeps the first provider's answer. Two yes/no answers agree when they fall on the same side of the verb's threshold. When the two providers agree on every question the combined confidence is the higher of the two, and otherwise it is the lower.
+
+**When a person decides.** `escalate_to_operator` is true when no provider answered, when the two disagree, when a required second opinion could not be had, when a confidence is missing, or when the combined confidence is below 0.60.
+
+**The `risk-tier` verb.** It returns `tier-0`, `tier-1` or `tier-2` in `risk_tier`, with the boundaries it touched in `boundary_flags`. Regular expressions over the titles, text, paths and file names in the state look for the same boundaries on this machine. Any match, or any flag at the verb's 0.60 threshold, makes the tier `tier-2` whatever the models answered. The patterns are deliberately broad, so a documentation change that mentions a deployment is `tier-2` too.
+
+**When nobody answers.** `status` is `router_unavailable`, `ok` is false and `jev` exits 1. `risk_tier` is then `tier-1`, or `tier-2` when a pattern matches. The sweep turns the same outage into its usual degraded result with no items and exits 0.
+
+**What the sweep pays.** `requests`, `seconds` and `spend` count every attempt, including retries, failover and second opinions. A TypeSafe answer is priced at the rate passed in and a cached answer costs nothing. A live request to Fastino or Liquid has no price in the table, so it sets `unpriced` and stops further paid requests. In practice, once a Fastino or Liquid key is set, the first uncertain answer that gets a second opinion ends the live part of the sweep, and the remaining questions are marked `spend`. When the $1 cap or an unpriced request prevents a required second opinion, or when no other provider has a key, `second_opinion_unavailable` names the piece and the reason.
+
+**Pinning a call.** `--provider`, `--model` or `--transport` sends the call to one provider with no failover and no second opinion. A verb's uncertain answer then goes to the operator. `jev ask` asks TypeSafe unless told otherwise.
+
+None of the router's fields are added to the verdict record in §2.

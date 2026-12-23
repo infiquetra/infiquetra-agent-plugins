@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import io
 import json
 import sys
 import urllib.error
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -330,7 +332,7 @@ def test_a_repeat_sweep_answers_from_the_cache(tmp_path: Path) -> None:
         del timeout
         calls.append(1)
         body = json.loads(request.data)
-        assert body["model"] == "jev-latest"
+        assert body["model"] == "jev-1.16.0"
         answers = {key: {"type": "noul", "noul": 0.66} for key in body["questions"]}
         payload = {
             "answers": answers,
@@ -505,7 +507,7 @@ def test_each_item_and_each_verdict_carries_the_resolved_model(tmp_path: Path) -
         _rate(),
         ask,
     )
-    assert seen == ["jev-latest"]
+    assert seen == ["jev-1.16.0"]
     assert len(result["items"]) == 1
     assert result["items"][0]["classifier"] == {"name": "jev", "model": "jev-1.13.0"}
     verdicts = _verdicts(tmp_path)
@@ -565,7 +567,134 @@ def test_the_module_imports_the_standard_library_only() -> None:
             imported.add(node.module.split(".")[0])
         elif isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_load_sibling":
             siblings.add(ast.literal_eval(node.args[0]))
-    assert siblings <= {"typesafe_client", "jev_log"}
+    assert siblings <= {"typesafe_client", "jev_log", "decision_router"}
     assert imported <= set(sys.stdlib_module_names)
     for banned in ("yaml", "requests", "typesafe_sdk"):
         assert banned not in imported
+
+
+# --------------------------------------------------------------------------- #
+# The routed sweep (issue #438)
+# --------------------------------------------------------------------------- #
+
+MILLION = 1_000_000
+
+
+def _routed(tmp_path: Path, scripts: dict[str, Any], pieces: list, *, rate=None, **kwargs: Any):
+    """Sweep through the real router against scripted vendors. Returns the payload and the calls.
+
+    A script is an exception, or ``(yes probability, input tokens)``.
+    """
+    calls: list[tuple[str, str]] = []
+
+    def urlopen(request, timeout=None):  # noqa: ANN001
+        del timeout
+        provider = next(name for name in ("typesafe", "fastino", "liquid") if name in request.full_url)
+        body = json.loads(request.data)
+        calls.append((provider, body["model"]))
+        script = scripts[provider]
+        if isinstance(script, BaseException):
+            raise script
+        probability, tokens = script
+        return io.BytesIO(json.dumps({
+            "answers": {key: {"type": "noul", "noul": probability} for key in body["questions"]},
+            "model": body["model"],
+            "usage": {"input_tokens": tokens, "output_tokens": 0},
+        }).encode())
+
+    env = {f"{name.upper()}_API_KEY": "inert-example-key" for name in scripts}
+    payload = sweep_mod.sweep(
+        _bank(_yes_no("leak")), pieces, {}, rate or _rate(uncached_input=0.042),
+        cache_dir=tmp_path / "cache", log_dir=tmp_path / "log", urlopen=urlopen, getenv=env.get,
+        **kwargs,
+    )
+    return payload, calls
+
+
+def _refused(code: int = 503) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("https://example.invalid", code, "refused", {}, None)
+
+
+def test_real_sweep_uses_pinned_model_failover_and_unpriced_guard(tmp_path: Path) -> None:
+    pieces = [_piece("a.py"), _piece("b.py")]
+    assert sweep_mod.REQUESTED_MODEL == "jev-1.16.0"
+
+    # Confident Jev answers: one priced request a piece, and nothing unpriced.
+    scripts: dict[str, Any] = {
+        "typesafe": (0.95, MILLION), "fastino": (0.95, 10), "liquid": (0.95, 10),
+    }
+    result, calls = _routed(tmp_path / "plain", scripts, pieces)
+    assert calls == [("typesafe", "jev-1.16.0")] * 2
+    assert Decimal(result["spend"]) == Decimal("0.084")
+    assert (result["requests"], result["unpriced"], result["degraded"]) == (2, False, [])
+    # The repeat is answered from the cache at no cost.
+    result, calls = _routed(tmp_path / "plain", scripts, pieces)
+    assert (calls, result["requests"], Decimal(result["spend"])) == ([], 0, Decimal(0))
+    assert len(result["items"]) == 2
+
+    # Jev down: Fastino answers. Its price is unknown, so the sweep stops there.
+    result, calls = _routed(tmp_path / "failover", {**scripts, "typesafe": _refused(400)}, pieces)
+    assert [name for name, _ in calls] == ["typesafe", "fastino"]
+    assert (result["failed"], result["unpriced"], result["requests"]) == (False, True, 2)
+    assert Decimal(result["spend"]) == Decimal(0)
+    assert result["items"][0]["classifier"] == {"name": "jev", "model": "fastino/GLiDE"}
+    assert result["degraded"] == [{"reason": "spend", "piece": "b.py:1-2", "question": "leak"}]
+    # Retries are requests too.
+    result, calls = _routed(tmp_path / "retry", {**scripts, "typesafe": _refused(429)}, pieces[:1])
+    assert result["requests"] == len(calls) == 4
+
+    # An uncertain answer gets a live second opinion, which has no known price either. The Jev
+    # half is still priced at the Jev rate, although Liquid's higher answer is the one used.
+    unsure = {**scripts, "typesafe": (0.6, MILLION), "liquid": (0.97, 10)}
+    result, calls = _routed(tmp_path / "second", unsure, pieces)
+    assert [name for name, _ in calls] == ["typesafe", "liquid"]
+    assert (result["unpriced"], result["requests"]) == (True, 2)
+    assert Decimal(result["spend"]) == Decimal("0.042")
+    assert result["items"][0]["questions"] == [{"id": "leak", "probability": 0.97}]
+    assert {record["resolved_model"] for record in _verdicts(tmp_path / "second")} == {"d1.3-ultra"}
+    assert result["second_opinion_unavailable"] == []
+    assert [entry["reason"] for entry in result["degraded"]] == ["spend"]
+    # The repeat replays both providers from the cache, so the first piece is free and the
+    # second is reached.
+    result, calls = _routed(tmp_path / "second", unsure, pieces)
+    assert [name for name, _ in calls] == ["typesafe", "liquid"]
+    assert (len(result["items"]), result["requests"]) == (2, 2)
+
+    # With a rate for every provider asked, nothing is unpriced and the sweep goes on.
+    rates = {"liquid": _rate(uncached_input=1000.0)}
+    result, calls = _routed(tmp_path / "rated", unsure, pieces, provider_rates=rates)
+    assert len(calls) == 4 and result["unpriced"] is False
+    assert Decimal(result["spend"]) == Decimal("0.104")
+
+    # A second opinion that fails was still a live request with no known price.
+    result, calls = _routed(tmp_path / "broken", {**unsure, "liquid": _refused(400)}, pieces)
+    assert (len(calls), result["unpriced"], result["failed"]) == (2, True, False)
+    assert result["second_opinion_unavailable"] == [{"piece": "a.py:1-2", "reason": "http_400"}]
+
+    # The cap is already reached: the required second opinion is skipped, and said to be missing.
+    result, calls = _routed(tmp_path / "cap", unsure, pieces, rate=_rate(uncached_input=1.0))
+    assert [name for name, _ in calls] == ["typesafe"]
+    assert (Decimal(result["spend"]), result["unpriced"]) == (Decimal(1), False)
+    assert result["second_opinion_unavailable"] == [{"piece": "a.py:1-2", "reason": "spend_guard"}]
+    assert result["items"][0]["questions"][0]["probability"] == 0.6
+    # Jev alone: no other provider to ask, and the sweep still finishes.
+    result, calls = _routed(tmp_path / "alone", {"typesafe": (0.6, 10)}, pieces)
+    assert len(calls) == 2 and len(result["items"]) == 2
+    assert {entry["reason"] for entry in result["second_opinion_unavailable"]} == {
+        "no_distinct_provider"
+    }
+
+    # Total outage: the degraded empty sweep, with no item and no verdict.
+    down = {name: _refused(400) for name in scripts}
+    rates = {name: _rate() for name in ("fastino", "liquid")}
+    result, calls = _routed(tmp_path / "down", down, pieces, provider_rates=rates)
+    assert [name for name, _ in calls] == ["typesafe", "fastino", "liquid"]
+    assert (result["items"], result["failed"], result["requests"]) == ([], True, 3)
+    assert result["degraded"] == [{
+        "reason": "classifier", "request": "error", "http_status": 400, "transport_error": None,
+    }]
+    assert _verdicts(tmp_path / "down") == []
+    # Without those rates the first unpriced attempt ends the chain, and it is still an outage.
+    result, calls = _routed(tmp_path / "guarded", down, pieces)
+    assert [name for name, _ in calls] == ["typesafe", "fastino"]
+    assert (result["items"], result["failed"], result["unpriced"]) == ([], True, True)

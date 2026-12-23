@@ -1,5 +1,48 @@
 # Learnings - infiquetra-agent-plugins
 
+## 2026-12-22
+
+### A model's product name is not the name its endpoint accepts
+
+**Evidence.** Live probes on 2026-12-22, run for issue #438 with sanitized state:
+
+| Endpoint | Name sent | Result |
+|---|---|---|
+| `api.typesafe.ai/v1/systemone` | `jev-1.16`, `jev-v1.16` | HTTP 400, "Unknown model" |
+| `api.typesafe.ai/v1/systemone` | `jev-1.16.0` | HTTP 200 |
+| `api.typesafe.ai/v1/systemone` | `jev-latest` | HTTP 200, answered by `jev-1.14.0` |
+| `api.liquid.ai/decisions/v1/systemone` | `d3.ultra`, `d3-ultra`, `d3` | HTTP 404, "does not exist" |
+| `api.liquid.ai/decisions/v1/systemone` | `d1.3-ultra`, `d1.3`, `d1.2-ultra`, `d1.2` | HTTP 200 |
+
+Fastino was not probed because no key was available. `resolve_model` in
+`typesafe_client.py` and `systemone_client.py` holds the resulting pins, and
+`test_liquid_and_typesafe_model_pinning_and_alias_resolution` covers them.
+
+**Mechanism.** The requirements named the models the way people refer to them.
+Neither vendor accepts those forms. The `latest` alias hid a second problem: it
+resolved to an older version than the one the requirements assumed, and it
+returned HTTP 200 while doing so.
+
+**Generalizable rule.** Probe the exact model string before pinning it, record
+the version that answered, and treat a `latest` alias as an unknown version.
+
+### Yes probability and confidence are different numbers and need separate thresholds
+
+**Evidence.** `decision_router.py` compares 0.35 with the raw probability of a
+boundary flag, and compares 0.80 and 0.60 with `abs(p - 0.5) * 2`.
+`test_verb_strength_routing_below_080_second_opinion_and_below_060_operator_escalation`
+checks both sides of each edge.
+
+**Mechanism.** A yes probability of 0.97 on a billing flag is a confidence of
+0.94, so a confidence check alone would never ask for a second opinion about the
+clearest boundary cases. Two smaller traps sit beside it. The formula leaves
+float noise, so `p = 0.8` gives 0.6000000000000001 and the router rounds before
+comparing. A vendor's NaN compares false with every threshold, which would skip
+every escalation, so the router treats it as a missing confidence.
+
+**Generalizable rule.** Name which number a threshold applies to, reject values
+that are not finite before comparing them, and test each edge from both sides.
+
 ## 2026-12-15
 
 ### A Playwright file argument is a regular expression, and its exit status is not a test result

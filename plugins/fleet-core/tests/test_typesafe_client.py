@@ -13,6 +13,7 @@ import importlib.util
 import json
 import sys
 import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -171,7 +172,7 @@ def test_request_shape_and_endpoint() -> None:
     assert set(body) == {"state", "model", "questions"}
     assert isinstance(body["questions"], dict)
     assert set(body["questions"]) == {"greeting", "tone"}
-    assert body["model"] == "jev-latest"
+    assert body["model"] == "jev-1.16.0"
 
 
 def test_the_key_appears_only_in_the_authorization_header() -> None:
@@ -831,3 +832,69 @@ def test_a_huge_state_terminates_within_budget() -> None:
     state = {"a": "q" * 500_000, "b": ["r" * 900 for _ in range(3000)]}
     prepared = tc.prepare_state(state, QUESTIONS)
     assert tc._within_budget(prepared.state, QUESTIONS)
+
+
+# --------------------------------------------------------------------------- #
+# Redirects, the pinned model and the cache pin (issue #438)
+# --------------------------------------------------------------------------- #
+
+
+def _redirect(source: str, target: str) -> urllib.request.Request | None:
+    request = urllib.request.Request(source, data=b"{}", method="POST")
+    # Written straight into both header maps, in letter cases urllib would not produce itself.
+    request.headers.update(
+        {"AUTHORIZATION": SENTINEL_KEY, "x-api-key": SENTINEL_KEY, "User-agent": "kept"}
+    )
+    request.unredirected_hdrs.update({"authorization": SENTINEL_KEY, "X-Api-Key": SENTINEL_KEY})
+    new = tc._NoCrossHostAuthRedirect().redirect_request(
+        request, None, 302, "Found", email.message.Message(), target
+    )
+    if new is not None:
+        # The stock handler drops unredirected headers; a future one might not.
+        assert not {"authorization", "x-api-key"} & {n.lower() for n in new.unredirected_hdrs}
+    return new
+
+
+def test_redirect_handler_strips_authorization_and_x_api_key_and_blocks_https_downgrade() -> None:
+    crossed = _redirect("https://api.example.invalid/v1", "https://other.example.invalid/v1")
+    assert crossed is not None
+    assert SENTINEL_KEY not in repr(dict(crossed.header_items()))
+    assert crossed.headers["User-agent"] == "kept"
+
+    same = _redirect("https://api.example.invalid/v1", "https://api.example.invalid/v2")
+    assert same is not None
+    assert SENTINEL_KEY in repr(dict(same.header_items()))
+
+    for target in ("http://api.example.invalid/v1", "HTTP://other.example.invalid/v1"):
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            _redirect("https://api.example.invalid/v1", target)
+        assert SENTINEL_KEY not in str(refused.value)
+
+    # A handler that did carry unredirected headers over is still stripped.
+
+    carried = urllib.request.Request("https://other.example.invalid/v1")
+    carried.headers["X-API-KEY"] = SENTINEL_KEY
+    carried.unredirected_hdrs["AuThOrIzAtIoN"] = SENTINEL_KEY
+    tc._strip_credentials(carried)
+    assert carried.header_items() == []
+
+
+def test_a_cached_answer_needs_a_matching_pin(tmp_path: Path) -> None:
+    calls: list[dict[str, Any]] = []
+    options = {"urlopen": _capturing_urlopen(calls=calls), "cache_dir": tmp_path}
+    assert _ask(**options).attempts == 1
+    replay = _ask(**options)
+    assert (replay.transport, replay.attempts, replay.requested_model) == ("cache", 0, "jev-1.16.0")
+    assert len(calls) == 1
+    (tmp_path / "model-pins.json").unlink()
+    assert _ask(**options).transport == "urllib"
+    assert len(calls) == 2
+
+
+def test_an_unreadable_cache_stops_the_call_before_it_is_paid_for(tmp_path: Path) -> None:
+    # Bytes that are not text, because a file mode would not stop a test run as root.
+    (tmp_path / "cache.jsonl").write_bytes(b"\xff\xfe\n")
+    calls: list[dict[str, Any]] = []
+    with pytest.raises(UnicodeDecodeError):
+        _ask(urlopen=_capturing_urlopen(calls=calls), cache_dir=tmp_path)
+    assert calls == []
