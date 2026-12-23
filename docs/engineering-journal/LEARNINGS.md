@@ -81,16 +81,23 @@ pass it down to that layer, and count requests at the transport when testing it.
 **Evidence.** The second review of pull request 441 gave Fastino and Liquid a price
 and had each return 900 or 1,000 tokens with no answers. The sweep passed its spend
 cap and kept asking. `test_an_empty_fallback_reply_can_reach_the_cap` and
-`test_an_empty_second_opinion_can_reach_the_cap` cover it.
+`test_an_empty_second_opinion_can_reach_the_cap` cover it. The TypeSafe client had
+the same gap when `answers` was null, missing or a list, on both of its transports.
+`test_a_malformed_reply_from_any_provider_can_reach_the_cap` covers all three
+providers.
 
 **Mechanism.** `systemone_client.ask` checked the answers before it read `usage`, so
 a refused reply raised an error without the count, and the sweep prices a failed
 attempt only from its usage. The client now reads the usage first and carries it on
 `SystemOneProtocolError`. Random replies found a second route: a number too large for
-a float was reported as a transport failure, which also lost the count.
+a float was reported as a transport failure, which also lost the count. In a TypeSafe
+reply, the same number crashed the sweep, because the router did the conversion. The
+vendor's SDK refuses such replies itself, but keeps the body on its exception, so the
+count can still be read there.
 
 **Generalizable rule.** Read what a reply cost before deciding whether to believe it,
-and carry that cost on the error.
+and carry that cost on the error. When one client has such a gap, run the same bad
+replies through every client that shares the limit.
 
 ## 2026-12-15
 

@@ -12,6 +12,7 @@ import email.message
 import importlib.util
 import json
 import sys
+import types
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -419,6 +420,71 @@ def test_malformed_bodies_never_report_ok(payload: bytes) -> None:
     result = _ask(urlopen=_capturing_urlopen(body=payload))
     assert result.status == tc.STATUS_MALFORMED
     assert result.status != tc.STATUS_OK
+
+
+#: Integer counts are kept. Other values go, and so does a name that echoes the key.
+MIXED_USAGE = {
+    "input_tokens": 1000, "output_tokens": 0, "cached": True, "cost": 0.5, "tier": "x",
+    SENTINEL_KEY: 7,
+}
+COUNTED = {"input_tokens": 1000, "output_tokens": 0}
+
+
+@pytest.mark.parametrize("fields", [
+    {"answers": None}, {}, {"answers": []}, {"answers": [1]}, {"answers": "x"},
+])
+def test_a_malformed_reply_keeps_its_reported_usage(fields: dict[str, Any]) -> None:
+    body = {"model": "jev-1.13.0", "usage": MIXED_USAGE, **fields}
+    result = _ask(urlopen=_capturing_urlopen(body=body))
+    assert (result.status, result.answers, result.usage) == (tc.STATUS_MALFORMED, {}, COUNTED)
+    assert (result.attempts, result.attempted) == (1, True)
+    assert SENTINEL_KEY not in repr(result) + json.dumps(result.to_dict())
+
+
+@pytest.mark.parametrize("body", [
+    b"not json", b"[]", {"answers": None}, {"answers": None, "usage": None},
+    {"answers": None, "usage": [1]}, {"usage": {"input_tokens": "1000"}},
+])
+def test_a_malformed_reply_without_usage_reports_none(body: Any) -> None:
+    result = _ask(urlopen=_capturing_urlopen(body=body))
+    assert (result.status, result.usage) == (tc.STATUS_MALFORMED, {})
+
+
+def test_an_unreadable_usage_does_not_lose_the_answers() -> None:
+    result = _ask(urlopen=_capturing_urlopen(body={**RECORDED_BODY, "usage": [1]}))
+    assert (result.ok, result.answers, result.usage) == (True, RECORDED_BODY["answers"], {})
+
+
+class _SdkResponseValidationError(Exception):
+    """Named and shaped like the vendor's: a reply it refused, with the parsed body."""
+
+    def __init__(self, body: Any) -> None:
+        super().__init__(f"refused {body!r}")
+        self.body = body
+
+
+@pytest.mark.parametrize(("reply", "usage"), [
+    (_SdkResponseValidationError({"answers": None, "usage": MIXED_USAGE}), COUNTED),
+    (_SdkResponseValidationError("plain text"), {}),
+    (types.SimpleNamespace(answers=None, model="m", usage=_FakeSdkUsage(MIXED_USAGE)), COUNTED),
+    (types.SimpleNamespace(answers=[1], model="m", usage=MIXED_USAGE), COUNTED),
+    (types.SimpleNamespace(answers=None, model="m", usage=None), {}),
+])
+def test_the_sdk_transport_keeps_usage_on_a_malformed_reply(
+    monkeypatch, reply: Any, usage: dict[str, int]
+) -> None:
+    class _Client(_FakeSdkClient):
+        def system_one(self, state, questions, *, model=None):  # noqa: ANN001
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+    monkeypatch.setattr(tc, "sdk_available", lambda: True)
+    result = _ask(
+        transport="sdk", sdk_client_factory=lambda **kwargs: _Client([], RECORDED_BODY, **kwargs)
+    )
+    assert (result.status, result.usage) == (tc.STATUS_MALFORMED, usage)
+    assert SENTINEL_KEY not in repr(result) + json.dumps(result.to_dict())
 
 
 def test_missing_key_reports_by_name_and_makes_no_call() -> None:

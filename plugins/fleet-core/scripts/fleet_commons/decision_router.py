@@ -440,12 +440,21 @@ class RouterResult:
 # --------------------------------------------------------------------------- #
 
 
-def _fraction(value: Any) -> float | None:
-    """A number from 0 to 1, or ``None``. Refuses booleans, NaN and infinities."""
+def _finite(value: Any) -> float | None:
+    """A number as a float, or ``None``. Refuses booleans, NaN, infinities and overflow."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    number = float(value)
-    return number if math.isfinite(number) and 0.0 <= number <= 1.0 else None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _fraction(value: Any) -> float | None:
+    """A number from 0 to 1, or ``None``."""
+    number = _finite(value)
+    return number if number is not None and 0.0 <= number <= 1.0 else None
 
 
 def answer_confidence(answer: Mapping[str, Any]) -> float | None:
@@ -508,15 +517,13 @@ def _normalize(raw: Any, question: Mapping[str, Any]) -> dict[str, Any]:
         return {**answer, "choice": choice}
 
     if kind == "score":
-        expected = raw.get("expected_level", raw.get("score"))
-        if isinstance(expected, bool) or not isinstance(expected, (int, float)):
-            return unreadable
-        if not math.isfinite(expected):
+        expected = _finite(raw.get("expected_level", raw.get("score")))
+        if expected is None:
             return unreadable
         level = raw.get("score") if "expected_level" in raw else None
         if isinstance(level, bool) or not isinstance(level, int):
-            level = systemone_client.likely_level(answer.get("probabilities", {}), float(expected))
-        return {**answer, "score": level, "expected_level": float(expected)}
+            level = systemone_client.likely_level(answer.get("probabilities", {}), expected)
+        return {**answer, "score": level, "expected_level": expected}
     return unreadable
 
 
@@ -672,7 +679,10 @@ def call_provider(
                 REASON_NO_KEY if typesafe_client.no_key(result)
                 else _reason(status, common["http_status"])
             )
-            return Attempt(ok=False, status=status, reason=reason, **common)
+            return Attempt(
+                ok=False, status=status, reason=reason,
+                usage=_usage(getattr(result, "usage", None)), **common,
+            )
         return _answered(
             result.answers, questions, model=_safe_model(result.model, read),
             usage=_usage(result.usage), **common,

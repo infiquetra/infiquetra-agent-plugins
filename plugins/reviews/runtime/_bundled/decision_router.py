@@ -3,8 +3,8 @@
 # source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/decision_router.py
-# source-sha256: 01fa9860c627ecd8be13e9325d9cca0f7a408ed801cf8375e11362c50bdd0d3c
-# output-sha256: 01fa9860c627ecd8be13e9325d9cca0f7a408ed801cf8375e11362c50bdd0d3c
+# source-sha256: 6c31086522e8d440afa70486381ea9d9ad10a98d4614ce45a1edfaf0e56eaf17
+# output-sha256: 6c31086522e8d440afa70486381ea9d9ad10a98d4614ce45a1edfaf0e56eaf17
 # --- end generated bundle stamp ---
 """Route each judgment verb across three System One providers (issue #438).
 
@@ -448,12 +448,21 @@ class RouterResult:
 # --------------------------------------------------------------------------- #
 
 
-def _fraction(value: Any) -> float | None:
-    """A number from 0 to 1, or ``None``. Refuses booleans, NaN and infinities."""
+def _finite(value: Any) -> float | None:
+    """A number as a float, or ``None``. Refuses booleans, NaN, infinities and overflow."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    number = float(value)
-    return number if math.isfinite(number) and 0.0 <= number <= 1.0 else None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _fraction(value: Any) -> float | None:
+    """A number from 0 to 1, or ``None``."""
+    number = _finite(value)
+    return number if number is not None and 0.0 <= number <= 1.0 else None
 
 
 def answer_confidence(answer: Mapping[str, Any]) -> float | None:
@@ -516,15 +525,13 @@ def _normalize(raw: Any, question: Mapping[str, Any]) -> dict[str, Any]:
         return {**answer, "choice": choice}
 
     if kind == "score":
-        expected = raw.get("expected_level", raw.get("score"))
-        if isinstance(expected, bool) or not isinstance(expected, (int, float)):
-            return unreadable
-        if not math.isfinite(expected):
+        expected = _finite(raw.get("expected_level", raw.get("score")))
+        if expected is None:
             return unreadable
         level = raw.get("score") if "expected_level" in raw else None
         if isinstance(level, bool) or not isinstance(level, int):
-            level = systemone_client.likely_level(answer.get("probabilities", {}), float(expected))
-        return {**answer, "score": level, "expected_level": float(expected)}
+            level = systemone_client.likely_level(answer.get("probabilities", {}), expected)
+        return {**answer, "score": level, "expected_level": expected}
     return unreadable
 
 
@@ -680,7 +687,10 @@ def call_provider(
                 REASON_NO_KEY if typesafe_client.no_key(result)
                 else _reason(status, common["http_status"])
             )
-            return Attempt(ok=False, status=status, reason=reason, **common)
+            return Attempt(
+                ok=False, status=status, reason=reason,
+                usage=_usage(getattr(result, "usage", None)), **common,
+            )
         return _answered(
             result.answers, questions, model=_safe_model(result.model, read),
             usage=_usage(result.usage), **common,

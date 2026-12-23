@@ -754,13 +754,39 @@ def _urllib_call(
         parsed = json.loads(raw)
     except Exception:  # noqa: BLE001 - any parse failure is a malformed body
         raise _MalformedBodyError("the response body is not valid JSON") from None
-    if not isinstance(parsed, dict) or "answers" not in parsed:
-        raise _MalformedBodyError("the response body has no 'answers' mapping")
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("answers"), dict):
+        reported = parsed.get("usage") if isinstance(parsed, dict) else None
+        raise _MalformedBodyError(
+            "the response body has no 'answers' mapping", _token_counts(reported, key)
+        )
     return parsed
 
 
 class _MalformedBodyError(Exception):
-    """A 200 whose body cannot be believed."""
+    """A 200 whose body cannot be believed.
+
+    ``usage`` holds the token counts it reported, because the vendor did that
+    work even though the answers are refused.
+    """
+
+    def __init__(self, message: str, usage: Mapping[str, int] | None = None) -> None:
+        super().__init__(message)
+        self.usage: dict[str, int] = dict(usage or {})
+
+
+def _token_counts(raw: Any, key: str = "") -> dict[str, int]:
+    """The integer counts in a reply's ``usage``. Anything else is dropped.
+
+    The vendor chose the names, so one that holds the key is dropped too.
+    """
+    if not isinstance(raw, Mapping):
+        return {}
+    return {
+        str(name): count
+        for name, count in raw.items()
+        if isinstance(count, int) and not isinstance(count, bool)
+        and not (key and key in str(name))
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -818,9 +844,9 @@ def _sdk_call(
         with client as session:
             response = session.system_one(body["state"], body["questions"], model=body["model"])
     except Exception as exc:  # noqa: BLE001 - normalized onto our vocabulary below
-        raise _from_sdk_exception(exc) from None
+        raise _from_sdk_exception(exc, key) from None
 
-    return _normalize_sdk_response(response)
+    return _normalize_sdk_response(response, key)
 
 
 def _sdk_no_retry_policy() -> Any:
@@ -846,7 +872,7 @@ def _sdk_retry_after(exc: BaseException) -> str | None:
     return str(value) if value is not None else None
 
 
-def _from_sdk_exception(exc: BaseException) -> Exception:
+def _from_sdk_exception(exc: BaseException, key: str = "") -> Exception:
     """Map a vendor exception onto our own, composing our own message text."""
     name = type(exc).__name__
     status = getattr(exc, "status_code", None) or getattr(exc, "status", None)
@@ -856,7 +882,13 @@ def _from_sdk_exception(exc: BaseException) -> Exception:
     if "Connection" in name:
         return _StatusError(0, "the endpoint could not be reached", error_class=name)
     if "ResponseValidation" in name:
-        return _MalformedBodyError("the response body did not validate against the SDK schema")
+        # The package puts the reply it refused on ``body``. Only the counts are read.
+        body = getattr(exc, "body", None)
+        reported = body.get("usage") if isinstance(body, Mapping) else None
+        return _MalformedBodyError(
+            "the response body did not validate against the SDK schema",
+            _token_counts(reported, key),
+        )
     if isinstance(status, int) and status:
         return _StatusError(status, f"HTTP {status} from the evaluation endpoint", hint)
     if "RateLimit" in name:
@@ -870,33 +902,30 @@ def _from_sdk_exception(exc: BaseException) -> Exception:
     return _StatusError(0, "the SDK reported a failure", error_class=name)
 
 
-def _normalize_sdk_response(response: Any) -> dict[str, Any]:
+def _normalize_sdk_response(response: Any, key: str = "") -> dict[str, Any]:
     """Reduce the SDK's typed response to the raw ``{answers, model, usage}`` shape.
 
     The package exposes per-type buckets (``response.nouls`` and friends) but
     also carries the same ``answers`` mapping the endpoint returns, so the
     normalization is a field copy rather than a reconstruction.
     """
+    usage_obj = getattr(response, "usage", None)
+    if hasattr(usage_obj, "model_dump"):
+        usage_obj = usage_obj.model_dump()
+    usage = _token_counts(usage_obj, key)
+
     answers_obj = getattr(response, "answers", None)
-    if answers_obj is None:
-        raise _MalformedBodyError("the SDK response carries no answers")
+    if not isinstance(answers_obj, Mapping):
+        raise _MalformedBodyError("the SDK response carries no answers", usage)
 
     answers: dict[str, Any] = {}
-    for key, answer in dict(answers_obj).items():
+    for name, answer in answers_obj.items():
         if hasattr(answer, "model_dump"):
-            answers[key] = answer.model_dump()
+            answers[name] = answer.model_dump()
         elif isinstance(answer, Mapping):
-            answers[key] = dict(answer)
+            answers[name] = dict(answer)
         else:  # pragma: no cover - defensive
-            answers[key] = answer
-
-    usage_obj = getattr(response, "usage", None)
-    usage: dict[str, int] = {}
-    if usage_obj is not None:
-        if hasattr(usage_obj, "model_dump"):
-            usage = {k: v for k, v in usage_obj.model_dump().items() if isinstance(v, int)}
-        elif isinstance(usage_obj, Mapping):
-            usage = {k: v for k, v in usage_obj.items() if isinstance(v, int)}
+            answers[name] = answer
 
     return {
         "answers": answers,
@@ -1021,7 +1050,7 @@ def ask(
 
     def _finish(
         status: str, note: str, *, http_status: int | None = None,
-        transport_error: str | None = None,
+        transport_error: str | None = None, usage: Mapping[str, int] | None = None,
     ) -> AskResult:
         if transport_error is not None and not re.fullmatch(
             r"[A-Za-z_][A-Za-z0-9_]{0,63}", transport_error
@@ -1031,6 +1060,7 @@ def ask(
             status=status,
             transport=chosen,
             truncation=prepared.truncation,
+            usage=dict(usage or {}),
             latency_ms=int((clock() - started) * 1000),
             note=note,
             http_status=http_status,
@@ -1051,7 +1081,7 @@ def ask(
     except _TimeoutError as exc:
         return _finish(STATUS_TIMEOUT, str(exc), transport_error="TimeoutError")
     except _MalformedBodyError as exc:
-        return _finish(STATUS_MALFORMED, str(exc))
+        return _finish(STATUS_MALFORMED, str(exc), usage=exc.usage)
     except _StatusError as exc:
         if not exc.attempted:
             attempts -= 1
@@ -1065,18 +1095,16 @@ def ask(
     except Exception as exc:  # noqa: BLE001 - never leak an unexamined vendor string
         return _finish(STATUS_ERROR, "the request failed", transport_error=type(exc).__name__)
 
-    answers = parsed.get("answers")
-    if not isinstance(answers, dict):
-        return _finish(STATUS_MALFORMED, "the response body has no 'answers' mapping")
-
+    # Both transports refuse a reply whose answers are not a mapping.
+    reported = parsed.get("usage")
     resolved = str(parsed.get("model") or "")
     result = AskResult(
         status=STATUS_OK,
-        answers=answers,
+        answers=parsed["answers"],
         model=resolved,
         transport=chosen,
         truncation=prepared.truncation,
-        usage=dict(parsed.get("usage") or {}),
+        usage=dict(reported) if isinstance(reported, Mapping) else {},
         latency_ms=int((clock() - started) * 1000),
         requested_model=requested,
         attempts=attempts,

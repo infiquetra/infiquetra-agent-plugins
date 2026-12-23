@@ -584,7 +584,7 @@ def _routed(tmp_path: Path, scripts: dict[str, Any], pieces: list, *, rate=None,
     """Sweep through the real router against scripted vendors. Returns the payload and the calls.
 
     A script is an exception, or ``(yes probability, input tokens)``. A probability of
-    ``None`` replies with no answers at all.
+    ``None`` replies with no answers at all. A dictionary is the rest of the reply as sent.
     """
     calls: list[tuple[str, str]] = []
 
@@ -596,6 +596,8 @@ def _routed(tmp_path: Path, scripts: dict[str, Any], pieces: list, *, rate=None,
         script = scripts[provider]
         if isinstance(script, BaseException):
             raise script
+        if isinstance(script, dict):
+            return io.BytesIO(json.dumps({"model": body["model"], **script}).encode())
         probability, tokens = script
         return io.BytesIO(json.dumps({
             "answers": {} if probability is None else {
@@ -764,6 +766,27 @@ def test_an_empty_fallback_reply_can_reach_the_cap(tmp_path: Path) -> None:
     scripts = {"typesafe": _refused(400), "fastino": (None, 1000), "liquid": (0.99, 1)}
     result, calls = _routed(tmp_path, scripts, [_piece("a.py")], rate=rate, provider_rates=rates)
     assert [name for name, _ in calls] == ["typesafe", "fastino"]
+    assert (Decimal(result["spend"]), result["unpriced"]) == (Decimal(1), False)
+    assert (result["items"], result["failed"]) == ([], True)
+
+
+@pytest.mark.parametrize("fields", [{"answers": None}, {}, {"answers": []}])
+@pytest.mark.parametrize("provider", ["typesafe", "fastino", "liquid"])
+def test_a_malformed_reply_from_any_provider_can_reach_the_cap(
+    provider: str, fields: dict[str, Any], tmp_path: Path
+) -> None:
+    rate = _rate(uncached_input=1000)
+    chain = ["typesafe", "fastino", "liquid"]
+    asked = chain[: chain.index(provider) + 1]
+    # Those before it refuse, it spends the whole cap, and those after it could answer.
+    scripts: dict[str, Any] = {name: (0.99, 1) for name in chain}
+    scripts.update({name: _refused(400) for name in asked})
+    scripts[provider] = {**fields, "usage": {"input_tokens": 1000, "output_tokens": 0}}
+    result, calls = _routed(
+        tmp_path, scripts, [_piece("a.py"), _piece("b.py")], rate=rate,
+        provider_rates={"fastino": rate, "liquid": rate},
+    )
+    assert [name for name, _ in calls] == asked
     assert (Decimal(result["spend"]), result["unpriced"]) == (Decimal(1), False)
     assert (result["items"], result["failed"]) == ([], True)
 

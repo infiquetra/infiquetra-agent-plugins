@@ -426,9 +426,12 @@ def test_a_reply_with_no_usable_answer_is_a_failed_attempt(useless: dict[str, An
     assert result.provenance["second_reason"] == "malformed"
 
 
-@pytest.mark.parametrize("provider", ["fastino", "liquid"])
-def test_a_malformed_reply_keeps_its_usage_on_the_failed_attempt(provider: str) -> None:
-    result = run("risk-tier", Net(**{provider: {"_answers": {}}}), keys=(provider,))
+@pytest.mark.parametrize("answers", [{}, None, []])
+@pytest.mark.parametrize("provider", ["typesafe", "fastino", "liquid"])
+def test_a_malformed_reply_keeps_its_usage_on_the_failed_attempt(
+    provider: str, answers: Any
+) -> None:
+    result = run("risk-tier", Net(**{provider: {"_answers": answers}}), keys=(provider,))
     failed = next(a for a in result.attempts if a.provider == provider)
     assert (failed.ok, failed.reason, failed.requests) == (False, "malformed", 1)
     assert dict(failed.usage) == {"input_tokens": 100, "output_tokens": 1}
@@ -437,6 +440,22 @@ def test_a_malformed_reply_keeps_its_usage_on_the_failed_attempt(provider: str) 
     result = run("risk-tier", Net(**{provider: _http_error(400)}), keys=(provider,))
     failed = next(a for a in result.attempts if a.provider == provider)
     assert (failed.reason, dict(failed.usage)) == ("http_400", {})
+
+
+@pytest.mark.parametrize("provider", ["typesafe", "fastino", "liquid"])
+def test_a_number_too_large_for_a_float_is_unusable_not_a_crash(provider: str) -> None:
+    huge = 10**400
+    for verb, answers in (
+        ("journal-nudge", {"_all": {"type": "noul", "noul": huge}}),
+        ("bucket", {"bucket": {"type": "choice", "choice": "later", "confidence": huge}}),
+    ):
+        questions = VERBS[verb].question_set()
+        reply = {key: answers.get(key, answers.get("_all")) for key in questions}
+        result = run(verb, Net(**{provider: {"_answers": reply}}), keys=(provider,))
+        assert result.escalate_to_operator
+        assert result.usage == {"input_tokens": 100, "output_tokens": 1}
+    scored = {"type": "score", "criteria": {"0": "low", "1": "high"}}
+    assert router._normalize({"type": "score", "score": huge}, scored) == {"type": "score"}
 
 
 @pytest.mark.parametrize("useless", [{}, {"bucket": None}, {"bucket": {"type": "choice"}}])
