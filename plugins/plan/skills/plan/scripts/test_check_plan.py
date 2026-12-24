@@ -771,6 +771,378 @@ def _expect_handoff_source(root: Path, problems: list[str]) -> None:
             _expect(problems, f"{kind} with lanes: {label}", result, code, *patterns)
 
 
+# --- Custody cuts written in plain words -------------------------------------
+
+# The sentence an independent verifier got past the checker (issue #444, wave 2).
+PLAIN_CUT = (
+    "Save selections only in memory this release because Unit 1 owns the shared persistence file."
+)
+# Two units with no order between them, and two more that wait for nothing they need.
+INDEPENDENT = UNITS.replace("- **Depends on:** Unit 1", "- **Depends on:** none")
+
+
+def _in_unit(field: str, sentence: str, units: str = INDEPENDENT) -> str:
+    """A plan whose second unit says ``sentence`` in ``field``."""
+    writer = "- **Files:** `pkg/writer.py`\n"
+    return _plan(units=units.replace(writer, f"{writer}- **{field}:** {sentence}\n"))
+
+
+def _in_summary(sentence: str) -> str:
+    return _plan().replace("Add a local reader.", sentence)
+
+
+def assert_plain_custody_repro_contract(root: Path) -> None:
+    """The verifier's sentence is refused without any Known limit or deferral label."""
+    _fixture(root)
+    problems: list[str] = []
+    places = {
+        "unit Tests, no order between units": _in_unit("Tests", PLAIN_CUT),
+        "unit Tests, after the owning unit": _in_unit("Tests", PLAIN_CUT, UNITS),
+        "unit Description": _in_unit("Description", PLAIN_CUT),
+        "unit Notes": _in_unit("Notes", PLAIN_CUT),
+        "Summary": _in_summary(PLAIN_CUT),
+    }
+    for label, text in places.items():
+        _expect(problems, label, _check(root, text), 1, "unapproved scope cut")
+    full = _in_unit("Tests", PLAIN_CUT).replace(_coverage(PLAIN_ROWS), _coverage(_rows()))
+    for kind, issue in _issues(root):
+        result = _check(root, full, "--issue", str(issue))
+        _expect(problems, f"{kind}: with --issue", result, 1, "unapproved scope cut")
+    _report(problems)
+
+
+def assert_plain_custody_variants_contract(root: Path) -> None:
+    """The same cut in other words is refused."""
+    _fixture(root)
+    problems: list[str] = []
+    variants = {
+        "memory only, another unit": (
+            "Description",
+            "Keep state in memory only because another unit owns persistence.",
+        ),
+        "volatile in RAM": (
+            "Notes",
+            "State stays volatile in RAM for this release since Unit 2 owns the save file.",
+        ),
+        "keeping, sibling holds": (
+            "Tests",
+            "Keeping selections in memory, as a sibling unit holds the save file.",
+        ),
+        "storing RAM-only, manifest": (
+            "Notes",
+            "Storing picks in RAM only since another unit owns the shared manifest.",
+        ),
+        "RAM-only": (
+            "Description",
+            "RAM-only selections for now, since Unit 1 owns the shared persistence file.",
+        ),
+        "leaving unpersisted": (
+            "Tests",
+            "Leaving state unpersisted because Unit 1 owns the persistence file.",
+        ),
+        "are unpersisted, unit holds": (
+            "Notes",
+            "Selections are unpersisted because another unit holds the manifest.",
+        ),
+        "without persistence": (
+            "Description",
+            "Leaving selections without persistence because Unit 1 owns the shared file.",
+        ),
+        "stay volatile": (
+            "Tests",
+            "Selections stay volatile because a sibling unit owns the persistence layer.",
+        ),
+        "reason first": (
+            "Notes",
+            "Because Unit 1 owns the shared persistence file, selections live only in memory "
+            "this release.",
+        ),
+    }
+    for label, (field, sentence) in variants.items():
+        _expect(problems, label, _check(root, _in_unit(field, sentence)), 1, "unapproved scope cut")
+    summary = "Keep state in memory only because another unit owns persistence."
+    _expect(problems, "Summary", _check(root, _in_summary(summary)), 1, "unapproved scope cut")
+    _report(problems)
+
+
+def assert_dropped_custody_cuts_contract(root: Path) -> None:
+    """Wording with skip, stub or omit is already refused. A repair must not lose it."""
+    _fixture(root)
+    problems: list[str] = []
+    for field, sentence in (
+        ("Description", "Skip wiring into the shared router because sibling unit owns router.py."),
+        ("Notes", "Stub persistence due to worktree file custody."),
+        ("Tests", "Skipped persistence because Unit 1 owns the shared file."),
+        ("Notes", "Omitted the router wiring because Unit 1 holds the router."),
+    ):
+        _expect(problems, sentence, _check(root, _in_unit(field, sentence)), 1,
+                "unapproved scope cut")
+    _report(problems)
+
+
+def assert_plain_custody_excuses_are_narrow_contract(root: Path) -> None:
+    """Only a matching approval, or a Combine unit that really waits, excuses the plain cut."""
+    _fixture(root)
+    problems: list[str] = []
+    named = PLAIN_CUT.replace("file.", "file (R2).")
+    for label, approval, sentence in (
+        ("no approval", "", named),
+        ("another requirement approved", "R1 (operator ruling 2026-12-24)", named),
+        ("an approval but the cut names no ID", "R2 (operator ruling 2026-12-24)", PLAIN_CUT),
+    ):
+        text = _in_unit("Tests", sentence)
+        if approval:
+            text = text.replace(
+                "## Summary", f"Operator-approved deferrals: {approval}\n\n## Summary"
+            )
+        _expect(problems, label, _check(root, text), 1, "unapproved scope cut")
+    unordered = _handed_to_combine().replace("Units 1 and 2", "none")
+    _expect(
+        problems,
+        "handed to a Combine unit that waits for nothing",
+        _check(root, unordered),
+        1,
+        "unapproved scope cut",
+    )
+    _report(problems)
+
+
+def _handed_to_combine() -> str:
+    """Unit 1 says it holds state in memory until the Combine unit that owns the file."""
+    handoff = (
+        "- **Notes:** Keep selections in memory only until Unit 3 (Combine Integration) wires "
+        "them, because Unit 3 owns the shared persistence file.\n"
+    )
+    return _plan(units=UNITS.replace("\n### 2.", f"{handoff}\n### 2.") + COMBINE_UNIT)
+
+
+def assert_plain_custody_controls_contract(root: Path) -> None:
+    """Sentences that cut nothing still pass."""
+    _fixture(root)
+    problems: list[str] = []
+    accepted = {
+        "a ban": _in_unit(
+            "Tests", "Do not leave selections only in memory because another unit owns persistence."
+        ),
+        "a ban with never": _in_unit(
+            "Notes", "Never keep state in memory only because another unit owns the save file."
+        ),
+        "a rejection rule": _plan(
+            non_goals="- Reject any plan that keeps state in memory only because another unit "
+            "owns the file."
+        ),
+        "skipping persistence is banned": _in_unit(
+            "Notes", "Do not skip persistence because another unit owns the shared file."
+        ),
+        "a past problem in the Summary": _in_summary(
+            "Historically, teams kept state in memory only because another unit owned persistence."
+        ),
+        "a past problem under Context": _plan().replace(
+            "## Non-Goals",
+            "## Context\n\nThe last release left selections in memory only because another unit "
+            "owned the shared file.\n\n## Non-Goals",
+        ),
+        "an ordered Combine unit": _plan(units=UNITS + COMBINE_UNIT).replace(
+            "Add a local reader.",
+            "Unit 3 depends on Unit 1 and Unit 2 to wire shared persistence.",
+        ),
+        "handed to an ordered Combine unit": _handed_to_combine(),
+        "a matching approval": _in_unit("Tests", PLAIN_CUT.replace("file.", "file (R2).")).replace(
+            "## Summary",
+            "Operator-approved deferrals: R2 (operator ruling 2026-12-24)\n\n## Summary",
+        ),
+        "an in-memory test fixture": _in_unit(
+            "Tests", "Unit tests use an in-memory SQLite fixture for speed."
+        ),
+        "an in-memory cache": _in_unit(
+            "Description", "The parser keeps an in-memory cache of parsed rows."
+        ),
+        "an in-memory index of an owned file": _in_unit(
+            "Notes", "Unit 2 owns the save file and keeps an in-memory index of it for fast reads."
+        ),
+        "saving through another unit's file": _in_unit(
+            "Description",
+            "Save selections through the shared persistence file that Unit 1 owns.",
+            UNITS,
+        ),
+    }
+    for label, text in accepted.items():
+        _expect(problems, label, _check(root, text), 0)
+    _report(problems)
+
+
+# One statement each. `_in_unit` puts them in a unit's Notes.
+MORE_PLAIN_CUTS = (
+    "No persistence this release because Unit 1 owns the shared persistence file.",
+    "Unit 2 ships without saving because Unit 1 owns the persistence module.",
+    "Selections do not survive a restart because the storage module belongs to Unit 1.",
+    "Selections are not kept between sessions because Unit 1 owns the persistence file.",
+    "Leaving the filter unsaved because Unit 1 owns the persistence file.",
+    "Leave the panel out because Unit 3 owns the routing file.",
+    "The panel is not registered since the manifest is held by a parallel worktree.",
+    "Selections are kept in memory because we do not own `pkg/writer.py`.",
+    "To avoid touching Unit 1's persistence file, selections are kept in memory only.",
+    "With Unit 1 holding the save file, selections stay in memory.",
+    "Selections: memory only (Unit 1 owns the shared file).",
+    # The cut in one sentence and its reason in the next, or the other way round.
+    "Selections are saved only in memory. This is because Unit 1 owns the persistence file.",
+    "Unit 1 owns the persistence file. Therefore selections are held only in memory.",
+    "State is unsaved. Unit 1 owns the persistence file.",
+    "In memory only.\n  - Why: Unit 1 owns the persistence file.",
+    # A refusal to write is the same cut, and a word about tests or a cache does not excuse it.
+    "We will not write selections to disk because Unit 1 owns the shared persistence file.",
+    "We will not save the selections because Unit 1 owns the shared persistence file.",
+    "In tests and production, keep selections in memory because Unit 1 owns the shared file.",
+    "Cache selections only in memory because Unit 1 owns the persistence file.",
+)
+MORE_SOUND_NOTES = (
+    "Selections are never saved only in memory because another unit owns the file.",
+    "No requirement is stubbed because another unit has custody of a shared file.",
+    "A plan that leaves state unsaved because another unit owns the file must fail.",
+    "The old checker accepted 'save only in memory because Unit 1 owns the shared file'.",
+    "The spike kept selections in memory because Unit 1 owned the file.",
+    "Persist selections through the store after Unit 1 merges, because Unit 1 owns that file.",
+    "Unit 1 owns the persistence file. Unit 2 waits for it and saves selections there.",
+    "The search runs in memory because the index is small. Unit 1 owns the persistence file.",
+    "Load the settings into memory, as Unit 1's config file format requires.",
+    "Tests use a fake store because Unit 1 owns the real one.",
+    "In test fixtures, keep selections only in memory because Unit 1 owns the shared file.",
+    "Cache the parsed schema only in memory. Unit 1 owns the persistence file and saves it all.",
+    "Hold thumbnails only in memory. Unit 1 owns the persistence file and saves selections.",
+    "Do not write to the shared file directly because Unit 1 owns it.",
+)
+INTERIM = "Keep selections in memory because Unit 1 owns the shared persistence file."
+# Whether a third unit, with these prerequisites and this text, finishes what INTERIM leaves out.
+LATER_UNITS = (
+    ("Units 1 and 2", "Persist the selections.", True),
+    ("Unit 2", "Take the selections from Unit 2. Save them to the shared file.", True),
+    ("\n  - Unit 1\n  - Unit 2", "Persist the selections.", True),
+    ("Unit 1 (storage); Unit 2 (view)", "Persist the selections.", True),
+    ("Unit 1 and\n  Unit 2", "Persist the selections.", True),
+    ("Unit 2", "**Out of scope:** Sync.\n- **Work:** Wire selections to the shared file.", True),
+    # Another thing, or only a part of it.
+    ("Unit 2", "Save a screenshot of the chart.", False),
+    ("Unit 2", "Persist the window size to the shared file.", False),
+    ("Unit 2", "Save the selection count.", False),
+    ("Unit 2", "Move the selections into the sidebar.", False),
+    # Not a step of the unit's own work.
+    ("Unit 2", "**Out of scope:** Persist the selections.", False),
+    ("Unit 2", "**Out of scope:**\n  - Persist the selections.", False),
+    ("Unit 2", "Save the selections in the test fixture.", False),
+    ("Unit 2", "Do not persist the selections.", False),
+    ("Unit 2", "Consider persisting the selections.", False),
+    ("Unit 2", "Unit 1 saves the selections.", False),
+    # Not ordered after the unit that leaves it out.
+    ("none", "Persist the selections.", False),
+    ("Unit 1", "Persist the selections.", False),
+    ("Unit 1, not Unit 2", "Persist the selections.", False),
+    ("Unit 1; coordinate with Unit 2", "Persist the selections.", False),
+    ("Unit 1\n- Tell:\n  - Unit 2", "Persist the selections.", False),
+    ("none\n- Coordinate with Unit 2 on screenshots.", "Persist the selections.", False),
+)
+
+
+def assert_more_plain_custody_wordings_contract(root: Path) -> None:
+    """More wordings of the cut are refused, also in a unit that waits for the owner."""
+    _fixture(root)
+    problems: list[str] = []
+    for sentence in MORE_PLAIN_CUTS:
+        text = _in_unit("Notes", sentence, UNITS)
+        _expect(problems, sentence, _check(root, text), 1, "unapproved scope cut")
+    # One plan holds every sound note, so a refusal names the one that caused it.
+    notes = "".join(f"- **Notes:** {sentence}\n" for sentence in MORE_SOUND_NOTES)
+    _expect(problems, "sound notes", _check(root, _plan(units=UNITS + notes)), 0)
+    _report(problems)
+
+
+def assert_a_later_unit_finishes_the_same_work_contract(root: Path) -> None:
+    """An interim step is fine only when a unit that waits for it does what it leaves out."""
+    _fixture(root)
+    problems: list[str] = []
+
+    def run(
+        cut: str, depends: str, step: str, title: str = "Shared storage"
+    ) -> subprocess.CompletedProcess[str]:
+        later = f"\n### 3. {title}\n\n- **Depends on:** {depends}\n- {step}\n"
+        return _check(root, _in_unit("Description", cut, UNITS + later))
+
+    for depends, step, finished in LATER_UNITS:
+        result = run(INTERIM, depends, step)
+        patterns = () if finished else ("unapproved scope cut",)
+        _expect(problems, f"{depends!r}, {step!r}", result, 0 if finished else 1, *patterns)
+    both = f"{INTERIM} {INTERIM.replace('selections', 'favorites')}"
+    result = run(both, "Unit 2", "Persist the selections.")
+    _expect(problems, "one of two omissions", result, 1, "Keep favorites")
+    listed = INTERIM.replace("selections", "selections and favorites")
+    result = run(listed, "Unit 2", "Persist the selections.")
+    _expect(problems, "one of two things in a list", result, 1, "unapproved scope cut")
+    result = run(both, "Unit 2", "Persist the selections and the favorites.")
+    _expect(problems, "both omissions", result, 0)
+    result = run(INTERIM, "Unit 2", "Add release notes.", "Save selections")
+    _expect(problems, "only a heading", result, 1, "unapproved scope cut")
+    named = "Keep selections in memory until Unit 3 wires them, as Unit 3 owns the shared file."
+    chart = "Save a screenshot of the chart."
+    result = run(named, "Units 1 and 2", chart, "Combine Integration")
+    _expect(problems, "handed over by name", result, 1, "no step of unit 3")
+    _report(problems)
+
+
+def assert_plain_custody_scope_contract(root: Path) -> None:
+    """An ID in the heading above speaks for a cut that names none, and the two declarations
+    at the top of a plan do not run into the prose around them."""
+    _fixture(root)
+    problems: list[str] = []
+    ruling = "(operator ruling 2026-12-24)"
+    for approval, notes, code in (
+        (f"R2 {ruling}", f"### R2\n\n- {PLAIN_CUT}", 0),
+        (f"R2 {ruling}", f"### R2\n\n- R1: {PLAIN_CUT}", 1),
+        (f"R2 {ruling}", f"### R1 and R2\n\n- {PLAIN_CUT}", 1),
+        (f"R2 {ruling}", f"### R2\n\nFine.\n\n### Storage\n\n- {PLAIN_CUT}", 1),
+        (f"R1 {ruling}", f"### R2\n\n- {PLAIN_CUT}", 1),
+        # A labelled cut reads its heading the same way.
+        (f"R2 {ruling}", "### R2\n\n- Known limit: selections are volatile.", 0),
+        (f"R1 {ruling}", "### R2\n\n- Known limit: selections are volatile.", 1),
+        ("`_none_`", f"### R2\n\n- {PLAIN_CUT}", 1),
+    ):
+        text = _plan(declaration=f"Operator-approved deferrals: {approval}", non_goals=notes)
+        patterns = ("unapproved scope cut",) if code else ()
+        _expect(problems, f"{approval}: {notes!r}", _check(root, text), code, *patterns)
+    origin = "Origin requirements: R1, R2"
+    unapproved = f"{origin}\nOperator-approved deferrals: `_none_`"
+    approved = f"Operator-approved deferrals: R1 {ruling}, R2 {ruling}\n{origin}"
+    for declared, prose, code in (
+        (unapproved, "Unit 1 owns the persistence file and saves the selections.", 0),
+        (unapproved, "Earlier releases kept state in memory because another unit owned it.", 0),
+        (unapproved, PLAIN_CUT, 1),
+        # The IDs in the line above do not become the cut's own.
+        (approved, PLAIN_CUT, 1),
+    ):
+        text = f"# Plan\n\n{declared}\n{prose}\n\n{_plan().split(chr(10), 1)[1]}"
+        found = "unapproved scope cut" in _check(root, text).stdout
+        if found is not bool(code):
+            problems.append(f"below the declarations: {prose!r}: scope cut found: {found}")
+    _report(problems)
+
+
+def assert_long_lines_are_read_quickly_contract(root: Path) -> None:
+    """The time grows with the length of a line, not with its square. Each shape here is
+    100,000 characters, and `_check` allows 30 seconds for all of them."""
+    _fixture(root)
+    shapes = (
+        "it was kept only in memory because the file was owned by unit 1, ",
+        "do not save only in memory because unit 1 owns the file, ",
+        "unit 1 owns ",
+        "leaving a ",
+        "wire it and ",
+        "keep selections in memory because unit 1 owns the file. ",
+    )
+    notes = "".join(f"- **Notes:** {shape * (100_000 // len(shape))}\n" for shape in shapes)
+    problems: list[str] = []
+    cut = _in_unit("Notes", PLAIN_CUT, UNITS + notes)
+    _expect(problems, "long lines", _check(root, cut), 1, "unapproved scope cut")
+    _report(problems)
+
+
 def assert_template_contract(root: Path) -> None:
     """The template has the shape the checker asks for."""
     _fixture(root)
@@ -809,6 +1181,33 @@ class AntiDilutionPlanContract(unittest.TestCase):
 
     def test_approvals_and_scope_cuts_are_read_strictly(self) -> None:
         assert_strict_approval_contract(self.root)
+
+    def test_plain_words_custody_cut_from_the_verifier_is_refused(self) -> None:
+        assert_plain_custody_repro_contract(self.root)
+
+    def test_plain_words_custody_cut_variants_are_refused(self) -> None:
+        assert_plain_custody_variants_contract(self.root)
+
+    def test_plain_words_custody_cut_is_excused_only_narrowly(self) -> None:
+        assert_plain_custody_excuses_are_narrow_contract(self.root)
+
+    def test_custody_cuts_already_refused_stay_refused(self) -> None:
+        assert_dropped_custody_cuts_contract(self.root)
+
+    def test_sentences_that_cut_nothing_still_pass(self) -> None:
+        assert_plain_custody_controls_contract(self.root)
+
+    def test_more_plain_words_for_the_custody_cut_are_refused(self) -> None:
+        assert_more_plain_custody_wordings_contract(self.root)
+
+    def test_only_a_later_unit_with_the_same_work_excuses_an_interim_step(self) -> None:
+        assert_a_later_unit_finishes_the_same_work_contract(self.root)
+
+    def test_plain_words_custody_cut_takes_its_requirement_from_its_heading(self) -> None:
+        assert_plain_custody_scope_contract(self.root)
+
+    def test_long_lines_are_read_quickly(self) -> None:
+        assert_long_lines_are_read_quickly_contract(self.root)
 
     def test_plan_template_passes_once_filled_in(self) -> None:
         assert_template_contract(self.root)

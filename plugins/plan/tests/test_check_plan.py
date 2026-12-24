@@ -301,5 +301,41 @@ def test_approvals_and_scope_cuts_are_read_strictly(tmp_path: Path) -> None:
     _CONTRACT.assert_strict_approval_contract(tmp_path)
 
 
+def test_plain_words_custody_cut_from_the_verifier_is_refused(tmp_path: Path) -> None:
+    _CONTRACT.assert_plain_custody_repro_contract(tmp_path)
+
+
+def test_plain_words_custody_cut_variants_are_refused(tmp_path: Path) -> None:
+    _CONTRACT.assert_plain_custody_variants_contract(tmp_path)
+
+
+def test_plain_words_custody_cut_is_excused_only_narrowly(tmp_path: Path) -> None:
+    _CONTRACT.assert_plain_custody_excuses_are_narrow_contract(tmp_path)
+
+
+def test_custody_cuts_already_refused_stay_refused(tmp_path: Path) -> None:
+    _CONTRACT.assert_dropped_custody_cuts_contract(tmp_path)
+
+
+def test_sentences_that_cut_nothing_still_pass(tmp_path: Path) -> None:
+    _CONTRACT.assert_plain_custody_controls_contract(tmp_path)
+
+
+def test_more_plain_words_for_the_custody_cut_are_refused(tmp_path: Path) -> None:
+    _CONTRACT.assert_more_plain_custody_wordings_contract(tmp_path)
+
+
+def test_only_a_later_unit_with_the_same_work_excuses_an_interim_step(tmp_path: Path) -> None:
+    _CONTRACT.assert_a_later_unit_finishes_the_same_work_contract(tmp_path)
+
+
+def test_plain_words_custody_cut_takes_its_requirement_from_its_heading(tmp_path: Path) -> None:
+    _CONTRACT.assert_plain_custody_scope_contract(tmp_path)
+
+
+def test_long_lines_are_read_quickly(tmp_path: Path) -> None:
+    _CONTRACT.assert_long_lines_are_read_quickly_contract(tmp_path)
+
+
 def test_plan_template_passes_once_filled_in(tmp_path: Path) -> None:
     _CONTRACT.assert_template_contract(tmp_path)

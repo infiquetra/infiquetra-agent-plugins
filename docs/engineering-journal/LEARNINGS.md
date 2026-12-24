@@ -1,5 +1,35 @@
 # Learnings - infiquetra-agent-plugins
 
+## 2026-12-24
+
+### A check for a banned decision has to be tested in words it does not know
+
+**Evidence.** Issue #444. An independent check of the merged work gave
+`plugins/plan/skills/plan/scripts/check_plan.py` a plan that said "Save selections only in
+memory this release because Unit 1 owns the shared persistence file", and it passed. The
+regression tests are `assert_plain_custody_repro_contract` and
+`assert_more_plain_custody_wordings_contract` in `test_check_plan.py`.
+
+**Mechanism.** The checker knew one label, "Known limit", and a list of verbs such as "defer"
+and "stub". The tests used the same label and verbs, so they proved that the list matched,
+not that the decision was caught. The check now looks for the two halves of the decision:
+less is delivered, and the reason is that somebody else has the file. While that was being
+built, a sentence outside the tests showed a pattern that ran on past "because" and hid the
+reason from the check, and a long line of past-tense reports showed a whole-line search that
+ran once for every pair it excused.
+
+The excuses needed the same care. A review of the same logic in `infiquetra-sdlc` (PR #238)
+got a cut accepted because a later unit said "Save a screenshot of the chart". The later unit
+now has to name what is missing, in a step of its own work. The test for that is
+`assert_a_later_unit_finishes_the_same_work_contract`.
+
+**Validation.** Over 1,599 real documents, 755 of them plans, the findings are the same as
+before the change.
+
+**Generalizable rule.** Test a check that reads prose with sentences written without looking
+at its patterns. For every branch that lets a sentence pass, test the nearest sentence that must
+not pass, and time it on a long line.
+
 ## 2026-12-23
 
 ### When a section's value starts to decide the rules, a loose parser becomes a way around them
