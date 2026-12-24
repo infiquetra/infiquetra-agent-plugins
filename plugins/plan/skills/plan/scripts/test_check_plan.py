@@ -513,6 +513,7 @@ def assert_strict_table_contract(root: Path) -> None:
         "origin coverage",
     )
     _expect_full_identity(root, problems)
+    _expect_one_row_for_each_number(root, problems)
     _expect_live_service_proof(root, problems)
     _report(problems)
 
@@ -591,6 +592,36 @@ def _expect_full_identity(root: Path, problems: list[str]) -> None:
         plan = _plan(_rows(criterion=f"{repository}#7:AC1"))
         result = _check(root, plan, "--issue", str(issue))
         _expect(problems, f"{issue.name}: a row for {repository}#7", result, code)
+
+
+def _expect_one_row_for_each_number(root: Path, problems: list[str]) -> None:
+    """The name after a number is a label. Two names do not make one ID two."""
+    one, other = "Layer-2:R2-Import", "Layer-2:R2-Reload"
+    cases = (
+        ("one named criterion", ("AC1-Import",), "", ""),
+        ("a criterion twice", ("AC1", "AC1"), "", "AC1"),
+        ("a criterion twice under one name", ("AC1-Import", "AC1-Import"), "", "AC1"),
+        ("a criterion under two names", ("AC1-Import", "AC1-Reload"), "", "AC1"),
+        ("a criterion with and without a name", ("AC1", "AC1-Reload"), "", "AC1"),
+        ("a criterion in full and short", ("store#7:AC1-Import", "AC1-Reload"), "", "AC1"),
+        ("the same number in another issue", ("AC1-Import", "store#8:AC1-Reload"), "", ""),
+        ("a requirement under two names", ("AC1", other), "R2-Import", "layer-2:R2"),
+        ("two declared names", ("AC1", other), "R2-Import, R2-Reload", "layer-2:R2"),
+        ("the same number in another layer", ("AC1", "Layer-3:R2-Reload"), "R2-Import", ""),
+    )
+    for label, added, names, repeated in cases:
+        first, *more = added
+        rows = (*_rows(one if names else "R2", first), *((i, "2", "ablation", "B") for i in more))
+        # The plan declares the other layer itself, so only a repeated number can fail.
+        declaration = "Origin requirements: Layer-3:R2-Reload" if "Layer-3" in added[-1] else ""
+        for kind, issue in _issues(root, origins=f"Layer-2: R1, {names or 'R2'}"):
+            result = _check(root, _plan(rows, declaration=declaration), "--issue", str(issue))
+            pattern = [f"maps {repeated} again"] if repeated else []
+            _expect(problems, f"{kind}: {label}", result, 1 if repeated else 0, *pattern)
+    # Without an issue, the plan's own declaration decides which requirements exist.
+    declaration = f"Origin requirements: R1, {one}, {other}"
+    result = _check(root, _plan((*_rows(one), *_rows(other)[1:2]), declaration=declaration))
+    _expect(problems, "a plan alone: two declared names", result, 1, "maps layer-2:R2 again")
 
 
 def _expect_live_service_proof(root: Path, problems: list[str]) -> None:

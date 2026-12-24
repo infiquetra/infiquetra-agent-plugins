@@ -1119,12 +1119,15 @@ def _coverage_gaps(
                         f"{where} is not among the declared `Origin requirements:` "
                         f"({_excerpt(', '.join(map(str, declared)))})"
                     )
-            again = item in mapped
+            # The number identifies it. A name after the number does not make it another one.
+            bare = item._replace(slug="")
+            same = [i for i in mapped if (i.kind, i.number) == (item.kind, item.number)]
+            others = [i._replace(slug="") for i in same]
+            again = bare in others
             if not again and item not in declared:
-                same = [i for i in mapped if (i.kind, i.number) == (item.kind, item.number)]
-                again = any(_meant(item, [other]) or _meant(other, [item]) for other in same)
+                again = any(_meant(bare, [other]) or _meant(other, [bare]) for other in others)
             if again:
-                findings.append(f"{where} maps {item} again; keep one row for each ID")
+                findings.append(f"{where} maps {bare} again; keep one row for each ID")
             mapped.append(item)
         claim = claim.strip() or row.why
         if row.proof.casefold() == "unit" and _is_experiential(claim):
