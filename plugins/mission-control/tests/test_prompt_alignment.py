@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -316,3 +319,65 @@ def test_board_skill_states_compensation_halt_accuracy() -> None:
     assert "no longer leaves other boards written" not in board_skill
     assert "compensation failure" in board_skill
     assert "Do not retry blindly" in board_skill
+
+
+# --- Issue #444: anti-dilution issue authoring rules -------------------------
+#
+# Operator Ruling #1, Option B: rubricFilesModified is recorded truthfully and
+# the gate is unauthorizedRubricFiles == []. The flag is never required to be
+# false.
+
+ANTI_DILUTION_RULES = {
+    "Origin requirements: declaration": r"Origin requirements:",
+    "Cheapest-Defeat ban": r"cheapest[- ]defeat",
+    "Anti-Shortcut ban": r"anti[- ]shortcut",
+    "zero Known limit cuts": r"known[- ]limit",
+    "file-custody cuts named": r"custody",
+    "frozen base-branch judge": r"(frozen|immutable)[- ]base[- ]branch",
+    "truthful rubricFilesModified": r"rubricFilesModified",
+    "unauthorizedRubricFiles == []": r"unauthorizedRubricFiles\s*==\s*\[\]",
+}
+
+
+def _anti_dilution_gaps(surface: str, text: str) -> list[str]:
+    flat = " ".join(text.split())
+    gaps = [
+        f"{surface}: {label}"
+        for label, pattern in ANTI_DILUTION_RULES.items()
+        if not re.search(pattern, flat, re.IGNORECASE)
+    ]
+    if re.search(r"rubric_?files_?modified[`'\"]?\s*(==|:|=)\s*[`'\"]?false", flat, re.IGNORECASE):
+        gaps.append(f"{surface}: requires rubricFilesModified to be false")
+    return gaps
+
+
+def test_issue_authoring_carries_anti_dilution_rules_in_source_and_gemini_build(
+    tmp_path: Path,
+) -> None:
+    skill = _read(PLUGIN_ROOT / "skills/issues/SKILL.md")
+    workflow = _read(PLUGIN_ROOT / "skills/issues/references/issue-workflow.md")
+
+    out = tmp_path / "gemini-desktop"
+    built = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(ROOT / "scripts" / "build_gemini_desktop_skills.py"),
+            "--out",
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert built.returncode == 0, built.stdout + built.stderr
+    compiled = _read(out / "infiquetra-issue-authoring" / "SKILL.md")
+
+    gaps = (
+        _anti_dilution_gaps("skills/issues/SKILL.md", skill)
+        + _anti_dilution_gaps("references/issue-workflow.md", workflow)
+        + _anti_dilution_gaps("compiled infiquetra-issue-authoring", compiled)
+    )
+    assert not gaps, "\n".join(gaps)
+    assert len(skill.splitlines()) <= 250

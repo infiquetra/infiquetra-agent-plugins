@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
 
 CHECK_PLAN = Path(__file__).resolve().parents[1] / "skills" / "plan" / "scripts" / "check_plan.py"
 
+# A plan with no upstream requirements says so, which exempts it from the
+# Origin Coverage section (issue #444).
 COMPLETE_HEAD = """# Widget
+
+Origin: _standalone_
 
 ## Summary
 
@@ -262,3 +267,39 @@ def test_archive_plan_moves_to_docs_plans_completed(tmp_path: Path) -> None:
     outside = _write(tmp_path, "notes.md", "notes")
     assert _run(tmp_path, outside, "--archive").returncode == 1
     assert outside.is_file()
+
+
+# --- Issue #444: anti-dilution rules -----------------------------------------
+#
+# The scenarios live beside the checker so unittest and pytest run one copy.
+
+_CONTRACT_SPEC = importlib.util.spec_from_file_location(
+    "check_plan_anti_dilution_contract", CHECK_PLAN.with_name("test_check_plan.py")
+)
+assert _CONTRACT_SPEC is not None and _CONTRACT_SPEC.loader is not None
+_CONTRACT = importlib.util.module_from_spec(_CONTRACT_SPEC)
+_CONTRACT_SPEC.loader.exec_module(_CONTRACT)
+
+
+def test_origin_coverage_matrix_required_and_validates_proof_types(tmp_path: Path) -> None:
+    _CONTRACT.assert_origin_coverage_contract(tmp_path)
+
+
+def test_check_plan_with_issue_flags_uncovered_acceptance_checkboxes(tmp_path: Path) -> None:
+    _CONTRACT.assert_issue_checkbox_contract(tmp_path)
+
+
+def test_check_plan_rejects_unapproved_known_limit_scope_cuts(tmp_path: Path) -> None:
+    _CONTRACT.assert_known_limit_contract(tmp_path)
+
+
+def test_coverage_table_is_read_strictly(tmp_path: Path) -> None:
+    _CONTRACT.assert_strict_table_contract(tmp_path)
+
+
+def test_approvals_and_scope_cuts_are_read_strictly(tmp_path: Path) -> None:
+    _CONTRACT.assert_strict_approval_contract(tmp_path)
+
+
+def test_plan_template_passes_once_filled_in(tmp_path: Path) -> None:
+    _CONTRACT.assert_template_contract(tmp_path)

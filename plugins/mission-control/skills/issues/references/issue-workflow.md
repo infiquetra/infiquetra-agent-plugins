@@ -74,6 +74,56 @@ Hermes validation expects these semantics:
 Optional actionable sections include `Notes / conventions`. Capability cards also include optional
 `Capability size (human planning hint)`.
 
+## Anti-dilution Rules
+
+An issue can fill every section and still ask for less than its source did. These four rules
+apply to every actionable card. They mirror the contract in `infiquetra-sdlc`
+(`docs/process/card-schema.md`), which wins if the two differ.
+
+### 1. Origin traceability (`### Intent`)
+
+```text
+Origin requirements: `docs/specs/console.md@4f2c1ab` [R1-SpendTreemap, R2-SaveProgress]
+Operator-approved deferrals: `_none_`
+```
+
+- Name the source document at a commit, then every upstream requirement the card delivers, by ID.
+  Work with no upstream source writes
+  `Origin requirements: _standalone_`.
+- Only the operator can cut a requirement. Record the ID with the ruling, for example
+  `R2 (operator ruling 2026-12-23)`. A request or a planner's own decision approves nothing.
+- When the source has requirements this card leaves to another card, name that card in
+  `### Out-of-scope / non-goals`.
+
+### 2. Cheapest-Defeat / Anti-Shortcut Bans (`### Acceptance criteria`)
+
+For each criterion about a screen, an experience, or a live service, name the cheapest fake that
+would pass and ban it. Then require a proof that the fake fails: a run in the real app or against
+the live service, or a paired ablation (the check fails without the change and passes with it).
+
+| Weak criterion | Criterion with the shortcut banned |
+|---|---|
+| Spend is shown by project. | Spend by project renders as a treemap with areas in proportion to spend. A text list or table does not pass. Prove it with a screenshot of the running app. |
+| Events are stored. | Events written by the app are read back from the live database. A mock or a local log file does not pass. |
+| The run can be stopped. | Stop ends the run from this screen. A badge or a link to another tool does not pass. |
+
+### 3. Zero "Known limit" custody cuts
+
+Never drop persistence, registration, or routing as a "Known limit" or "deferred due to file
+custody" because another card or worktree owns the shared file. Order the cards with a dependency,
+or give the shared file to a final Combine unit that depends on both.
+
+### 4. Frozen Base-Branch Judge (`### Files expected to change`)
+
+The frozen base-branch copy of every judge file grades the change. Judge files are rubrics,
+verify skills, and QA or eval gates.
+
+- List every judge file the card changes. Listing it in the filed issue is the authorization.
+- The receipt records `rubricFilesModified` truthfully against the base commit. A card whose job is
+  to change a rubric reports true and can still pass.
+- `unauthorizedRubricFiles` holds the changed judge files that the issue's
+  `### Files expected to change` does not name. The gate is `unauthorizedRubricFiles == []`.
+
 ## Non-actionable Templates
 
 Exploration and Context Update templates carry only their context labels. Do not present these as
@@ -337,9 +387,10 @@ If the user doesn't specify, ask which repo the work belongs to.
 For actionable cards, gather these exact required fields:
 
 - Objective
-- Acceptance criteria
+- Intent, with `Origin requirements:` and `Operator-approved deferrals:`
+- Acceptance criteria, each with its Cheapest-Defeat ban where one applies
 - Out-of-scope / non-goals
-- Files expected to change
+- Files expected to change, including every judge file the card changes
 - Tests to add or update
 - Verification
 
@@ -466,6 +517,7 @@ link an Objective parent issue.
 - **Default parent linkage to none** — use native sub-issues only for real decomposition.
 - **Use exact actionable H3 headers** — the Hermes validator matches section header text.
 - **Require checklist acceptance criteria** — at least one `- [ ]` item is mandatory.
+- **Keep the full requirement** — apply the four [anti-dilution rules](#anti-dilution-rules) before filing.
 - **Require verification commands** — commands should be copy-pasteable and prove success.
 - **Unmapped repos** will warn on board add — this is expected for newer repos.
 

@@ -29,6 +29,29 @@ Use the repository mapping to find the project and the configuration output to
 match its name or number to the project key. The delivery team and project
 board are separate decisions. If team or project is ambiguous, ask.
 
+## Keep the full requirement
+
+Apply these four rules to every actionable issue before filing it.
+
+1. **Origin traceability.** In Intent, write `Origin requirements:` with the
+   source document at a commit and each requirement ID, and `Operator-approved deferrals:` with each
+   cut ID and the operator's ruling, or `_none_`. Work with no upstream source
+   writes `Origin requirements: _standalone_`.
+2. **Cheapest-Defeat / Anti-Shortcut Bans.** For each acceptance criterion about
+   a screen, an experience, or a live service, name the cheapest fake that would
+   pass and ban it. Require a real-app run or a paired ablation, not unit tests
+   alone.
+3. **Zero "Known limit" custody cuts.** Never drop a requirement as a Known limit
+   because parallel work owns the shared file. Order the work with a dependency
+   or give the file to a final Combine unit.
+4. **Frozen Base-Branch Judge.** The frozen base-branch copy of every rubric,
+   verify skill, QA gate, and eval gate grades the change. List each one the
+   issue changes under `### Files expected to change`. The receipt records
+   `rubricFilesModified` truthfully, and the gate is
+   `unauthorizedRubricFiles == []`.
+
+See [the four rules in full](references/issue-workflow.md#anti-dilution-rules).
+
 ## Prepare and file an issue
 
 `/issue` is the primary user-facing command in Claude. Use `issue prepare`
