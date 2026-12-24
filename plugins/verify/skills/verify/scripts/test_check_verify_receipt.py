@@ -1058,6 +1058,35 @@ class JudgeFiles(CheckerCase):
                 with self.subTest(path=path, note=note):
                     self.assertNotIn(path, self.listed(f"- `{path}`\n  - {note}"))
 
+    def test_emphasis_around_a_tag_ends_before_punctuation(self):
+        for path, start in (("rubrics/visual.md", "Do not edit "),
+                            ("qa_gate", "`docs/a.md`: do not edit ")):
+            repo, base, head = self.edit(path)
+            for mark in ("*", "_", "**", "__"):
+                note = f"{start}{mark}<code>{path}</code>{mark}."
+                work = card(236, expected=(path,))
+                snapshot = work.snapshot().replace(f"- `{path}`\n", f"- `{path}`\n  - {note}\n")
+                self.assertIn(f"\n  - {note}\n", snapshot)
+                work.snapshot = lambda snapshot=snapshot: snapshot
+                for mode in ("builder-pre-pr", "independent-verifier"):
+                    documents = self.documents(work, repo, base, head, mode=mode)
+                    audit(documents[0], touched=[path], existing=[path], authorized=[path])
+                    for extra in ((), ("--allow-rubric-update",)):
+                        with self.subTest(note=note, mode=mode, extra=extra):
+                            found = self.rejects(repo, base, head, *documents, *extra)
+                            self.assertEqual(found["rubricAudit"]["unauthorizedRubricFiles"], [path])
+            for shape in ("_{} (frozen)_.", "_{} or <b>b.py</b>_.", "<b>_<i>{}</i>_</b>, please",
+                          "__<b>b.py</b> or {}__.", "<code>{}</code>_ yet", "_<code>{}</code> yet"):
+                with self.subTest(path=path, shape=shape):
+                    entry = f"- `{path}`\n  - {start}{shape.format(path)}"
+                    self.assertNotIn(path, self.listed(entry))
+        for shape in ("old_<b>qa_gate</b>.", "_<code>old_qa_gate</code>_.", "`_qa_gate_`."):
+            with self.subTest(shape):
+                entry = f"- `qa_gate`\n  - `docs/a.md`: do not edit {shape}"
+                self.assertIn("qa_gate", self.listed(entry))
+        name = "rubrics/my_visual.md"
+        self.assertNotIn(name, self.listed(f"- `{name}`\n  - Do not edit rubrics/my_<b>visual</b>.md"))
+
     def test_a_long_word_is_read_in_a_moment(self):
         for unit in ("_", "a", "`", "\\"):
             with self.subTest(unit):

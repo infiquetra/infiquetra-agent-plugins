@@ -443,6 +443,7 @@ BARE_FILE = re.compile(
 # and __this__ start and end, but not in old_a, docs/_a_/b.py or __init__.py.
 MARKUP = (
     r"(?P<escape>\\)[!-/:-@\[-_{-~]|(?P<tag></?(?:em|strong|i|b|code)(?:\s[^<>]*)?>)"
+    r"|(?<=[^\w\s/\\])(?<!\w[.-])(?P<either>_+)(?=[^\w\s/\\])(?![.-]\w)"
     r"|(?<![\w/\\])(?<!\w[.-])(?P<opens>_+)(?=[^\s_])"
     r"|(?<=[^\s_/\\])(?P<closes>_+)(?![\w/\\]|[.-]\w)"
 )
@@ -745,10 +746,15 @@ def as_shown(text: str, markup: re.Pattern[str]) -> str:
     for found in markup.finditer(text):
         for place in (*range(*found.span("escape")), *range(*found.span("tag"))):
             marks[place] = ""
-        opened += range(*found.span("opens"))
-        for place in range(*found.span("closes")):
-            if opened:
-                marks[place] = marks[opened.pop()] = "*"
+        run = [place for kind in ("opens", "closes", "either") for place in range(*found.span(kind))]
+        before, after = text[found.start() - 1 : found.start()], text[found.end() : found.end() + 1]
+        if (before == ">" and not found["opens"]) or (after == "<" and not found["closes"]):
+            for place in run:  # outside a tag, so in no name inside it
+                marks[place] = "*"
+        closing = 0 if found["opens"] else len(opened)  # "either" closes what is open, or opens
+        for place in run[:closing]:
+            marks[place] = marks[opened.pop()] = "*"
+        opened += [] if found["closes"] else run[closing:]
     return "".join(marks)
 
 
