@@ -30,7 +30,7 @@ Apply every core rubric. Apply an extra rubric when its applicability matches th
 
 ## Readiness
 
-Read the document and its cited sources. Apply the five idea lenses, five spec lenses or four
+Read the document and its cited sources. Apply the five idea lenses, six spec lenses or four
 issue lenses for the selected phase, skipping conditional lenses whose trigger is absent.
 For each applicable lens record one ruling and the evidence required by its rubric.
 
@@ -42,12 +42,19 @@ For each applicable lens record one ruling and the evidence required by its rubr
 
 A preference without supporting evidence cannot justify a revision or a block. Report inaccessible
 evidence as unverified. If that evidence is essential, name the specific dependency in the ruling.
+A spec, plan or issue that weakens an upstream requirement is a BLOCK, not a preference: a visual
+form flattened to text, a live service replaced by a mock or local file, an interactive action
+reduced to a link, persistence or shared wiring dropped as a "Known limit", or an experiential
+claim with no real-app or ablation proof. Read the upstream source before ruling. When the source
+is unavailable, say so and do not pass fidelity on the document's own summary of it.
 Deduplicate findings across lenses. Lead with a one-line readiness verdict using the most severe
 supported ruling (BLOCK, then REVISE_WITH_QUOTE, then PASS). Retain any finding priorities
 required by the repository. Give the citation and action beside each finding.
 
 For a target under `docs/plans/`, run the installed plan skill's `scripts/check_plan.py` with
-the target repository as its root. Include the result or state when that checker is unavailable.
+the target repository as its root. Pass `--issue` with the issue's Markdown or JSON when the plan
+delivers one. Include the result or state when that checker is unavailable. A clean result covers
+the shape of the plan and does not replace the fidelity rulings above.
 
 Write under `docs/reviews/` only when the operator asks for a durable review or the document
 is about to guide implementation. When a review record is requested, the helper accepts

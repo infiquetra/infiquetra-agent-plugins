@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -35,9 +36,11 @@ def test_lifecycle_review_lists_and_reads_all_phases_standalone(tmp_path: Path) 
         extras = _run("rubrics", "list-extras", "--phase", phase, "--json")
         assert extras.returncode == 0, extras.stderr
         extra_slugs = json.loads(extras.stdout)
-        assert len(slugs + extra_slugs) == {"idea": 5, "spec": 5, "issue": 4}[phase]
+        assert len(slugs + extra_slugs) == {"idea": 5, "spec": 6, "issue": 4}[phase]
         if phase == "idea":
             assert "problem_framing" in slugs
+        if phase == "spec":
+            assert "anti_dilution_and_proof_depth" in slugs
         if phase == "issue":
             assert extra_slugs == []
             assert {"prerequisite_mapping", "context_completeness"} <= set(slugs)
@@ -103,3 +106,64 @@ def test_explicit_ruling_survives_preformatted_review_body(tmp_path: Path) -> No
     record = next((tmp_path / "reviews/adr-003").glob("*.md")).read_text()
     assert record.count("verdict:") == 1 and "verdict: BLOCK" in record
     assert "reviewer: reader" in record and "Quote in section 2." in record
+
+
+# Every pattern of a vector must appear in one bullet or paragraph of the BLOCK
+# instruction, so words scattered across unrelated rules do not count.
+DILUTION_VECTORS = {
+    "visual or spatial flattening to text or tables": (
+        r"spatial|visual",
+        r"\btext\b|\btables?\b",
+    ),
+    "live service or database replaced by local files or mocks": (
+        r"live (service|database|db)|service/db|service or database",
+        r"mocks?\b|scrapers?\b|local (log|file)",
+    ),
+    "interactive action downgraded to a passive link or badge": (
+        r"interactive",
+        r"passive|badges?\b|link",
+    ),
+    "persistence or shared-file wiring dropped as a Known limit": (
+        r"persistence|shared[- ]file",
+        r"known[- ]limit",
+    ),
+    "experiential claim without real-app or paired-ablation proof": (
+        r"experiential",
+        r"real[- ](app|runtime)",
+        r"ablation",
+    ),
+}
+DILUTION_RUBRICS = (
+    ("spec", "blueprint_fidelity"),
+    ("spec", "anti_dilution_and_proof_depth"),
+    ("issue", "spec_fidelity"),
+)
+
+
+def test_rubrics_block_every_dilution_vector() -> None:
+    gaps: list[str] = []
+    for phase, slug in DILUTION_RUBRICS:
+        read = _run("rubrics", "read", "--phase", phase, "--slug", slug)
+        if read.returncode != 0:
+            gaps.append(f"{phase}/{slug}: the loader cannot read it")
+            continue
+        if "BLOCK" not in read.stdout:
+            gaps.append(f"{phase}/{slug}: no BLOCK instruction")
+            continue
+        blocking = read.stdout[read.stdout.index("BLOCK") :]
+        chunks = [
+            " ".join(chunk.split())
+            for chunk in re.split(r"\n\s*\n|\n(?=\s*(?:[-*]|\d+\.|\([a-e]\))\s)", blocking)
+        ]
+        for vector, patterns in DILUTION_VECTORS.items():
+            if not any(
+                all(re.search(pattern, chunk, re.IGNORECASE) for pattern in patterns)
+                for chunk in chunks
+            ):
+                gaps.append(f"{phase}/{slug}: BLOCK does not cover {vector}")
+    skill = (ROOT / "plugins" / "reviews" / "skills" / "doc-review" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    if "six spec lenses" not in " ".join(skill.split()):
+        gaps.append("doc-review SKILL.md does not count six spec lenses")
+    assert not gaps, "\n".join(gaps)
