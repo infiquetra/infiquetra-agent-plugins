@@ -992,6 +992,52 @@ class JudgeFiles(CheckerCase):
                     with self.subTest(entry):
                         self.assertEqual(path in self.listed(entry), allowed)
 
+    def test_a_restriction_reads_the_same_in_either_kind_of_emphasis(self):
+        marks = ("*{}*", "_{}_", "**{}**", "__{}__")
+        for path in ("qa_gate", "eval_gate"):
+            repo, base, head = self.edit(path)
+            for shape in (*marks, "`_{}_`", "`__{}__`", "`docs/old _{}_.md`"):
+                note = f"`docs/a.md`: do not edit {shape.format(path)}"
+                work = card(236, expected=(path,))
+                snapshot = work.snapshot().replace(f"- `{path}`\n", f"- `{path}`\n  - {note}\n")
+                self.assertIn(f"\n  - {note}\n", snapshot)
+                work.snapshot = lambda snapshot=snapshot: snapshot
+                for mode in ("builder-pre-pr", "independent-verifier"):
+                    documents = self.documents(work, repo, base, head, mode=mode)
+                    audit(documents[0], touched=[path], existing=[path], authorized=[path])
+                    for extra in ((), ("--allow-rubric-update",)):
+                        with self.subTest(note=note, mode=mode, extra=extra):
+                            run = self.rejects if shape in marks else self.accepts
+                            found = run(repo, base, head, *documents, *extra)["rubricAudit"]
+                            self.assertEqual(found["unauthorizedRubricFiles"],
+                                             [path] if shape in marks else [])
+        for path in ("qa_gate", "qa_gate.py", "tools/qa_gate", "rubrics/visual.md",
+                     "rubrics/visual - desktop.md"):
+            for shape in (*marks, "**_{}_**", "_**{}**_", "*__{}__*", "___{}___"):
+                start, end = shape.split("{}")
+                for note in (f"`docs/a.md`: do not edit {start}{path}{end}.",
+                             f"`docs/a.md`: {start}do not edit {path}{end}",
+                             f"`docs/a.md`: __never__ edit {start}b.py or {path}{end}",
+                             f"`docs/a.md` and {start}{path}{end} are frozen",
+                             f"{start}{path}{end} is read-only."):
+                    for section in (f"- `{path}`\n  - {note}", f"- `{path}`\n- {note}"):
+                        with self.subTest(section):
+                            self.assertNotIn(path, self.listed(section))
+
+    def test_an_underscore_that_is_part_of_a_name_is_no_emphasis(self):
+        for path, name in (("__qa_gate__", "__qa_gate__"), ("tools/__qa_gate__.py", "__qa_gate__"),
+                           ("rubrics/_shared.md", "_shared.md"), ("_old/qa_gate", "_old/qa_gate"),
+                           ("rubrics/__init__.py", "__init__.py"),
+                           ("tools/old_qa_gate_", "tools/old_qa_gate_")):
+            for note in (f"Do not edit {name}.", f"`docs/a.md`: do not edit {name}",
+                         f"_Do not edit {name}._", f"{name} and _b.py_ are frozen"):
+                with self.subTest(path=path, note=note):
+                    self.assertNotIn(path, self.listed(f"- `{path}`\n  - {note}"))
+        for name in ("old_qa_gate_", "docs/_qa_gate_.md", "_old_qa_gate_", "`_qa_gate_`"):
+            with self.subTest(name):
+                note = f"`docs/a.md`: do not edit {name}"
+                self.assertIn("qa_gate", self.listed(f"- `qa_gate`\n  - {note}"))
+
     def test_a_widened_issue_snapshot_authorizes_nothing(self):
         repo, base, head, (receipt, inventory, snapshot) = self.modified(ACCEPTANCE_RUBRIC)
         widened = card(236, expected=("app.py", ACCEPTANCE_RUBRIC)).snapshot()
