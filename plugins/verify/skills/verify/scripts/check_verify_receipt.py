@@ -732,7 +732,7 @@ def without_quoted_words(text: str) -> str:
 
 def spaced_names(section: list[Block]) -> tuple[re.Pattern[str], re.Pattern[str]]:
     """Finds a name with spaces in a sentence, whole: one that an entry lists, or a sure one. The
-    second pattern is for the sure ones alone.
+    second pattern is for the sure ones alone. The first also finds a judge's bare name.
 
     "Do not add/remove a.py" speaks of a.py. So a name that no entry lists does not start with such
     a pair of words, and does not end with the name of a file that an entry does list.
@@ -742,7 +742,11 @@ def spaced_names(section: list[Block]) -> tuple[re.Pattern[str], re.Pattern[str]
         for name in leading_names(block.text) if block.opens else ():
             whole = LINES.sub("", written(name))
             base = re.split(r"[/\\]", whole)[-1]
-            ends |= {re.escape(base), re.escape(re.sub(r"\.\w+$", "", base))} - {""}
+            stem = re.sub(r"\.\w+$", "", base)
+            ends |= {re.escape(base), re.escape(stem)} - {""}
+            # Without quotes, NAME cannot see "qa_gate", which has no slash and no ending.
+            names |= {name for name in (base, stem) if re.fullmatch(r"[\w-]+", name)
+                      and is_judge_path(name)}
             if name["quoted"] and SINGLE.fullmatch(whole) and is_one_name(whole):
                 names |= {name for name in (whole, base) if re.search(r"\s", name)}
     listed = [re.escape(name) for name in sorted(names, key=len, reverse=True)]

@@ -957,6 +957,41 @@ class JudgeFiles(CheckerCase):
                                      "read-only; edit `rubrics/visual.md` instead."),
                          {"rubrics/visual.md"})
 
+    def test_a_restriction_names_a_judge_that_has_no_folder_and_no_ending(self):
+        for path in ("qa_gate", "eval_gate"):
+            repo, base, head = self.edit(path)
+            for label in ("`docs/a.md`", '"docs/a.md"'):
+                for note, allowed in ((f"{label}: do not edit {path}", False),
+                                      (f"{label} is read-only, unlike {path}.", True)):
+                    work = card(236, expected=(path,))
+                    snapshot = work.snapshot().replace(f"- `{path}`\n", f"- `{path}`\n  - {note}\n")
+                    self.assertIn(f"\n  - {note}\n", snapshot)
+                    work.snapshot = lambda snapshot=snapshot: snapshot
+                    for mode in ("builder-pre-pr", "independent-verifier"):
+                        documents = self.documents(work, repo, base, head, mode=mode)
+                        audit(documents[0], touched=[path], existing=[path], authorized=[path])
+                        for extra in ((), ("--allow-rubric-update",)):
+                            with self.subTest(note=note, mode=mode, extra=extra):
+                                run = self.accepts if allowed else self.rejects
+                                found = run(repo, base, head, *documents, *extra)["rubricAudit"]
+                                self.assertEqual(found["unauthorizedRubricFiles"],
+                                                 [] if allowed else [path])
+        for path, name in (("qa_gate", "qa_gate"), ("rubric", "rubric"),
+                           ("tools/qa_gate", "qa_gate"), ("tools/eval_gate.py", "eval_gate")):
+            for note, allowed in (
+                ("`docs/a.md` and {} are frozen", False),
+                ("`docs/a.md` is new; {} must not change", False),
+                ("`docs/a.md`: do not edit b.py or {}", False),
+                ("Never touch {} or b.py.", False),
+                ("`docs/a.md`: do not edit `docs/old {}.md`", True),
+                ("`docs/{}/b.md` must not change.", True),
+                ("`docs/a.md`: do not edit docs/{}-notes.md", True),
+            ):
+                for section in ("- `{}`\n  - {}", "- `{}`\n- {}", "- `{}`\n\n{}"):
+                    entry = section.format(path, note.format(name))
+                    with self.subTest(entry):
+                        self.assertEqual(path in self.listed(entry), allowed)
+
     def test_a_widened_issue_snapshot_authorizes_nothing(self):
         repo, base, head, (receipt, inventory, snapshot) = self.modified(ACCEPTANCE_RUBRIC)
         widened = card(236, expected=("app.py", ACCEPTANCE_RUBRIC)).snapshot()
