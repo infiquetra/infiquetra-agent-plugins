@@ -849,6 +849,71 @@ class JudgeFiles(CheckerCase):
             with self.subTest(title):
                 self.assertEqual(self.listed(section), files)
 
+    def test_a_quoted_restriction_withholds_the_file_it_names_and_no_other(self):
+        for path, other in (
+            ("rubrics/visual - desktop.md", "rubrics/visual - mobile.md"),
+            ("rubrics/No Changes.md", "rubrics/No"),
+            ("rubrics/No Changes.md", "rubrics/New Rules.md"),
+        ):
+            repo, base, head = self.edit(path)
+            for named in (path, other):
+                for note in (f'"{named} is read-only."', f"`{named} must not change.`",
+                             f"`{named}` is read-only."):
+                    work = card(236, expected=(path,))
+                    snapshot = work.snapshot().replace(f"- `{path}`\n", f"- `{path}`\n  - {note}\n")
+                    self.assertIn(f"\n  - {note}\n", snapshot)
+                    work.snapshot = lambda snapshot=snapshot: snapshot
+                    for mode in ("builder-pre-pr", "independent-verifier"):
+                        documents = self.documents(work, repo, base, head, mode=mode)
+                        audit(documents[0], touched=[path], existing=[path], authorized=[path])
+                        for extra in ((), ("--allow-rubric-update",)):
+                            with self.subTest(path=path, note=note, mode=mode, extra=extra):
+                                run = self.rejects if named == path else self.accepts
+                                found = run(repo, base, head, *documents, *extra)["rubricAudit"]
+                                refused = [path] if named == path else []
+                                self.assertEqual(found["unauthorizedRubricFiles"], refused)
+
+    def test_a_restriction_reads_a_name_with_spaces_whole(self):
+        pairs = (
+            ("rubrics/visual - desktop.md", "rubrics/visual - mobile.md"),
+            ("rubrics/No Changes.md", "rubrics/New Rules.md"),
+            ("rubrics/My Rules/visual.md", None),
+            ("rubrics/visual v1.2 final.md", None),
+            ("my rubrics/a.md", None),
+            ("tools/qa_gate - v2", None),
+            ("tools/qa_gate - read only", None),
+        )
+        notes = ("{} is read-only.", "{} must not change.", "Do not edit {}.", "{} - do not edit",
+                 "Leave {} alone.", "READ ONLY: {}", "z.py and {} are frozen.")
+        for path, other in pairs:
+            for note in notes:
+                for quotes in ("{}", '"{}"', "`{}`", "**{}**", "\u201c{}\u201d"):
+                    for section in ("- `{}`\n  - {}", "- `{}`\n- {}", "- `{}`\n\n{}"):
+                        for named in filter(None, (path, other)):
+                            entry = section.format(path, quotes.format(note.format(named)))
+                            with self.subTest(entry):
+                                self.assertEqual(path in self.listed(entry), named != path)
+
+    def test_words_beside_a_listed_name_do_not_make_it_another_file(self):
+        for path in ("tools/eval_gate.py", "rubrics/visual.md", "rubrics/visual - desktop.md"):
+            for name in (path, path.rpartition("/")[2]):
+                for note in (
+                    "Do not add/remove {}.",
+                    "Do not edit b.py and/or {}.",
+                    "The CI/CD {} must not change.",
+                    "N/A {} is frozen.",
+                    "tools/build - includes {} - must not change.",
+                    "Never change tools/build {}.",
+                    '"{} and b.py" must not change',
+                    '"b.py, {}" - do not edit',
+                    "`N/A {}` is frozen",
+                    'Do not edit "{} and b.py".',
+                ):
+                    for section in ("- `{}`\n  - {}", "- `{}`\n- {}", "- `{}`\n\n{}"):
+                        entry = section.format(path, note.format(name))
+                        with self.subTest(entry):
+                            self.assertNotIn(path, self.listed(entry))
+
     def test_a_widened_issue_snapshot_authorizes_nothing(self):
         repo, base, head, (receipt, inventory, snapshot) = self.modified(ACCEPTANCE_RUBRIC)
         widened = card(236, expected=("app.py", ACCEPTANCE_RUBRIC)).snapshot()

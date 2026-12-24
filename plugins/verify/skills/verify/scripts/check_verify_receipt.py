@@ -420,12 +420,15 @@ JOINED = re.compile(
     r"|(?:read|view|reference|context)[_-]?(?=only\b)|out_of_(?=scope\b)|as_(?=is\b))"
 )
 # A slash between two of these makes no path: "add/remove", "CI/CD", "read-only/frozen".
-WORD = re.compile(
-    rf"(?i){EDIT}|[\w-]*only|frozen|locked|read|write|add|create|move|and|or|yes|no|not|n|a|ci|cd"
+A_WORD = (
+    rf"(?:{EDIT}|[\w-]*only|frozen|locked|read|write|add|create|move|and|or|yes|no|not|n|a|ci|cd)"
 )
+WORD = re.compile(A_WORD, re.IGNORECASE)
 BE = r"(?:is|are|be|was|were|must|should|shall|may|can|will|stays?|remains?|needs?|has|have|does)"
 # A file's name with spaces, such as "rubrics/visual - desktop.md", and what makes it a sentence.
 SPACED = re.compile(r"[^\s/\\]+[/\\](?:(?!\.\w+\W*\s)[^,;:])*\.[A-Za-z]\w*")
+# One name, and not "a.py and b.py" or "docs/a, docs/b".
+SINGLE = re.compile(r"[^\s/\\]+[/\\](?:(?!\.\w+\W*\s|\s\S*[/\\])[^,;:])*")
 SENTENCE = re.compile(rf"(?i)\b(?<!\bas.)(?:(?P<be>{BE})|{EDIT})\b")
 ORDER = re.compile(
     r"(?i)(?:(?:please|do)\s+)*(?:not|never|cannot|dont|\w+n['\u2019]t|leave|keep|avoid)\b"
@@ -462,10 +465,19 @@ NAMED = (
     rf"|{KIND}s?)\s+)*{A_FILE}"
 )
 # One verb or more: "edit, move or rename". "Changes per b.py" only refers to the file.
-VERB = (
-    r"(?!(?:as|per|by|via|with|without|until|till|while|when|if|unless|because|since|see|for|to"
-    r"|under|outside|except|besides|beyond|than|but|only|after|before|during|like)\b)\w+"
+JOINS = (
+    r"(?:as|per|by|via|with|without|until|till|while|when|if|unless|because|since|see|for|to"
+    r"|under|outside|except|besides|beyond|than|but|only|after|before|during|like)\b"
 )
+VERB = rf"(?!{JOINS})\w+"
+# What is surely a file's name with spaces although no entry lists it and no quotes hold it:
+# "rubrics/visual - mobile.md" or "rubrics/New Rules.md", but not "docs/a uses b.md".
+UNLISTED = (
+    r"(?:[\w.-]+[/\\])+(?![\w-]*(?:qa|eval)_gate)[\w-]+"
+    rf"(?:\s+[-\u2013\u2014](?:\s+(?!{JOINS}|(?:and|or|{BE}|{NOT}|{EDIT}|{STATE})\b)\w[\w-]*){{0,3}}?)?"
+    r"\s+"
+)
+LAST_WORD = r"(?!(?:and|or)\b)\w[\w-]*(?:\.\w[\w-]*)*\.[A-Za-z]\w*"
 VERBS = rf"(?:{VERB}(?:,|/|\s+or\b|\s+and\b)\s*)*{VERB}"
 NO_OBJECT = re.compile(
     r"(?i)(?:^\W*|[.;:!|\u2013\u2014]\s+|\s-\s+)"
@@ -516,7 +528,7 @@ class Block(NamedTuple):
     level: int = 0  # of a heading that stands on its own
     opens: bool = False  # whether it is the first thing in a list entry
     code: bool = False
-    said: str = ""  # the text again, with every quote taken off that may hold words
+    said: str = ""  # the text again, without the quotes that may hold words
 
 
 def outline(text: str) -> list[Block]:
@@ -700,15 +712,36 @@ def without_quoted_words(text: str) -> str:
     """
 
     def plain(match: re.Match[str]) -> str:
-        name = (match["quoted"] or "").strip()
-        if is_one_name(name):
-            return match[0]
-        path = opening_path(name) if re.search(r"\s", name) else ""
-        return f"`{path}`{name[len(path) :]}" if path else match["quoted"]
+        return match[0] if is_one_name((match["quoted"] or "").strip()) else match["quoted"]
 
     for _ in range(4):  # quotes inside quotes
         text = NAME.sub(plain, text)
     return text
+
+
+def spaced_names(section: list[Block]) -> tuple[re.Pattern[str], re.Pattern[str]]:
+    """Finds a name with spaces in a sentence, whole: one that an entry lists, or a sure one. The
+    second pattern is for the sure ones alone.
+
+    "Do not add/remove a.py" speaks of a.py. So a name that no entry lists does not start with such
+    a pair of words, and does not end with the name of a file that an entry does list.
+    """
+    names, ends = set(), set()
+    for block in section:
+        for name in leading_names(block.text) if block.opens else ():
+            whole = LINES.sub("", written(name))
+            base = re.split(r"[/\\]", whole)[-1]
+            ends |= {re.escape(base), re.escape(re.sub(r"\.\w+$", "", base))} - {""}
+            if name["quoted"] and SINGLE.fullmatch(whole) and is_one_name(whole):
+                names |= {name for name in (whole, base) if re.search(r"\s", name)}
+    listed = [re.escape(name) for name in sorted(names, key=len, reverse=True)]
+    known = rf"(?!(?:{'|'.join(sorted(ends)) or '(?!)'})(?:\.\w+)*(?![\w-]))"
+    other = rf"(?!{A_WORD}(?:[/\\]{A_WORD})+\s){UNLISTED}{known}{LAST_WORD}"
+    either = re.compile(
+        r"""(?i)(?<![^\W_])(?P<quote>`+|"|')(?P<quoted>.+?)(?P=quote)"""
+        rf"|(?<![\w/.\\-])(?P<name>{'|'.join([*listed, other])})(?![\w/\\-]|\.\w)"
+    )
+    return either, re.compile(other, re.IGNORECASE)
 
 
 def link_text(match: re.Match[str]) -> str:
@@ -773,24 +806,48 @@ def expected_files(text: str) -> set[str]:
         return f" {A_FILE} " if is_file(name) else " NAME " if is_path(written(name)) else name[0]
 
     def withholds(entry: str) -> bool:
-        return bool(CONDITION.search(words_of(NAME.sub(shown, without_quoted_words(entry)))))
+        return bool(CONDITION.search(words_of(NAME.sub(shown, reading(entry)))))
+
+    def reading(entry: str) -> str:
+        """The entry as it reads, with quotes around each whole name that has spaces."""
+        return spaced.sub(
+            lambda found: f"`{found['name']}`" if found["name"] else found[0],
+            without_quoted_words(entry),
+        )
+
+    def apart(entry: str) -> str:
+        """The entry without its sure names with spaces, which spell no shorter name."""
+        return spaced.sub(
+            lambda found: " " if sure_one.fullmatch(found["quoted"] or found["name"]) else found[0],
+            entry,
+        )
 
     def named(names: Iterable[re.Match[str]]) -> set[str]:
         return paths(name for name in names if is_one_name(written(name)) is not False)
 
     section = files_section(text)
+    spaced, sure_one = spaced_names(section)
     granted: list[tuple[tuple[Box, ...], set[str]]] = []
     unsure: set[str] = set()  # granted names that may be words
+    bans: list[str] = []
     denied: set[str] = set()
     mentioned: set[str] = set()  # in a prohibition's text, where a file name alone may stand
     banned: list[tuple[str, set[str]]] = []  # those texts, and the names they are part of
     owned: dict[Box, tuple[set[str], bool]] = {}  # an entry's names; whether one is surely a file's
     scope: tuple[Box, ...] | None = None  # a prohibition covers what follows inside this
     level, by_entry = 0, False
-    for number, (inside, text, heading, opens, code, entry) in enumerate(section):
+    for number, (inside, text, heading, opens, code, _) in enumerate(section):
         if code:
             continue
+        entry = reading(text)
+        whole = leading_names(text)
+        # The path that a quoted sentence opens with, such as "tools/qa_gate - read only".
+        first = written(whole[0]) if whole and whole[0]["quoted"] else ""
+        subject = "" if is_one_name(first) else opening_path(first)
+        subject = subject if entry.startswith(subject) else ""
         prose = words_of(NAME.sub(shown, entry))
+        if subject:
+            prose = words_of(f"{A_FILE} {NAME.sub(shown, entry[len(subject) :])}")
         prohibits = bool(CONDITION.search(prose))
         if scope is not None and (
             heading <= level
@@ -800,7 +857,6 @@ def expected_files(text: str) -> set[str]:
         ):
             scope = None
         # Only whole names are granted. A name that also prohibits is, if nothing else does.
-        whole = leading_names(text)
         both = [name for name in whole if name["quoted"] and is_one_name(written(name)) is None]
         beside = text
         for name in reversed(both):
@@ -808,28 +864,33 @@ def expected_files(text: str) -> set[str]:
         alone = both and opens and scope is None and not withholds(beside)
         own = paths(both) if alone else set()
         names = leading_names(entry) if prohibits else whole
-        sure = any(map(is_file, names))
+        sure = bool(subject and prohibits) or any(map(is_file, names))
         if opens:
             owned[inside[-1]] = own or paths(names), sure or bool(own)
         if not prohibits and scope is None:
             if opens:
                 granted.append((inside, paths(names)))
             continue
-        mentioned |= named(whole) - own
+        mentioned |= named(name for name in whole if name["quoted"]) - own
         plain = ELSEWHERE.sub(" ", prose)
         speaks, aims = bool(SPEAKS.search(prose)), bool(TARGET.search(prose))
-        after = names[-1].end() if sure and prohibits else len(entry)
+        after = names[-1].end() if names else len(subject)
+        after = after if sure and prohibits else len(entry)
         rest = words_of(NAME.sub(shown, entry[after:]))
         # Whether the entry opens with a quote that is, at least in part, words.
         words = [name[0] for name in names] != [name[0] for name in whole]
+        # "a.py and b.py" in one pair of quotes speaks of both files.
+        spread = [written(name) for name in names if re.search(r"\s", name["quoted"] or "")]
+        words = words or not all(map(sure_one.fullmatch, spread))
         if not sure or words or TARGET.search(rest) or LATER.search(rest):
             every_name = NAME.finditer(entry)
             names = [name for name in every_name if name["quoted"] or is_path(written(name))]
             mentioned |= named(name for name in NAME.finditer(text) if name["quoted"]) - own
-            banned.append((entry, own))
+            banned.append((apart(entry), own))
         mentioned |= paths(names)
         if not prohibits:
             continue
+        bans.append("" if own else entry)
 
         parent = inside[:-1] if opens else inside
         later = list(takewhile(lambda block: not block.level, section[number + 1 :]))
@@ -877,6 +938,9 @@ def expected_files(text: str) -> set[str]:
             unsure |= own
     files = set().union(*(files for _, files in granted)) - denied
     files -= _meant(files, mentioned, "\n".join(entry for entry, own in banned if not own))
+    # A name that is not found whole above still counts where a prohibition spells it.
+    missed = {name for name in files if re.search(r"\s", name) and not spaced.fullmatch(name)}
+    files -= _meant(missed | (files & unsure), set(), "\n".join(bans))
     for entry, own in banned:
         if own:
             files -= _meant(files - own, set(), entry)
