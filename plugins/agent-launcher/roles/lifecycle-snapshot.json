@@ -1,7 +1,7 @@
 {
   "schema": "lifecycle_snapshot.v1",
   "source_repo": "https://github.com/infiquetra/infiquetra-sdlc",
-  "sdlc_revision": "90bd5aa",
+  "sdlc_revision": "e3c5e78",
   "note": "Vendored from infiquetra-sdlc at the revision above. This is the data the suite checks the prompts against when no sibling checkout is reachable, which is the normal case in continuous integration. When a checkout IS reachable, test_vendored_snapshot_matches_the_live_lifecycle compares every field here against it and fails on any drift. Regenerate deliberately when the pin moves; never hand-edit.",
   "roles": {
     "product": "Product",
@@ -16,6 +16,7 @@
     "standard_repair_implementer": "Standard repair implementer",
     "release_worker": "Release worker",
     "functional_tester": "Functional tester",
+    "verifier": "Verifier",
     "investigator": "Investigator",
     "operator": "Human operator"
   },
@@ -335,7 +336,29 @@
         "wave_and_cohort": "Optional on the wire (`wave`, `cohort`, `phase`, `evidence`); required prompt topic. When known, reports the current wave integer (`wave` >= 0), completed-of-total unit count (`cohort.done` and `cohort.total`), short label (`phase`, 1 to 40 characters), and up to 8 evidence references (`evidence`, each `type`, `ref`, optional `label`). Minimal valid reports may omit any or all of these four properties.",
         "workspace_id": "Always required on the wire (`workspaceId`, `area`; optional `sender`). Identifies the workspace slug (`workspaceId`) and isolation scope (`area`: `personal` or `job`). Under `area: \"job\"`, reports stay on the originating machine and name no host: `neededInput.host` must be the literal `\"local\"`, and `sender` or `neededInput.terminal` (when present) must be a local terminal ID (`^t[A-Za-z0-9]+$`, no host prefix). Under `area: \"personal\"`, `host` and `terminal` name a non-`laptop` machine."
       }
+    },
+    "outcome-receipt": {
+      "name": "Verifier's outcome receipt",
+      "sender_role": "verifier",
+      "required_fields": [
+        "known_limits",
+        "requirement_results",
+        "revisions",
+        "rubric_audit",
+        "summary",
+        "verification_mode",
+        "verifier_identity"
+      ],
+      "field_descriptions": {
+        "known_limits": "Every Known limit found, with the operator-approved deferral that covers it. One without an approval fails the receipt.",
+        "requirement_results": "One row for every origin requirement and every acceptance criterion, taken from the pinned origin and issue and never shortened. Each row carries a verdict, a proof type (`real-app`, `ablation`, `live-service` or `unit`) and the proof itself. A cheaper substitute for what was asked is `WATERED_DOWN`, which fails the receipt.",
+        "revisions": "The base commit whose judge files graded the work, the candidate commit, the merged commit, and the changed paths. A receipt for any other revision is stale.",
+        "rubric_audit": "`rubricFilesModified`, recorded truthfully against the base commit, and `unauthorizedRubricFiles`, the changed judge files that the pinned issue's Files expected to change does not name. The gate is `unauthorizedRubricFiles == []`; an authorized change passes.",
+        "summary": "The overall verdict and the counts recomputed from the rows: passed, failed, watered down, not run, blocked by the environment, and Known limits.",
+        "verification_mode": "`independent-verifier` for a receipt that can close an issue. A builder's own check before the pull request is `builder-pre-pr`, carries no merged commit, and never closes an issue.",
+        "verifier_identity": "The Verifier's vendor family, model and host, whether that host can show a graphical interface, and every builder's vendor family, so a reader can confirm the Verifier's vendor differs from all of them."
+      }
     }
   },
-  "content_sha256": "ba17d10c35b7c867ca4d11e0a939c7dd82f79468db6ec048fbe0c22f1488d531"
+  "content_sha256": "bc9da27d5f11f963652a4b83b6eb0467df5ef3993c21fadbc3d83fadb6499de5"
 }

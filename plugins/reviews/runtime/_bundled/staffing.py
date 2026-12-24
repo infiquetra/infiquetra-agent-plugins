@@ -3,8 +3,8 @@
 # source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/staffing.py
-# source-sha256: 2b37358230d3f20d15080aa846c491b427e1a97a60a7a3fa37fccfce951916b0
-# output-sha256: 2b37358230d3f20d15080aa846c491b427e1a97a60a7a3fa37fccfce951916b0
+# source-sha256: 56a98fc8a1b208b32052d05a480ed52c5a25287310b44a39953a935d2ff6524f
+# output-sha256: 56a98fc8a1b208b32052d05a480ed52c5a25287310b44a39953a935d2ff6524f
 # --- end generated bundle stamp ---
 #!/usr/bin/env python3
 """The one staffing resolver — "role or work shape, and for review the lens, to a tier" (#1021).
@@ -800,7 +800,7 @@ def resolve_role(
     else:
         if not _is_reviewing_role(role):
             raise StaffingError(
-                f"a lens applies to a reviewing role; {role!r} reviews nothing "
+                f"a lens applies to a reviewing role; {role!r} takes no lens "
                 f"(its capability is {row['capability']!r})"
             )
         qualification = qualify_lens(
@@ -825,6 +825,9 @@ def _is_reviewing_role(role: str) -> bool:
     row = _role_row(role)
     if "capability" not in row:
         raise StaffingError(f"role {role!r} is missing a capability")
+    # A verifier grades the whole outcome against its origin, so no single review lens qualifies it.
+    if role == "verifier":
+        return False
     return str(row["capability"]) == "adversarial-review"
 
 

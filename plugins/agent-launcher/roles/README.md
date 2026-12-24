@@ -10,7 +10,7 @@ its own: no role that repository does not name, no contract it does not define, 
 threshold. When this directory and that repository disagree, that repository is right and this
 directory is stale.
 
-Read from `infiquetra-sdlc` revision `90bd5aa`.
+Read from `infiquetra-sdlc` revision `e3c5e78`.
 
 **One thing here is copied rather than referenced, and it is worth naming.** Each prompt lists the
 required field names of the contract it posts. Those names are the lifecycle's, transcribed — a
@@ -64,8 +64,8 @@ heading here and the field there are the same idea under two names.
 
 ## The output contract, once
 
-Sixteen of the seventeen lifecycle contracts are posted as handoff comments on the issue record, in
-the shape `infiquetra-sdlc` `docs/process/run-contracts.md` fixes, at revision `90bd5aa`. Each
+Seventeen of the eighteen lifecycle contracts are posted as handoff comments on the issue record, in
+the shape `infiquetra-sdlc` `docs/process/run-contracts.md` fixes, at revision `e3c5e78`. Each
 issue-comment handoff opens with a heading naming the contract:
 
 ```markdown
@@ -96,14 +96,14 @@ So `work_unit` is written `**Work unit.**`, and `unexplained_behaviour` is
 three spellings of the same field, and the first thing that tries to read these comments has to
 accept all three or reject two.
 
-The seventeenth contract — the Delivery Manager's `progress-report` — is **not** delivered as a
+The one exception — the Delivery Manager's `progress-report` — is **not** delivered as a
 mandatory issue comment. Its mandatory delivery is writing a `lead-report.v1` JSON record through
 `herdr-ops reports write`, which validates every payload on write with `additionalProperties: false`
 and never accepts the four Markdown issue-comment labels as top-level JSON keys. A companion
 Markdown issue comment for `progress-report` is optional and is only posted when mirroring a note
 onto the issue record.
 
-Nothing parses the sixteen issue-comment contracts today. That is a real gap and not a small one: a session can post a
+Nothing parses the seventeen issue-comment handoffs as posted today. That is a real gap and not a small one: a session can post a
 handoff missing a required field and no step notices, because the only check in this repository
 reads the *prompts* and asserts they mention each field — it says nothing about what a session
 actually emitted. A validator over the posted comment belongs with whatever first consumes these
@@ -111,7 +111,7 @@ handoffs; `progress-report` is currently the only contract with a write-time con
 
 ## Role to file map
 
-Thirteen roles, one file each. The lifecycle names fourteen; the Human Operator is a person, not a
+Fourteen roles, one file each. The lifecycle names fifteen; the Human Operator is a person, not a
 session, and gets no prompt.
 
 Two identifiers are historical and deliberately do not match their readable name — the Architect's
@@ -133,6 +133,7 @@ orchestrator.
 | Standard Repair Implementer | `standard_repair_implementer` | `standard-repair-implementer.md` |
 | Release Worker | `release_worker` | `release-worker.md` |
 | Functional Tester | `functional_tester` | `functional-tester.md` |
+| Verifier | `verifier` | `verifier.md` |
 | Investigator | `investigator` | `investigator.md` |
 
 The Targeted Reviewer is a thin wrapper. Its instructions are saga's
@@ -141,6 +142,11 @@ wrapper's text, and it is started headless by that launch, never as a roster pan
 to saga's review command, so it sends no lifecycle contract of its own. And like the Issue Reviewer
 it varies the shared `**Where these come from.**` paragraph, because it has no dispatch and must not
 read the issue, where another reviewer's findings may be.
+
+The Functional Tester and the Verifier are different jobs. The Functional Tester runs the prescribed
+scenarios on a deployed version; the Verifier judges the merged result against what was asked. The
+Verifier carries the shared paragraphs unchanged and holds back the issue's handoff comments until the
+last step of its own reading order.
 
 Each role is one whole prompt; `index.json` publishes its identifier and output contracts.
 

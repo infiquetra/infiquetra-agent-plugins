@@ -1,0 +1,39 @@
+{
+  "schema_version": "5",
+  "package": "verify",
+  "package_root": "plugins/verify",
+  "package_manifest": "plugin.json",
+  "installation": {
+    "tiers": [
+      "full",
+      "lean"
+    ],
+    "explicit_only_skills": [
+      "verify"
+    ]
+  },
+  "assessment": {
+    "credential_prefixes": [],
+    "package_scripts": [
+      "check_verify_receipt.py"
+    ],
+    "mutating_operations": [],
+    "entrypoints": [
+      "skills/verify/scripts/check_verify_receipt.py"
+    ],
+    "skill_units": [
+      "skills/verify"
+    ],
+    "declared_none": [
+      "credential_prefixes",
+      "mutating_operations"
+    ]
+  },
+  "provenance": {
+    "notes": [
+      "Authored in this repository. There is no upstream pin and no custody table.",
+      "skills/verify/scripts/check_verify_receipt.py is the package's command surface. It answers --help and checks one outcome receipt against Git, a trusted expected inventory, and a pinned issue snapshot. It writes nothing and reads no credential variable, so credential_prefixes and mutating_operations are empty and named in declared_none.",
+      "The script lives inside skills/verify/ so a harness that installs the skill directory, rather than the whole package, still receives the checker."
+    ]
+  }
+}

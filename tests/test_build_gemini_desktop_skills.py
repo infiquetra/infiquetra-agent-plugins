@@ -1,4 +1,4 @@
-"""The Gemini Desktop bundle compiler and its 31-skill profile.
+"""The Gemini Desktop bundle compiler and its 32-skill profile.
 
 Standard library only. Every build goes to a temporary directory, so the
 repository's own ``build/gemini-desktop`` output is never created or changed.
@@ -62,6 +62,7 @@ ENABLED = {
     "swift-apple-priors": ("vendor-apple-swift", "swiftui-expert-skill"),
     "react-composition-priors": ("vendor-vercel-react", "composition-patterns"),
     "wear-compose-m3": ("vendor-android", "wear-compose-m3"),
+    "verify": ("verify", "verify"),
 }
 STANDBY = {
     "code-review": ("reviews", "code-review"),
@@ -184,14 +185,14 @@ class Fixture:
 
 
 class GeminiDesktopCompilerTests(unittest.TestCase):
-    def test_compiles_real_31_skill_profile_including_investigate_projection_and_manifest_digests(
+    def test_compiles_real_32_skill_profile_including_investigate_projection_and_manifest_digests(
         self,
     ):
         profile = json.loads(PROFILE.read_text(encoding="utf-8"))
         self.assertEqual(profile["schema_version"], "1")
         entries = {entry["name"]: entry for entry in profile["skills"]}
-        self.assertEqual(len(profile["skills"]), 31)
-        self.assertEqual(len(entries), 31)
+        self.assertEqual(len(profile["skills"]), 32)
+        self.assertEqual(len(entries), 32)
         self.assertEqual([name for name, entry in entries.items() if entry["enabled"]],
                          list(ENABLED))
         self.assertEqual([name for name, entry in entries.items() if not entry["enabled"]],
@@ -208,7 +209,7 @@ class GeminiDesktopCompilerTests(unittest.TestCase):
             out = Path(directory) / "bundle"
             status, stdout, stderr = run("--out", out)
             self.assertEqual(status, 0, stderr)
-            self.assertIn("31 skill document(s) for 31 profile entries (19 enabled)", stdout)
+            self.assertIn("32 skill document(s) for 32 profile entries (20 enabled)", stdout)
             files = tree(out)
             self.assertEqual(
                 set(files), {"manifest.json"} | {f"{name}/SKILL.md" for name in entries}
@@ -428,6 +429,39 @@ class GeminiDesktopCompilerTests(unittest.TestCase):
         clients = re.search(r"^CLIENTS = \((.*?)^\)", installer, re.MULTILINE | re.DOTALL)
         self.assertIsNotNone(clients)
         self.assertNotIn("gemini", clients.group(1))
+
+    def test_the_compiled_verify_skill_carries_the_template_and_runs_from_another_directory(self):
+        profile = json.loads(PROFILE.read_text(encoding="utf-8"))
+        entry, = [row for row in profile["skills"] if row["name"] == "verify"]
+        self.assertEqual(entry["inline_references"], ["references/outcome-receipt-template.md"])
+        self.assertNotIn("projection", entry, "the whole skill and template fit")
+        template = (PLUGINS / "verify/skills/verify/references/outcome-receipt-template.md")
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "bundle"
+            status, _stdout, stderr = run("--out", out)
+            self.assertEqual(status, 0, stderr)
+            text = (out / "verify/SKILL.md").read_text(encoding="utf-8")
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertLessEqual(len(text.split("\n")) - 1, 350)
+            self.assertLessEqual(manifest["total_enabled_chars"], 8000)
+            for line in template.read_text(encoding="utf-8").translate(DASH_TABLE).split("\n"):
+                if line.startswith("|") or "outcome-receipt.v1" in line:
+                    self.assertIn(line, text)
+            self.assertNotIn("CLAUDE_PLUGIN_ROOT", text)
+
+            # The checker command, as a Gemini Desktop session would run it from its own folder.
+            command = next(
+                line for line in shell_lines(text) if "check_verify_receipt.py" in line)
+            script = next(word for word in shlex.split(command.rstrip("\\"))
+                          if word.endswith("check_verify_receipt.py"))
+            self.assertTrue(script.startswith(f"{FOLDER}/plugins/verify/skills/verify/"), command)
+            elsewhere = Path(directory) / "elsewhere"
+            elsewhere.mkdir()
+            ran = subprocess.run(
+                [sys.executable, script.replace(FOLDER, str(ROOT)), "--help"],
+                cwd=elsewhere, capture_output=True, text=True, timeout=60, check=False)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+            self.assertIn("--repo", ran.stdout)
 
     def test_normalizes_em_dashes_rewrites_claude_plugin_root_and_fails_on_unprojected_over_350_lines(
         self,

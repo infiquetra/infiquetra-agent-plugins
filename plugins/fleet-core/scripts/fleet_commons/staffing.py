@@ -792,7 +792,7 @@ def resolve_role(
     else:
         if not _is_reviewing_role(role):
             raise StaffingError(
-                f"a lens applies to a reviewing role; {role!r} reviews nothing "
+                f"a lens applies to a reviewing role; {role!r} takes no lens "
                 f"(its capability is {row['capability']!r})"
             )
         qualification = qualify_lens(
@@ -817,6 +817,9 @@ def _is_reviewing_role(role: str) -> bool:
     row = _role_row(role)
     if "capability" not in row:
         raise StaffingError(f"role {role!r} is missing a capability")
+    # A verifier grades the whole outcome against its origin, so no single review lens qualifies it.
+    if role == "verifier":
+        return False
     return str(row["capability"]) == "adversarial-review"
 
 

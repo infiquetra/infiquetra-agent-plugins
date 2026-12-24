@@ -147,6 +147,16 @@
       ]
     },
     {
+      "name": "verify",
+      "enabled": true,
+      "custody": "catalog",
+      "source_package": "verify",
+      "source_skill": "verify",
+      "inline_references": [
+        "references/outcome-receipt-template.md"
+      ]
+    },
+    {
       "name": "code-review",
       "enabled": false,
       "custody": "catalog",

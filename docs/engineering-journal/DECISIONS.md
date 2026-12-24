@@ -1,5 +1,48 @@
 # Decisions - infiquetra-agent-plugins
 
+## 2026-12-24
+
+### A verifier from another vendor grades the merged result, with judges frozen at the base commit
+
+Issue #445 adds the `Verifier` role prompt (`plugins/agent-launcher/roles/verifier.md`), a
+`verifier` staffing role and the `verify` package. Until now the verifier seat ran the Functional
+Tester prompt, often on the builder's own vendor, and in galdris#347 a builder weakened the visual
+check on its branch so that its own work passed. The contract is the Verifier role and
+`outcome-receipt` handoff in infiquetra-sdlc `e3c5e78` (infiquetra-sdlc#236).
+
+- **The base commit's judges grade the change.** Verify skills, rubrics, QA gates and eval gates
+  are read from the base commit. A playbook that the change adds does not count for that change.
+- **Only the pinned issue can allow a judge edit.** `check_verify_receipt.py` works out the touched
+  judge files from Git and compares them with the issue's "Files expected to change". The receipt
+  passes on `unauthorizedRubricFiles` being empty, and `rubricFilesModified` still records an
+  allowed edit. The script accepts `--allow-rubric-update`, which issue #445 names, and ignores it.
+- **The inventory comes from outside the receipt.** The lead publishes the list of requirement and
+  criterion IDs, so a receipt cannot pass by dropping a row and recounting.
+- **No known limits.** One entry in `knownLimits` rejects the receipt. A deferral that the operator
+  approved changes the inventory, which the lead owns.
+- **The skill is explicit-only.** It installs on both tiers and for Gemini Desktop, and it uses
+  none of the 1,800 characters that implicit skills share.
+- **The checker lives in the skill's directory.** Some harnesses install only that directory.
+- **Codex is the default verifier vendor.** The default builder is Claude. Codex is the other
+  vendor whose judgment model the registry rates for adversarial review. A run whose builder is on
+  Codex has to choose another vendor.
+
+Rejected:
+
+- Giving the Functional Tester this job: it runs the scenarios that the plan names, so it cannot
+  notice that the plan asked for too little.
+- A command-line flag that authorizes a rubric edit: the builder runs the command.
+- Failing every rubric edit: work on the rubrics themselves could then never pass.
+- Trusting the receipt's own list of touched files: it is the claim under test.
+- Antigravity as the default vendor: the model it resolves to for judgment work has no
+  adversarial-review rating.
+
+What the checker cannot do: it proves that a receipt is complete and consistent, not that the cited
+proof is true.
+
+Revisit when infiquetra-sdlc changes `judge_path_patterns`, which the checker copies, or when
+independent receipts pass work that later proves undelivered.
+
 ## 2026-12-23
 
 ### A takeaway reaches long-term memory only on an undisputed yes

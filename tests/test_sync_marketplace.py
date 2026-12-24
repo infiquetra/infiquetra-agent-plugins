@@ -456,9 +456,22 @@ class MuseApplicablePackageTests(MuseStagingCase):
                 "vendor-stripe",
                 "vendor-trailofbits",
                 "vendor-vercel-react",
+                "verify",
                 "web-and-prototype",
             ],
         )
+
+    def test_both_committed_marketplaces_offer_the_verify_package(self) -> None:
+        claude = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+        entry, = [row for row in claude["plugins"] if row["name"] == "verify"]
+        self.assertEqual(entry["source"], "./plugins/verify")
+        manifest = json.loads(
+            (ROOT / "plugins/verify/.claude-plugin/plugin.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(entry["version"], manifest["version"])
+        codex = json.loads((ROOT / ".agents/plugins/marketplace.json").read_text(encoding="utf-8"))
+        entry, = [row for row in codex["plugins"] if row["name"] == "verify"]
+        self.assertEqual(entry["source"], {"source": "local", "path": "./plugins/verify"})
 
 
 class StageMusePluginTests(MuseStagingCase):
