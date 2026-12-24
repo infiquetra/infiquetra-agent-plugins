@@ -552,10 +552,15 @@ class Row(NamedTuple):
 def check_origin(text: str, issue: Issue | None = None) -> list[str]:
     """Return coverage gaps and unapproved scope cuts for an active plan."""
     lines = _shown(text)
-    findings: list[str] = []
+    rows, findings = _coverage_rows(lines)
+    if issue:
+        issue, conflict = _with_repository(issue, lines)
+        findings.extend(conflict)
+    table_is_broken = bool(findings)
     declared: list[Id] = []
     standalone = False
-    for source, where in ((lines, "plan"), (issue.lines if issue else [], "issue")):
+    # The issue comes first. A plan that shortens `Layer-2:R2` to `R2` still means that one.
+    for source, where in ((issue.lines if issue else [], "issue"), (lines, "plan")):
         for label, _line, entries in _declarations(source, r"Origin(?:\s+requirements?)?"):
             value = " ".join(entries)
             sentinel = _plain(value).strip(" ._").casefold()
@@ -568,28 +573,29 @@ def check_origin(text: str, issue: Issue | None = None) -> list[str]:
                     f"{where}: `Origin requirements:` names no requirement ID such as R1; "
                     "list them, or write `_standalone_`"
                 )
-            declared.extend(item for item in named if not _matches(item, declared))
-    rows, problems = _coverage_rows(lines)
-    if issue and not issue.ref:
-        # A bare Markdown body has no number. Rows that all name one issue mean this one.
-        firsts = [ids[0] for row in rows if (ids := _named(row.label))]
-        refs = {item.ref for item in firsts if item.kind == "AC"}
-        if len(refs) == 1:
-            issue = issue._replace(ref=refs.pop())
-    findings.extend(problems)
-    approvals, refusals = _approvals(lines, issue)
-    known = [_home(ids[0], issue) for row in rows if (ids := _named(row.label))]
-    known.extend(item for item in declared if not _matches(item, known))
+            declared.extend(item for item in named if not _meant(item, declared))
+        if where == "issue":
+            in_issue = list(declared)
+    criteria = [Id("", "", "AC", number, "") for number in (issue.criteria if issue else ())]
+    in_issue += criteria
+    known = declared + criteria
+    for row in rows:
+        known.extend(
+            item
+            for item in [_home(named, issue) for named in _named(row.label)[:1]]
+            if not _meant(item, known)
+        )
+    approvals, refusals = _approvals(lines, issue, known, in_issue)
     if rows:
-        findings.extend(_coverage_gaps(lines, rows, declared, approvals, known, issue))
-    elif not problems and (declared or issue or not standalone):
+        findings.extend(_coverage_gaps(lines, rows, declared, approvals, issue))
+    elif not table_is_broken and (declared or issue or not standalone):
         findings.append(
             "missing section: Origin Coverage (a `## Origin Coverage` table with the columns "
             + " | ".join(COVERAGE_COLUMNS.values())
             + "); only a plan with no upstream requirements and no --issue may write "
             "`Origin: _standalone_` on its own line instead"
         )
-    findings.extend(_scope_cuts(text, lines, approvals, refusals, known, issue))
+    findings.extend(_scope_cuts(text, lines, rows, approvals, refusals, known, issue))
     return findings
 
 
@@ -732,8 +738,9 @@ def _sections(lines: list[str], wanted: Any, levels: Any = (2,)) -> list[list[tu
     return found
 
 
-def _units(lines: list[str]) -> tuple[dict[int, str], list[int]]:
-    """Each ``### N.`` heading under the plan's own Units section, and repeated numbers."""
+def _units(lines: list[str]) -> tuple[dict[int, str], list[int], dict[int, int]]:
+    """Each ``### N.`` heading under the plan's own Units section, the repeated numbers,
+    and the unit that each line belongs to."""
 
     def wanted(title: str) -> bool:
         words = set(_words(title))
@@ -741,15 +748,22 @@ def _units(lines: list[str]) -> tuple[dict[int, str], list[int]]:
 
     units: dict[int, str] = {}
     repeated: list[int] = []
+    unit_at: dict[int, int] = {}
     for section in _sections(lines, wanted):
-        for _number, line in section:
+        current = None
+        for position, line in section:
             heading = UNIT_HEADING.match(line)
+            title = _title(line)
             if heading:
-                number = int(heading[1])
-                if number in units:
-                    repeated.append(number)
-                units[number] = _plain(line[heading.end() :])
-    return units, repeated
+                current = int(heading[1])
+                if current in units:
+                    repeated.append(current)
+                units[current] = _plain(line[heading.end() :])
+            elif title and title[0] <= 3:
+                current = None
+            if current is not None:
+                unit_at[position] = current
+    return units, repeated, unit_at
 
 
 def _cells(line: str) -> list[str]:
@@ -945,43 +959,77 @@ def _named(text: str) -> list[Id]:
     return list(dict.fromkeys(found))
 
 
-def _same_ref(first: str, second: str) -> bool:
-    """``#444``, ``plugins#444`` and ``owner/agent-plugins#444`` can name one issue."""
-    name, _, number = first.partition("#")
-    other, _, other_number = second.partition("#")
-    if number != other_number or "&" in first + second:
+def _names_issue(said: str, known: str) -> bool:
+    """Whether ``said`` is a way to write the issue ``known``.
+
+    A name without an owner can be the end of the known repository's name: ``plugins#444``
+    for ``owner/agent-plugins#444``. A longer name is a different repository.
+    """
+    name, _, number = said.partition("#")
+    repository, _, known_number = known.partition("#")
+    if number != known_number or "&" in said + known:
         return False
-    if "/" in name and "/" in other:
-        return name == other
-    name, other = name.rpartition("/")[2], other.rpartition("/")[2]
-    return (
-        not name or not other or name == other
-        or name.endswith(f"-{other}") or other.endswith(f"-{name}")
-    )
+    if not name or not repository or name == repository:
+        return True
+    if "/" in name:
+        return "/" not in repository and name.rpartition("/")[2] == repository
+    repository = repository.rpartition("/")[2]
+    return name == repository or repository.endswith(f"-{name}")
+
+
+def _with_repository(issue: Issue, lines: list[str]) -> tuple[Issue, list[str]]:
+    """The issue with the repository that the plan names for it.
+
+    A Markdown file gives only the number. The plan then has to write one repository name,
+    because nothing says whether ``store`` and ``mobile-store`` are the same one.
+    """
+    if not issue.ref.startswith("#"):
+        return issue, []
+    said = {
+        item["ref"].lower() for line in lines for item in ID.finditer(_plain(line)) if item["ref"]
+    }
+    names = sorted({ref for ref in said if ref.endswith(issue.ref)} - {issue.ref})
+    if not names:
+        return issue, []
+    fullest = max(names, key=lambda ref: "/" in ref)
+    # Two spellings may differ only by a missing owner.
+    if len({ref.rpartition("/")[2] for ref in names}) == 1 and all(
+        _names_issue(ref, fullest) for ref in names
+    ):
+        return issue._replace(ref=fullest), []
+    return issue._replace(ref=fullest), [
+        f"the plan names issue {issue.ref} in more than one way: {', '.join(names)}; write one "
+        "name, or pass --issue as GitHub JSON with a `url`"
+    ]
 
 
 def _home(item: Id, issue: Issue | None) -> Id:
-    """An ID of the ``--issue`` issue itself needs no issue in front of it."""
-    if issue and issue.ref and item.ref and _same_ref(item.ref, issue.ref):
+    """The ID with its full issue. One of the ``--issue`` issue itself has none in front."""
+    if not issue or not issue.ref or not item.ref:
+        return item
+    if _names_issue(item.ref, issue.ref):
         return item._replace(ref="")
+    if item.ref.startswith("#"):
+        return item._replace(ref=issue.ref.partition("#")[0] + item.ref)
     return item
 
 
-def _matches(item: Id, known: list[Id], *, strict: bool = False) -> list[Id]:
-    """The known IDs that ``item`` can mean. A missing scope or name matches any; with
-    ``strict``, a scope that the known ID does not have matches none."""
+def _meant(item: Id, known: list[Id]) -> list[Id]:
+    """The known IDs that ``item`` can mean.
 
-    def agree(said: str, other: str) -> bool:
-        return not said or said == other or (not other and not strict)
-
-    return [
+    An ID without a layer or a name can mean one that has it, unless a known ID is written
+    the same way. An ID with a layer or an issue never means one without it.
+    """
+    found = [
         other
         for other in known
         if (item.kind, item.number) == (other.kind, other.number)
-        and agree(item.area, other.area)
-        and (agree(item.ref, other.ref) or (bool(other.ref) and _same_ref(item.ref, other.ref)))
+        and (item.ref == other.ref or bool(item.ref and other.ref)
+             and _names_issue(item.ref, other.ref))
+        and item.area in ("", other.area)
         and (not item.slug or not other.slug or item.slug == other.slug)
     ]
+    return [other for other in found if other.area == item.area] or found
 
 
 # Origin Coverage.
@@ -995,7 +1043,7 @@ EXPERIENTIAL = re.compile(
     r"(?:(?:can|could|will)\s+)?"
     r"(?:sees?|hears?|feels?|notices?|watch(?:es)?|views?|reads?|opens?|play(?:s|ed)?)"
     r"|(?:pages?|windows?|views?|apps?|games?|menus?|panels?)\s+(?:shows?|displays?|opens?|loads?)"
-    r"|(?:live|real|running|production|hosted|deployed|remote)\s+(?:[\w.-]+\s+){0,3}"
+    r"|(?:live|real|running|production|hosted|deployed|remote)[\s-]+(?:[\w.]+[\s-]+){0,3}"
     r"(?:services?|servers?|databases?|dbs?|apis?|endpoints?|clusters?|brokers?|queues?|streams?"
     r"|boards?|backends?|gateways?)"
     r"|clickhouse|postgres(?:ql)?|mysql|mongodb|redis|kafka|dynamodb|rabbitmq|elasticsearch"
@@ -1007,8 +1055,15 @@ EXPERIENTIAL = re.compile(
 DOCUMENT_CLAIM = re.compile(
     r"(?:\.md\b|\b(?:rubric|skill|template|guide|runbook|chapter|prompt)(?:\s+files?|s)?\b)"
     r"(?:[^.;]|\.(?=\S)){0,400}?"
-    r"\b(?:instruct|codif|document|describ|state|say|defin|explain|enforc)(?:s|es|ies|y|e|ed|ing)?\b",
+    r"\b(?:instruct|codif|document|describ|state|say|defin|explain|enforc)"
+    r"(?:s|es|ies|y|e|ed|ing)?\b",
     re.IGNORECASE,
+)
+# "Proof Type is real-app | ablation | live-service | unit" lists the allowed values.
+_PROOF_TYPE = rf"(?:{'|'.join(PROOF_TYPES)})"
+PROOF_TYPE_LIST = re.compile(
+    rf"\b{_PROOF_TYPE}"
+    rf"(?:\s*(?:[|/,]|\bor\b|\band\b)\s*(?:(?:or|and)\s+)?{_PROOF_TYPE}\b){{2,}}"
 )
 JUSTIFICATION = re.compile(r"\bjustification\s*:\s*(.*)", re.IGNORECASE)
 
@@ -1018,11 +1073,10 @@ def _coverage_gaps(
     rows: list[Row],
     declared: list[Id],
     approvals: list[Id],
-    known: list[Id],
     issue: Issue | None,
 ) -> list[str]:
     """Why the table does not map every requirement and criterion to one unit and proof."""
-    units, repeated = _units(lines)
+    units, repeated, _ = _units(lines)
     findings = [f"duplicate unit number: {number}" for number in dict.fromkeys(repeated)]
     criteria = issue.criteria if issue else {}
     by_text: dict[str, list[int]] = {}
@@ -1054,18 +1108,21 @@ def _coverage_gaps(
             elif item.kind == "AC":
                 foreign = foreign or bool(item.ref)
             elif declared:
-                owners = _matches(item, declared)
+                owners = _meant(item, declared)
                 if len(owners) > 1:
                     findings.append(
                         f"{where} could be {' or '.join(map(str, owners))}; write the one it is"
                     )
                 item = owners[0] if len(owners) == 1 else item
                 if not owners:
-                    findings.append(f"{where} is not among the declared `Origin requirements:`")
-            again = _matches(item, mapped)
-            if issue and item.kind == "AC":
-                # Without an issue in front, the criterion is this issue's own.
-                again = [other for other in again if bool(other.ref) == bool(item.ref)]
+                    findings.append(
+                        f"{where} is not among the declared `Origin requirements:` "
+                        f"({_excerpt(', '.join(map(str, declared)))})"
+                    )
+            again = item in mapped
+            if not again and item not in declared:
+                same = [i for i in mapped if (i.kind, i.number) == (item.kind, item.number)]
+                again = any(_meant(item, [other]) or _meant(other, [item]) for other in same)
             if again:
                 findings.append(f"{where} maps {item} again; keep one row for each ID")
             mapped.append(item)
@@ -1079,7 +1136,7 @@ def _coverage_gaps(
                     "invariant"
                 )
     for item in declared:
-        if not _matches(item, mapped) and not _is_approved(item, approvals, known):
+        if item not in mapped and item not in approvals:
             findings.append(f"Origin Coverage does not map {item} to a unit")
     if issue and foreign and not any(i.kind == "AC" and not i.ref for i in mapped):
         rows_for = ", ".join(sorted({i.ref for i in mapped if i.kind == "AC"}))
@@ -1146,7 +1203,7 @@ def _row_gaps(row: Row, units: dict[int, str]) -> list[str]:
 
 
 def _is_experiential(claim: str) -> bool:
-    for sentence in re.split(r"(?<=[.!?;])\s+", claim):
+    for sentence in re.split(r"(?<=[.!?;])\s+", PROOF_TYPE_LIST.sub(" ", claim)):
         document = DOCUMENT_CLAIM.search(sentence)
         said = document.end() if document else len(sentence)
         if EXPERIENTIAL.search(sentence, 0, said):
@@ -1165,20 +1222,25 @@ APPROVAL_WORDS = frozenset(
 APPROVAL_DATE = re.compile(r"\b\d{4}-\d{2}(?:-\d{2})?(?:[T ]\d{2}:\d{2}(?::\d{2})?Z?)?\b")
 
 
-def _approvals(lines: list[str], issue: Issue | None) -> tuple[list[Id], list[tuple[Id, str]]]:
-    """The approved IDs, and each refused ID with the reason."""
-    approved, refused = _approved_in(lines, issue)
+def _approvals(
+    lines: list[str], issue: Issue | None, known: list[Id], in_issue: list[Id]
+) -> tuple[list[Id], list[tuple[Id, str]]]:
+    """The approved requirements, and each refused one with the reason.
+
+    Both the plan's list and the issue's list are resolved to full IDs before they are
+    compared, so a ruling on ``Layer-3:R2`` never approves ``Layer-2:R2``.
+    """
+    approved, refused = _approved_in(lines, issue, known)
     if issue and _declarations(issue.lines, r"Operator-approved\s+deferrals?"):
-        in_issue, _ = _approved_in(issue.lines, issue)
-        for item in list(approved):
-            if not _matches(item, in_issue):
-                approved.remove(item)
-                refused.append((item, "the issue does not list it as approved"))
+        by_operator, _ = _approved_in(issue.lines, issue, in_issue)
+        why = "the issue does not list it as approved"
+        refused += [(item, why) for item in approved if item not in by_operator]
+        approved = [item for item in approved if item in by_operator]
     return approved, refused
 
 
 def _approved_in(
-    lines: list[str], issue: Issue | None
+    lines: list[str], issue: Issue | None, known: list[Id]
 ) -> tuple[list[Id], list[tuple[Id, str]]]:
     approved: list[Id] = []
     refused: list[tuple[Id, str]] = []
@@ -1199,33 +1261,20 @@ def _approved_in(
                 for word in re.findall(r"[^\W\d_]+(?:'[^\W\d_]+)?|[?!=<>~%]", left)
                 if word not in APPROVAL_WORDS
             ]
+            problem = ""
             if odd:
-                refused += [(item, f"its approval says {' '.join(odd[:6])!r}") for item in ids]
+                problem = f"its approval says {' '.join(odd[:6])!r}"
             elif remarked and not re.search(r"\w", words):
-                refused += [(item, "it has no ruling of its own") for item in ids]
-            else:
-                approved += ids
-    denied = [item for item, _ in refused]
-    return [item for item in dict.fromkeys(approved) if not _matches(item, denied)], refused
-
-
-def _is_approved(item: Id, approvals: list[Id], known: list[Id]) -> bool:
-    """Whether an approval names exactly this requirement. An approval or a cut that could
-    mean two requirements of the plan matches neither."""
-    meant = _matches(item, known, strict=True)
-    if len(meant) > 1:
-        return False
-    target = meant[0] if meant else item
-    for approval in approvals:
-        if (approval.kind, approval.number) != (target.kind, target.number):
-            continue
-        named = _matches(approval, known, strict=True)
-        if len(named) > 1:
-            continue
-        named = named or [approval]
-        if _matches(named[0], [target], strict=True) and _matches(target, named, strict=True):
-            return True
-    return False
+                problem = "it has no ruling of its own"
+            for item in ids:
+                meant = _meant(item, known) or [item]
+                if problem or len(meant) > 1:
+                    why = problem or f"its approval names {item}, which could be more than one"
+                    refused += [(other, why) for other in meant]
+                else:
+                    approved += meant
+    denied = {item for item, _ in refused}
+    return [item for item in dict.fromkeys(approved) if item not in denied], refused
 
 
 # Scope cuts. Every mention of a Known limit or a custody deferral declares a cut,
@@ -1244,25 +1293,47 @@ CUT_MARK = re.compile(
 )
 # "Known limit (R2): saves are volatile" declares the cut, whatever its sentence says.
 CUT_LABEL = re.compile(r"\s*(?:\([^()]*\)|\[[^\[\]]*\])?\s*(?::|\u2014|\u2013|-\s)\s*(\S.*)?$")
-CUT_ALONE = re.compile(rf"[\s#>+-]*{_MARK}\s*[:.]?\s*", re.IGNORECASE)
 _DROPPED = (
     r"(?:(?:defer|drop|omit|skip|stub|postpon|descop|exclud|delay)"
     r"(?:s|es|ed|d|ing|red|ring|ped|ping|ted|ting|bed|bing)?"
     r"|left\s+(?:out|undone|unwired|unfinished|for\s+later)|unwired|not\s+wired)"
+    # "a deferred-proof row" names a kind of row. "deferred-to-follow-up" defers it.
+    r"\b(?!-(?!(?:to|until|for|into|in|as|due|because|pending)\b))"
 )
-CUT_VERB = re.compile(rf"\b{_DROPPED}\b", re.IGNORECASE)
 CUSTODY_REASON = re.compile(
     r"\b(?:file|split|shared)[\s-]+custody\b"
-    r"|\b(?:because|due\s+to|owing\s+to|since|pending|on\s+account\s+of|to\s+(?:avoid|keep|respect"
-    r"|preserve|protect))\s+(?:[\w/'.-]+\s+){0,6}?custody\b"
+    r"|\b(?:because|due[\s-]+to|owing\s+to|since|pending|on\s+account\s+of"
+    r"|to\s+(?:avoid|keep|respect|preserve|protect))\s+(?:[\w/'.-]+\s+){0,6}?custody\b"
     r"|\b(?:because|since|as)\s+(?:(?:the|an?)\s+)?(?:another|other|sibling|parallel|different"
     r"|unit\s+\d{1,6})\b(?:\s*\([^()]{0,80}\))?(?:\s+[\w-]+){0,3}?\s+(?:owns|holds|has)\b",
     re.IGNORECASE,
 )
-LATER_WORK = re.compile(
-    r"\b(?:to|until|for|into|in|as)\s+(?:an?\s+|the\s+)?(?:\w+\s+)?(?:follow[\s-]?ups?"
-    r"|(?:later|future|next)\s+(?:wave|release|plan|card|issue|pr|version|phase|cohort"
-    r"|milestone|sprint)s?)\b",
+_LATER = (
+    r"\b(?:to|until|for|into|in|as)[\s-]+(?:(?:an?|the)[\s-]+)?(?:\w+[\s-]+)?"
+    r"(?:follow[\s-]?ups?|(?:later|future|next|separate|subsequent)[\s-]+"
+    r"(?:wave|release|plan|card|issue|pr|version|phase|cohort|milestone|sprint)s?)\b"
+)
+LATER_WORK = re.compile(_LATER, re.IGNORECASE)
+CUT_VERB = re.compile(
+    rf"\b(?:{_DROPPED}|(?:left|moved?|moves|pushed|punted|shifted|saved|planned)[\s-]+{_LATER})",
+    re.IGNORECASE,
+)
+# A label with nothing behind it speaks for what follows: "Known limit (R2):" or the
+# heading "Deferred to follow-up work".
+CUT_OPEN = re.compile(
+    rf"(?:{_MARK}|{_DROPPED}[\s-]+{_LATER}(?:\s+(?:work|items?|issues?))?)"
+    r"\s*(?P<about>\([^()]*\)|\[[^\[\]]*\])?\s*(?P<end>[:\u2014\u2013]|\s-|\.)?\s*$",
+    re.IGNORECASE,
+)
+# What may stand under such a label without cutting anything.
+CUT_NOTHING = re.compile(
+    r"(?:there\s+are\s+|there\s+is\s+)?(?:none|nothing)(?:\s+(?:is|are|was|were)(?:\s+to\s+be)?"
+    r"\s+(?:accepted|allowed|permitted|approved|planned|recorded|known|cut|deferred|dropped"
+    r"|omitted))?(?:\s+(?:in|for|by)\s+this\s+(?:plan|change|issue|card))?"
+    r"|(?:(?:these|those|they|such\s+cuts)\s+are\s+)?(?:not|never)\s+(?:accepted|acceptable"
+    r"|allowed|permitted)(?:\s+(?:in|for|by)\s+this\s+(?:plan|change|issue|card))?"
+    r"|(?:do\s+not|don't|never)\s+(?:record|add|use|allow|permit|accept|write)\s+(?:any|them|one"
+    r"|these)",
     re.IGNORECASE,
 )
 _FILL = (
@@ -1330,13 +1401,19 @@ UNIT_MENTION = re.compile(r"\bunits?\s+(?=\d)", re.IGNORECASE)
 def _scope_cuts(
     text: str,
     lines: list[str],
+    rows: list[Row],
     approvals: list[Id],
     refusals: list[tuple[Id, str]],
     known: list[Id],
     issue: Issue | None,
 ) -> list[str]:
-    """Every Known limit or custody deferral that no approval or Combine unit covers."""
-    units, _ = _units(lines)
+    """Every Known limit or deferral that no approval or Combine unit covers."""
+    units, _, unit_at = _units(lines)
+    # A coverage row speaks for the unit it names.
+    for row in rows:
+        number = re.search(r"\d{1,6}", row.unit)
+        if number:
+            unit_at[row.line] = int(number[0])
     _writes, dependencies, _ = _unit_graph("\n".join(lines))
     ancestors = _ancestors(dependencies)
     findings = [
@@ -1346,19 +1423,29 @@ def _scope_cuts(
         and re.match(r"combine(?:\s+(?:integration|unit|wave)\b|\W*$)", title, re.IGNORECASE)
         and not ancestors.get(number, set()) & (units.keys() - {number})
     ]
-    quoted = [c for c in (issue.criteria.values() if issue else ()) if CUT_MARK.search(c)]
+    about_cuts = (CUT_MARK, CUSTODY_REASON, LATER_WORK)
+    quoted = [
+        criterion
+        for criterion in (issue.criteria.values() if issue else ())
+        if any(pattern.search(criterion) for pattern in about_cuts)
+    ]
     for number, sentence, mark in _cuts(text, quoted):
         if not CUT_MARK.search(sentence) and mark == "file custody deferral":
-            handed, problem = _combine_unit(sentence, units, ancestors)
+            handed, problem = _combine_unit(sentence, unit_at.get(number), units, ancestors)
             if handed and not problem:
                 continue
         else:
             problem = ""
-        ids = [_home(item, issue) for item in _named(sentence)]
-        open_ids = [item for item in ids if not _is_approved(item, approvals, known)]
+        ids: list[Id] = []
+        for named in _named(sentence):
+            item = _home(named, issue)
+            meant = _meant(item, known)
+            # An ID that could be two requirements stays as written, which nothing approves.
+            ids.append(meant[0] if len(meant) == 1 else item)
+        open_ids = [item for item in ids if item not in approvals]
         if ids and not open_ids:
             continue
-        reasons = [why for item, why in refusals if _matches(item, open_ids)]
+        reasons = [why for item, why in refusals if item in open_ids]
         reason = problem or "; ".join(dict.fromkeys(reasons)) or (
             f"no approval covers {', '.join(map(str, dict.fromkeys(open_ids)))}"
             if ids
@@ -1396,26 +1483,69 @@ def _cuts(text: str, quoted: list[str]) -> list[tuple[int, str, str]]:
     for index, (number, statement) in enumerate(statements):
         for criterion in quoted:
             statement = statement.replace(criterion.replace('"', ""), " ")
-        if CUT_ALONE.fullmatch(statement):
-            heading = statement.startswith("#")
-            for line, item in statements[index + 1 :]:
-                if item.startswith("#") or not (heading or BULLET.match(item)):
-                    break
-                if BULLET.sub("", item, count=1).strip(" _.").casefold() not in NOTHING:
-                    cuts.append((line, item, "Known limit"))
-            continue
-        for sentence in re.split(r"(?<=[.!?;])\s+", statement):
+        sentences = re.split(r"(?<=[.!?;])\s+", statement)
+        label = sentences[-1]
+        opened = CUT_OPEN.search(label)
+        kind = _cut_kind(label) if opened else ""
+        # "A web page. Deferred to a later release." speaks for the sentence before it.
+        first = all(re.fullmatch(r"[\s#>+-]*\d{1,9}\.", before) for before in sentences[:-1])
+        alone = bool(opened) and first and not label[: opened.start()].strip(" #>+-")
+        if opened and kind and (alone or opened["end"] not in (None, ".")):
+            sentences.pop()
+            under = _under(statements, index)
+            cuts.extend(
+                (line, f"{label.lstrip('# ')} {BULLET.sub('', item, count=1)}", kind)
+                for line, item in under
+                if not _cuts_nothing(item)
+            )
+            if not under and (not alone or opened["about"]):
+                cuts.append((number, label, kind))
+        for sentence in sentences:
             kind = _cut_kind(sentence)
             if kind:
                 cuts.append((number, sentence, kind))
     return list(dict.fromkeys(cuts))
 
 
+def _under(statements: list[tuple[int, str]], index: int) -> list[tuple[int, str]]:
+    """What a label speaks for: the rest of its section when it is a heading, otherwise the
+    list or the one paragraph that follows."""
+    label = _title(statements[index][1])
+    found: list[tuple[int, str]] = []
+    for line, item in statements[index + 1 :]:
+        heading = _title(item)
+        if heading and (not label or heading[0] <= label[0]):
+            break
+        if heading:
+            continue
+        if not label and found and not BULLET.match(item):
+            break
+        found.append((line, item))
+        if not label and not BULLET.match(item):
+            break
+    return found
+
+
+def _cuts_nothing(item: str) -> bool:
+    """Whether text under a cut label only says that there is no cut or bans it."""
+
+    def harmless(sentence: str) -> bool:
+        said = sentence.strip(" _.!;")
+        return (
+            said.casefold() in NOTHING
+            or bool(CUT_NOTHING.fullmatch(said))
+            or (bool(CUT_MARK.search(said)) and not _cut_kind(sentence))
+        )
+
+    item = BULLET.sub("", item, count=1)
+    return all(harmless(sentence) for sentence in re.split(r"(?<=[.!?;])\s+", item))
+
+
 def _cut_kind(sentence: str) -> str:
     """What the sentence cuts, or an empty string when it cuts nothing or bans the cut."""
     for mark in CUT_MARK.finditer(sentence):
         label = CUT_LABEL.match(sentence, mark.end())
-        if label and (label[1] or "").strip(" _.").casefold() in NOTHING:
+        if label and label[1] and label[1].strip(" _.").casefold() in NOTHING:
             continue
         before = _clause_before(sentence, mark.start())
         if label:
@@ -1428,7 +1558,7 @@ def _cut_kind(sentence: str) -> str:
             )
     reason = CUSTODY_REASON.search(sentence)
     later = LATER_WORK.search(sentence)
-    if not reason and not (later and _named(sentence)):
+    if not reason and not later:
         return ""
     for verb in CUT_VERB.finditer(sentence):
         before = _clause_before(sentence, verb.start())
@@ -1439,7 +1569,11 @@ def _cut_kind(sentence: str) -> str:
             before,
             re.IGNORECASE,
         )
-        condemned = reason and BAN_AFTER.match(sentence, reason.end())
+        # "The next release finishes the proposals that were deferred" defers nothing to it.
+        near = later and len(sentence[later.end() : verb.start()].split()) <= 6
+        if not reason and not near:
+            continue
+        condemned = any(said and BAN_AFTER.match(sentence, said.end()) for said in (reason, later))
         if not (negated or condemned or BAN_BEFORE.search(before)):
             return "file custody deferral" if reason else "deferral to later work"
     return ""
@@ -1455,9 +1589,13 @@ def _clause_before(sentence: str, end: int) -> str:
 
 
 def _combine_unit(
-    sentence: str, units: dict[int, str], ancestors: dict[int, set[int]]
+    sentence: str, inside: int | None, units: dict[int, str], ancestors: dict[int, set[int]]
 ) -> tuple[int, str]:
-    """The Combine unit a sentence hands its work to, or 0, and what is wrong with it."""
+    """The Combine unit a sentence hands its work to, or 0, and what is wrong with it.
+
+    ``inside`` is the unit whose text holds the sentence. The Combine unit has to wait for
+    that unit too, whether or not the sentence repeats its number.
+    """
     named: set[int] = set()
     for mention in UNIT_MENTION.finditer(sentence):
         named |= _dependency_ids(sentence[mention.end() : mention.end() + 400], set(units))
@@ -1478,7 +1616,12 @@ def _combine_unit(
     if not re.search(r"\bcombine\b", units.get(target, ""), re.IGNORECASE):
         return target, f"unit {target} is not a Combine unit of this plan"
     earlier = ancestors.get(target, set()) & units.keys()
-    waiting = (named - {target}) - earlier
+    sources = (named | ({inside} if inside else set())) - {target}
+    if not sources:
+        # Nothing says whose work this is, so it can be the work of any unit that does not
+        # itself come after the Combine unit.
+        sources = {n for n in units if n != target and target not in ancestors.get(n, set())}
+    waiting = sources - earlier
     if target in ancestors.get(target, set()) or not earlier or waiting:
         missing = " and ".join(f"unit {number}" for number in sorted(waiting)) or "an earlier unit"
         return target, f"unit {target} ({units[target]}) does not depend on {missing}"

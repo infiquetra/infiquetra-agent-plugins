@@ -512,7 +512,103 @@ def assert_strict_table_contract(root: Path) -> None:
         1,
         "origin coverage",
     )
+    _expect_full_identity(root, problems)
+    _expect_live_service_proof(root, problems)
     _report(problems)
+
+
+def _issues(
+    root: Path, *, origins: str = "Layer-2: R1, R2", approval: str = "", criterion: str = "One"
+) -> tuple[tuple[str, Path], ...]:
+    """Issue 7 of example/store, once as Markdown and once as GitHub JSON."""
+    body = f"### Intent\n\nOrigin requirements: spec@abc1234 [{origins}]\n"
+    if approval:
+        body += f"Operator-approved deferrals: {approval}\n"
+    body += f"\n### Acceptance criteria\n\n- [ ] {criterion}\n"
+    markdown = root / "issue-7.md"
+    markdown.write_text(body, encoding="utf-8")
+    url = "https://github.com/example/store/issues/7"
+    github = root / "issue.json"
+    github.write_text(json.dumps({"number": 7, "url": url, "body": body}), encoding="utf-8")
+    return ("Markdown", markdown), ("JSON", github)
+
+
+def _rows(second: str = "R2", criterion: str = "AC1") -> tuple[Row, ...]:
+    return (
+        ("R1", "1", "unit", "A list"),
+        (second, "2", "ablation", "Fails with the unit removed"),
+        (criterion, "1", "ablation", "Fails with the unit removed"),
+    )
+
+
+def _expect_full_identity(root: Path, problems: list[str]) -> None:
+    """A row counts for the layer, repository and issue that it names, and no other."""
+    short = "Origin requirements: R1, R2"
+    cases = (
+        ("the issue's own layer", _rows("Layer-2:R2"), short, 0, ""),
+        ("the plan's short ID", _rows(), short, 0, ""),
+        ("another layer", _rows("Layer-3:R2"), "", 1, "layer-2:R2"),
+        ("another layer beside a short declaration", _rows("Layer-3:R2"), short, 1, "layer-2:R2"),
+        (
+            "another layer that the plan declares",
+            _rows("Layer-3:R2"),
+            "Origin requirements: R1, Layer-3:R2",
+            1,
+            "layer-2:R2",
+        ),
+        ("another issue", _rows("store#8:R2"), short, 1, "layer-2:R2"),
+        ("this issue in full", _rows("example/store#7:R2", "store#7:AC1"), short, 0, ""),
+        ("another issue's criterion", _rows(criterion="store#8:AC1"), "", 1, "criterion AC1"),
+        (
+            "two repositories for one number",
+            _rows("store#7:R2", "mobile-store#7:AC1"),
+            "",
+            1,
+            "criterion AC1|more than one way",
+        ),
+    )
+    for kind, issue in _issues(root):
+        for label, rows, declaration, code, pattern in cases:
+            result = _check(root, _plan(rows, declaration=declaration), "--issue", str(issue))
+            _expect(problems, f"{kind}: {label}", result, code, *filter(None, [pattern]))
+
+    # GitHub JSON names the repository, so a longer name with the same ending is another one.
+    _, (_, github) = _issues(root)
+    agent_plugins = root / "agent-plugins.json"
+    document = json.loads(github.read_text(encoding="utf-8"))
+    document["url"] = "https://github.com/infiquetra/infiquetra-agent-plugins/issues/7"
+    agent_plugins.write_text(json.dumps(document), encoding="utf-8")
+    for issue, repository, code in (
+        (github, "store", 0),
+        (github, "example/store", 0),
+        (github, "mobile-store", 1),
+        (github, "other/store", 1),
+        (agent_plugins, "plugins", 0),
+        (agent_plugins, "agent-plugins", 0),
+        (agent_plugins, "mobile-infiquetra-agent-plugins", 1),
+        (agent_plugins, "infiquetra", 1),
+    ):
+        plan = _plan(_rows(criterion=f"{repository}#7:AC1"))
+        result = _check(root, plan, "--issue", str(issue))
+        _expect(problems, f"{issue.name}: a row for {repository}#7", result, code)
+
+
+def _expect_live_service_proof(root: Path, problems: list[str]) -> None:
+    """A hyphen does not turn a live service into something unit tests can prove."""
+    unit_only = tuple((label, unit, "unit", why) for label, unit, _proof, why in _rows())
+    justified = (*unit_only[:2], ("AC1", "1", "unit", "Justification: unit 2 calls the service"))
+    for words in ("live service", "live-service"):
+        for kind, issue in _issues(root, criterion=f"Verify the {words} response"):
+            option = ("--issue", str(issue))
+            label = f"{kind}: {words}"
+            _expect(problems, f"{label} with ablation", _check(root, _plan(_rows()), *option), 0)
+            _expect(problems, f"{label} justified", _check(root, _plan(justified), *option), 0)
+            result = _check(root, _plan(unit_only), *option)
+            _expect(problems, f"{label} with unit tests", result, 1, "unit tests only")
+    listed = "The proof type is `real-app`, `ablation`, `live-service`, or `unit`"
+    for kind, issue in _issues(root, criterion=listed):
+        result = _check(root, _plan(unit_only), "--issue", str(issue))
+        _expect(problems, f"{kind}: a list of the proof types", result, 0)
 
 
 def assert_strict_approval_contract(root: Path) -> None:
@@ -534,6 +630,15 @@ def assert_strict_approval_contract(root: Path) -> None:
         ),
         "nothing deferred": _plan(non_goals="- Nothing is deferred due to file custody."),
         "exclusive custody": _plan(non_goals="- Unit 1 has exclusive custody of the registry."),
+        "a rule against follow-ups": _plan(non_goals="Do not defer persistence to follow-up."),
+        "nothing left for later": _plan(non_goals="No requirement is deferred to a later release."),
+        "a label and none": _plan(non_goals="**Known limits:**\n\nNone are accepted."),
+        "a label and a rule": _plan(
+            non_goals="**Known limits:**\n\nNever drop persistence as a Known limit."
+        ),
+        "an approved label and paragraph": approve(
+            "R2 (approved by operator)", "**Known limit:**\n\nR2 persistence is omitted."
+        ),
     }
     for label, text in accepted.items():
         _expect(problems, label, _check(root, text), 0)
@@ -559,6 +664,25 @@ def assert_strict_approval_contract(root: Path) -> None:
         "a requirement deferred to a later release": _plan(
             non_goals="- R2 is postponed to a later release."
         ),
+        "a follow-up that names no ID": _plan(non_goals="Persistence is deferred to follow-up."),
+        "a follow-up behind a full stop": _plan(
+            non_goals="- Out of scope: persistence. Deferred to a later release."
+        ),
+        "a follow-up heading": _plan(
+            non_goals="### Deferred to follow-up work\n\n- Persistence across restarts."
+        ),
+        "a label and its paragraph": _plan(
+            non_goals="**Known limit:**\n\nR2 persistence is omitted."
+        ),
+        "a plain label and its paragraph": _plan(
+            non_goals="Known limit\n\nR2 persistence is omitted."
+        ),
+        "a label with an ID and its paragraph": _plan(
+            non_goals="**Known limit (R2):**\n\nPersistence is omitted."
+        ),
+        "a sentence that ends in the label": _plan(
+            non_goals="We accept this Known limit:\n\nPersistence is omitted (R2)."
+        ),
     }
     for label, text in refused.items():
         _expect(problems, label, _check(root, text), 1, "unapproved scope cut")
@@ -567,7 +691,53 @@ def assert_strict_approval_contract(root: Path) -> None:
         unit * (20000 // len(unit)) for unit in ("` ", "reject mocks, ", "known limit ", "<!-- -->")
     )
     _expect(problems, "very long lines", _check(root, _plan(non_goals=long_lines)), 1)
+    _expect_approval_identity(root, problems)
+    _expect_handoff_source(root, problems)
     _report(problems)
+
+
+def _expect_approval_identity(root: Path, problems: list[str]) -> None:
+    """The issue, the plan and the cut must name the same requirement of the same issue."""
+    first, _, criterion = _rows()
+    for approval, code in (
+        ("R2", 0),
+        ("Layer-2:R2", 0),
+        ("store#7:R2", 0),
+        ("Layer-3:R2", 1),
+        ("R2 (approved for Layer 3)", 1),
+        ("store#8:R2", 1),
+        ("R1", 1),
+        ("_none_", 1),
+    ):
+        plan = _plan(
+            (first, criterion),
+            declaration="Operator-approved deferrals: R2 (approved by operator)",
+            non_goals="Known limit (Layer-2:R2): saves stay in memory.",
+        )
+        for kind, issue in _issues(root, approval=approval):
+            result = _check(root, plan, "--issue", str(issue))
+            _expect(problems, f"{kind}: the issue approves {approval}", result, code)
+
+
+def _expect_handoff_source(root: Path, problems: list[str]) -> None:
+    """A Combine unit waits for the unit whose own text hands it the work."""
+    handoff = "- Registry wiring is deferred due to file custody to Unit 3.\n"
+    in_first = UNITS.replace("\n### 2.", f"{handoff}\n### 2.")
+    in_second = UNITS + handoff
+    under_heading = f"{UNITS}\n#### Notes\n\n{handoff}"
+    for label, units, waits_for, code in (
+        ("unit 1 hands over, Combine waits for it", in_first, "Unit 1", 0),
+        ("unit 2 hands over, Combine waits for it", in_second, "Units 1 and 2", 0),
+        ("unit 2 hands over, Combine waits for unit 1", in_second, "Unit 1", 1),
+        ("a heading inside unit 2 hands over", under_heading, "Unit 1", 1),
+    ):
+        plan = _plan(units=units + COMBINE_UNIT.replace("Units 1 and 2", waits_for))
+        patterns = ["does not depend on unit 2"] if code else []
+        _expect(problems, label, _check(root, plan), code, *patterns)
+        full = plan.replace(_coverage(PLAIN_ROWS), _coverage(_rows()))
+        for kind, issue in _issues(root):
+            result = _check(root, full, "--check-lanes", "--issue", str(issue))
+            _expect(problems, f"{kind} with lanes: {label}", result, code, *patterns)
 
 
 def assert_template_contract(root: Path) -> None:
