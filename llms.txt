@@ -2,7 +2,7 @@
 
 > Portable Agent Skills, Agent Plugins, and vendor adapters for Infiquetra engineering workflows.
 
-The catalog holds 35 packages in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22. Twenty are authored here; the fifteen `vendor-*` packages are derived from pinned upstream commits.
+The catalog holds 36 packages in `infiquetra/infiquetra-agent-plugins`, the sole plugin source since 2026-09-22. Twenty-one are authored here; the fifteen `vendor-*` packages are derived from pinned upstream commits.
 
 ## Core
 
@@ -61,6 +61,7 @@ The catalog holds 35 packages in `infiquetra/infiquetra-agent-plugins`, the sole
 - [vendor-stripe](plugins/vendor-stripe/README.md) carries Stripe's integration guidance for the campps-payments repository only.
 - [vendor-trailofbits](plugins/vendor-trailofbits/README.md) carries six Trail of Bits security review skills under the CC-BY-SA-4.0 license. Invoke each explicitly.
 - [vendor-vercel-react](plugins/vendor-vercel-react/README.md) carries Vercel's React and web interface skills for four web repositories. Invoke each explicitly.
+- [verify](plugins/verify/README.md) checks one change in two explicit-only modes: a builder pre-PR check and an independent verifier judgment of the merged result. A standard-library command checks its outcome receipt.
 - [web-and-prototype](plugins/web-and-prototype/README.md) guides browser work, checks frontend designs, and validates throwaway spike briefs in matching repositories.
 
 ## Package references

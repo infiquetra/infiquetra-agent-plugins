@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.4.0] - 2026-12-24
+
+### Added
+
+- Add the `Verifier` role prompt, `roles/verifier.md`, and its `outcome-receipt` contract. The
+  Verifier comes from another vendor than every builder, reads the builder's account last, and judges
+  the merged result against the origin requirements and the issue. The Functional Tester keeps its
+  job (#445).
+
+### Changed
+
+- Re-pin every role prompt and the roles index, and regenerate `roles/lifecycle-snapshot.json`, from
+  `infiquetra-sdlc` revision `e3c5e78`.
+
 ## [3.3.1] - 2026-12-11
 
 ### Changed

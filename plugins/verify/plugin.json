@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "verify",
+  "version": "0.1.0",
+  "description": "Explicit-only verification of one change, in two modes. A builder checks its own work before a pull request, and an independent verifier from another vendor judges the merged result. Writes an outcome-receipt.v1 file and a truth table, and checks the receipt with a standard-library command.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "repository": "https://github.com/infiquetra/infiquetra-agent-plugins",
+  "license": "MIT",
+  "keywords": [
+    "verify",
+    "verification",
+    "acceptance-criteria",
+    "outcome-receipt",
+    "independent-verifier"
+  ]
+}

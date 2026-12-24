@@ -1,0 +1,9 @@
+{
+  "name": "verify",
+  "version": "0.1.0",
+  "description": "Claude adapter for the verify skill. Behavior lives in the portable skill.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  }
+}

@@ -34,7 +34,7 @@ import sync_marketplace  # noqa: E402
 BASE_COMMIT = "5550acfbc3ffe1eaf2016c17b007c98e80fb46dc"
 FORMULA_SHA256 = "528540c6958cf628d5cdf3ea44dc7fff45c16862ad11412c56a945ceb7e4e839"
 SCHEMA_SHA256 = "a505807b505fbb65f98c58f36375256dd99b7afb2e7f3346bac9f79a9b90acd8"
-LEAN_PACKAGES = ("reviews", "plan", "investigate")
+LEAN_PACKAGES = ("reviews", "plan", "investigate", "verify")
 EXPECTED_FULL_PACKAGES = frozenset(
     {
         "reviews",
@@ -48,6 +48,7 @@ EXPECTED_FULL_PACKAGES = frozenset(
         "agent-launcher",
         "apple-delivery",
         "hermod-qa",
+        "verify",
     }
 )
 EXPECTED_LEAN_PACKAGES = frozenset(LEAN_PACKAGES)

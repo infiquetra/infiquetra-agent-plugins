@@ -1,0 +1,10 @@
+{
+  "name": "verify",
+  "version": "0.1.0",
+  "description": "Explicit-only verification of one change, with a builder pre-PR check, an independent verifier judgment, an outcome receipt, and a receipt checker.",
+  "author": {
+    "name": "Infiquetra",
+    "email": "hello@infiquetra.com"
+  },
+  "skills": "./skills/"
+}

@@ -624,7 +624,7 @@
       }
     }
   },
-  "_roles_comment": "Per-role staffing defaults (issue #1021, KTD10). Each role names the work shape its tier comes from and the rated capability its candidate executors are ranked by. The role vocabulary itself is the software-development-lifecycle repository's (issue #1022): this block holds staffing defaults for the roles the run chain uses, and an unknown role name fails loud rather than falling back to a work shape. functional-tester maps onto the debug capability because the registry rates no capability called testing, and functional testing against a real environment is iterative tool-driven diagnosis.",
+  "_roles_comment": "Per-role staffing defaults (issue #1021, KTD10). Each role names the work shape its tier comes from and the rated capability its candidate executors are ranked by. The role vocabulary itself is the software-development-lifecycle repository's (issue #1022): this block holds staffing defaults for the roles the run chain uses, and an unknown role name fails loud rather than falling back to a work shape. functional-tester maps onto the debug capability because the registry rates no capability called testing, and functional testing against a real environment is iterative tool-driven diagnosis. verifier pins a vendor other than the default builder's, because an independent verifier never comes from a vendor that built the work; a run whose builder is on that vendor has to choose another one.",
   "roles": {
     "planner": {
       "work_shape": "judgment",
@@ -645,6 +645,12 @@
     "functional-tester": {
       "work_shape": "judgment",
       "capability": "debug"
+    },
+    "verifier": {
+      "work_shape": "judgment",
+      "capability": "adversarial-review",
+      "vendor": "codex",
+      "emits": ["outcome-receipt"]
     },
     "release-worker": {
       "work_shape": "mechanical",

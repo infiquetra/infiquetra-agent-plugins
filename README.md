@@ -58,7 +58,7 @@ How a harness on a machine installs the catalog is
 (`scripts/install_client.py`, with `--check` readback and a legacy uninstall
 for placements that recorded the old repository).
 
-The default global Full tier includes ten packages. The eight skills in
+The default global Full tier includes twelve packages. The eight skills in
 `home-lab-ops` and `unifi` target the `infiquetra/home-lab` checkout.
 Preview their installation with `python3 scripts/install_client.py --target-repo ../home-lab`.
 The three skills in `web-and-prototype` target web and prototype repositories.
@@ -117,7 +117,7 @@ The record of the work, in the order a new reader should take it:
 
 | Package | Version | Description | Installable surfaces |
 |---|---|---|---|
-| [`plugins/agent-launcher/`](plugins/agent-launcher/README.md) | `3.2.0` | Headless sandboxed review, the SDLC roles library, and the herdr-app plus hc session workflow | Claude, Codex, Muse, 1 skill |
+| [`plugins/agent-launcher/`](plugins/agent-launcher/README.md) | `3.4.0` | Headless sandboxed review, the SDLC roles library, and the herdr-app plus hc session workflow | Claude, Codex, Muse, 1 skill |
 | [`plugins/apple-delivery/`](plugins/apple-delivery/README.md) | `0.1.0` | Guarded Apple Pre-CI, Internal TestFlight release, Xcode Cloud checks, and device-lab readiness | Claude, Codex, Muse, 4 skills |
 | [`plugins/aws-serverless-polyglot/`](plugins/aws-serverless-polyglot/README.md) | `0.1.0` | Polyglot Lambda layout, synthesized template checks, and tenant-isolated DynamoDB access | Claude, Codex, Muse, 2 skills |
 | [`plugins/brainstorm/`](plugins/brainstorm/README.md) | `0.2.0` | Pressure-tests one chosen idea into a right-sized requirements document | Claude, Codex, Muse, 1 skill |
@@ -151,6 +151,7 @@ The record of the work, in the order a new reader should take it:
 | [`plugins/vendor-stripe/`](plugins/vendor-stripe/README.md) | `0.1.0` | Stripe Checkout, PaymentIntents, Connect, and billing guidance, pinned from stripe/ai | Claude, Codex, Muse, 1 skill |
 | [`plugins/vendor-trailofbits/`](plugins/vendor-trailofbits/README.md) | `0.1.0` | Six Trail of Bits security review skills under CC-BY-SA-4.0, pinned from trailofbits/skills | Claude, Codex, Muse, 6 skills |
 | [`plugins/vendor-vercel-react/`](plugins/vendor-vercel-react/README.md) | `0.1.0` | React performance rules, composition patterns, and web interface guidelines, pinned from vercel-labs/agent-skills | Claude, Codex, Muse, 3 skills |
+| [`plugins/verify/`](plugins/verify/README.md) | `0.1.0` | Explicit-only verification of one change, with a builder pre-PR check, an independent verifier judgment, an outcome receipt, and a receipt checker | Claude, Codex, Muse, 1 skill |
 | [`plugins/web-and-prototype/`](plugins/web-and-prototype/README.md) | `0.1.0` | Web platform guidance, frontend design checks, and throwaway prototype briefs | Claude, Codex, Muse, 3 skills |
 
 ### Portable Fleet Core scope

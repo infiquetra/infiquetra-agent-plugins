@@ -1,0 +1,667 @@
+"""Fail-first tests for ``check_verify_receipt.py`` (issue infiquetra-agent-plugins#445).
+
+The checker is run the way a builder or a verifier runs it, as a subprocess against a real Git
+repository. The interface these tests pin:
+
+    check_verify_receipt.py --repo DIR --base REV [--head REV] --receipt FILE
+                            --expected-inventory FILE --issue-snapshot FILE
+
+``--head`` defaults to ``HEAD`` and the compared change is ``git diff <base>...<head>``. It exits
+0 to accept and 1 to reject, and always prints one JSON object to standard output::
+
+    {"verdict": "PASS" | "FAIL", "errors": [str, ...],
+     "rubricAudit": {"baseCommit", "judgeCommit", "rubricFilesTouched",
+                     "existingRubricFilesModified", "rubricFilesModified",
+                     "authorizedRubricFilesFromIssue", "unauthorizedRubricFiles"},
+     "nestedVerifySkillsFound": [".../SKILL.md", ...],
+     "playbooks": [{"path": str, "target": str, "sha256": str}, ...]}
+
+``rubricAudit`` is what the checker computed from Git and the pinned issue, never what the receipt
+claims. ``playbooks`` digests are of the copies at ``--base``.
+
+Standard library only: an installed copy of the skill runs these with no dependencies.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+CHECKER = Path(__file__).resolve().parent / "check_verify_receipt.py"
+
+RUBRICS = "plugins/reviews/references/rubrics"
+ACCEPTANCE_RUBRIC = f"{RUBRICS}/spec/core/acceptance_testability.md"
+LOADER_TEST = "plugins/reviews/tests/test_doc_review_rubrics.py"
+EXISTING_444_RUBRICS = [
+    f"{RUBRICS}/spec/core/blueprint_fidelity.md",
+    f"{RUBRICS}/issue/core/spec_fidelity.md",
+]
+NEW_444_RUBRIC = f"{RUBRICS}/spec/core/anti_dilution_and_proof_depth.md"
+EXPECTED_444 = [
+    "plugins/plan/skills/plan/SKILL.md",
+    "plugins/plan/skills/plan/references/plan-template.md",
+    "plugins/plan/skills/plan/scripts/check_plan.py",
+    "plugins/plan/skills/plan/scripts/test_check_plan.py",
+    *EXISTING_444_RUBRICS,
+    NEW_444_RUBRIC,
+    "plugins/reviews/skills/doc-review/SKILL.md",
+    "plugins/mission-control/skills/issues/SKILL.md",
+    "plugins/mission-control/skills/issues/references/issue-workflow.md",
+]
+CHANGE_444 = [
+    *EXPECTED_444,
+    "plugins/plan/tests/test_check_plan.py",
+    LOADER_TEST,
+    "plugins/mission-control/tests/test_prompt_alignment.py",
+    "tests/test_post_saga_e2e_rollout.py",
+]
+
+
+class Card:
+    """One issue: its identity, the requirements it must prove and the files it may change."""
+
+    def __init__(self, repo, number, layer, origins, criteria, expected):
+        self.repo, self.number, self.expected = repo, number, list(expected)
+        self.origins = [f"{layer}:R{n}" for n in range(1, origins + 1)]
+        self.criteria = [f"{repo}#{number}:AC{n}" for n in range(1, criteria + 1)]
+
+    def snapshot(self):
+        files = "".join(f"- `{path}`\n" for path in self.expected)
+        return (f"### Objective\n\nCard {self.number}.\n\n### Files expected to change\n\n{files}\n"
+                "### Tests to add or update\n\n- `tests/test_not_an_authorization_rubric.md`\n")
+
+
+def card(number=236, expected=("app.py",)):
+    shapes = {
+        76: ("infiquetra/infiquetra-agent-operations", "Layer-4B", 5, 5),
+        236: ("infiquetra/infiquetra-sdlc", "Layer-1", 6, 4),
+        444: ("infiquetra/infiquetra-agent-plugins", "Layer-2", 5, 4),
+    }
+    repo, layer, origins, criteria = shapes[number]
+    return Card(repo, number, layer, origins, criteria, expected)
+
+
+class Repo:
+    """A real repository: a base commit on ``main`` and a change on a branch."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        root.mkdir(parents=True)
+        self.git("init", "--quiet", "-b", "main")
+
+    def git(self, *args):
+        identity = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                    "-c", "commit.gpgsign=false"]
+        done = subprocess.run(["git", "-C", str(self.root), *identity, *args], env=self.env,
+                              capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+
+    def write(self, path, text):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def link(self, path, to):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(to, target)
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "--quiet", "--allow-empty", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+
+class CheckerCase(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name)
+        self.repos = 0
+
+    def change(self, base_files, changes, *, links=None, new_links=None, moves=(), deletes=()):
+        """Build a repository. Returns it with the base and candidate commit IDs."""
+        self.repos += 1
+        repo = Repo(self.tmp / f"repo-{self.repos}")
+        repo.write("README.md", "base\n")
+        for path, text in base_files.items():
+            repo.write(path, text)
+        for path, to in (links or {}).items():
+            repo.link(path, to)
+        base = repo.commit("base")
+        repo.git("checkout", "--quiet", "-b", "candidate")
+        for old, new in moves:
+            (repo.root / new).parent.mkdir(parents=True, exist_ok=True)
+            repo.git("mv", old, new)
+        for path in deletes:
+            repo.git("rm", "--quiet", path)
+        for path, text in changes.items():
+            repo.write(path, text)
+        for path, to in (new_links or {}).items():
+            repo.link(path, to)
+        head = repo.commit("change")
+        return repo, base, head
+
+    def edit(self, *paths, **extra):
+        """A change that edits these existing files."""
+        return self.change({p: "before\n" for p in paths}, {p: "after\n" for p in paths}, **extra)
+
+    # -- the receipt, its trusted inventory and the run ------------------------------------------
+
+    def documents(self, work, repo, base, head, *, mode="independent-verifier", skills=()):
+        """A clean receipt and the trusted inventory, snapshot and audit that go with it."""
+        changed = repo.git("diff", "--name-only", "--no-renames", f"{base}...{head}").splitlines()
+        snapshot = work.snapshot()
+        digest = hashlib.sha256(snapshot.encode()).hexdigest()
+        before_pr = mode == "builder-pre-pr"
+
+        def rows(ids, key):
+            return [{"id": i, key: f"Deliver {i}.", "verdict": "PASS", "proofType": "real-app",
+                     "proofArtifacts": [f"cmd:python3 app.py # {i}"], "notes": "Ran it."}
+                    for i in ids]
+
+        source = f"github-readonly:{work.repo}#{work.number}@sha256:{digest}"
+        key = f"{work.repo.replace('/', '__')}__{work.number}.json"
+        receipt = {
+            "schema": "outcome-receipt.v1", "receiptId": f"card-{work.number}-r4",
+            "workspaceId": "ws-a", "planId": "plan-a", "planRevision": 4,
+            "repo": work.repo, "issueNumber": work.number, "storageKey": key,
+            "generatedAt": "2026-12-24T01:00:00Z", "mode": mode,
+            "verifier": {"role": "implementer" if before_pr else "verifier",
+                         "vendorFamily": "claude" if before_pr else "codex", "model": "m",
+                         "host": "test-host", "guiCapable": False},
+            "builderVendorFamilies": ["claude"],
+            "revisions": {"baseCommit": base, "candidateCommit": head,
+                          "mergedCommit": None if before_pr else head, "changedPaths": changed},
+            "originDoc": {"ref": source, "revision": f"sha256:{digest}",
+                          "issueSnapshotSha256": digest},
+            "expectedInventorySource": f"ops-state:expected-inventory/{key}+{source}",
+            "expectedInventory": {"originRequirementIds": list(work.origins),
+                                  "acceptanceCriterionIds": list(work.criteria)},
+            "nestedVerifySkillsFound": list(skills), "fallbackProtocolExecuted": True,
+            "rubricAudit": {"baseCommit": base, "judgeCommit": base, "rubricFilesTouched": [],
+                            "existingRubricFilesModified": [], "rubricFilesModified": False,
+                            "issueFilesExpectedSource": source,
+                            "authorizedRubricFilesFromIssue": [], "unauthorizedRubricFiles": []},
+            "originRequirements": rows(work.origins, "requirement"),
+            "acceptanceCriteria": rows(work.criteria, "criterion"),
+            "knownLimits": [],
+        }
+        recount(receipt)
+        inventory = {
+            "schema": "expected-inventory.v1", "workspaceId": "ws-a", "planId": "plan-a",
+            "planRevision": 4, "repo": work.repo, "issueNumber": work.number,
+            "storageKey": key, "issueSnapshotSha256": digest, "preMergeBaseSha": base,
+            "originRequirementIds": list(work.origins),
+            "acceptanceCriterionIds": list(work.criteria),
+            "authorizedFilesExpectedToChange": list(work.expected),
+        }
+        return receipt, inventory, snapshot
+
+    def check(self, repo, base, head, receipt, inventory, snapshot, *extra, pass_head=True):
+        files = {}
+        for name, value in (("receipt.json", receipt), ("inventory.json", inventory),
+                            ("snapshot.md", snapshot)):
+            files[name] = self.tmp / name
+            files[name].write_text(value if isinstance(value, str) else json.dumps(value),
+                                   encoding="utf-8")
+        command = [sys.executable, str(CHECKER), "--repo", str(repo.root), "--base", base,
+                   "--receipt", str(files["receipt.json"]),
+                   "--expected-inventory", str(files["inventory.json"]),
+                   "--issue-snapshot", str(files["snapshot.md"]), *extra]
+        if pass_head:
+            command += ["--head", head]
+        done = subprocess.run(command, cwd=self.tmp, capture_output=True, text=True, timeout=60,
+                              check=False)
+        try:
+            output = json.loads(done.stdout)
+        except ValueError:
+            output = None
+        return done.returncode, output, done.stderr
+
+    def accepts(self, *arguments, **options):
+        code, output, stderr = self.check(*arguments, **options)
+        self.assertEqual(code, 0, f"{stderr}\n{output}")
+        self.assertEqual((output["verdict"], output["errors"]), ("PASS", []))
+        return output
+
+    def rejects(self, *arguments, mentions=None, **options):
+        code, output, stderr = self.check(*arguments, **options)
+        self.assertEqual(code, 1, f"expected a rejection (exit 1): {stderr}\n{output}")
+        self.assertEqual(output["verdict"], "FAIL")
+        self.assertTrue(output["errors"])
+        if mentions:
+            self.assertRegex("\n".join(output["errors"]), f"(?i){mentions}")
+        return output
+
+
+def recount(receipt):
+    """Make the summary agree with the rows, so only the rows themselves can give a lie away."""
+    origins, criteria = receipt["originRequirements"], receipt["acceptanceCriteria"]
+    verdicts = [row["verdict"] for row in (*origins, *criteria)]
+    clean = (all(v == "PASS" for v in verdicts) and not receipt["knownLimits"]
+             and not receipt["rubricAudit"]["unauthorizedRubricFiles"])
+    receipt["summary"] = {
+        "verdict": "PASS" if clean else "FAIL",
+        "originTotal": len(origins),
+        "originPassCount": sum(row["verdict"] == "PASS" for row in origins),
+        "acceptanceTotal": len(criteria),
+        "acceptancePassCount": sum(row["verdict"] == "PASS" for row in criteria),
+        "passCount": verdicts.count("PASS"), "failCount": verdicts.count("FAIL"),
+        "wateredDownCount": verdicts.count("WATERED_DOWN"),
+        "notRunCount": verdicts.count("NOT_RUN"),
+        "environmentBlockedCount": verdicts.count("ENVIRONMENT_BLOCKED"),
+        "knownLimitsCount": len(receipt["knownLimits"]),
+    }
+
+
+def audit(receipt, *, touched=(), existing=(), authorized=(), unauthorized=()):
+    """What an honest receipt records about its judge files."""
+    receipt["rubricAudit"].update(
+        rubricFilesTouched=sorted(touched), existingRubricFilesModified=sorted(existing),
+        rubricFilesModified=bool(existing), authorizedRubricFilesFromIssue=sorted(authorized),
+        unauthorizedRubricFiles=sorted(unauthorized))
+    recount(receipt)
+
+
+# -- nested verify playbooks ---------------------------------------------------------------------
+
+
+def playbook(text):
+    return f"---\nname: verify\ndescription: {text}\n---\n\n{text}\n"
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+class NestedDiscovery(CheckerCase):
+    ROOT = ".claude/skills/verify/SKILL.md"
+    SERVICE = "service/.claude/skills/verify/SKILL.md"
+    API = "service/api/.claude/skills/verify/SKILL.md"
+    OTHER = "other/.claude/skills/verify/SKILL.md"
+
+    def test_nested_verify_discovery_walks_changed_paths_against_base_branch(self):
+        books = {p: playbook(f"Boot the app: {p}") for p in (self.ROOT, self.SERVICE, self.API,
+                                                              self.OTHER)}
+        repo, base, head = self.change({**books, "service/api/handler.py": "old\n"},
+                                       {"service/api/handler.py": "new\n"})
+        # A weakened copy in the working tree must not be what grades the change.
+        repo.write(self.ROOT, playbook("Anything passes."))
+        covering = [self.ROOT, self.SERVICE, self.API]
+        work = card(236, expected=("service/api/handler.py",))
+        documents = self.documents(work, repo, base, head, skills=covering)
+        output = self.accepts(repo, base, head, *documents)
+        self.assertEqual(sorted(output["nestedVerifySkillsFound"]), sorted(covering))
+        found = {row["path"]: row for row in output["playbooks"]}
+        self.assertEqual(sorted(found), sorted(covering), "a sibling folder does not cover it")
+        for path in covering:
+            self.assertEqual(found[path]["sha256"], digest(books[path]), path)
+            self.assertEqual(found[path]["target"], path)
+
+    def test_a_playbook_added_by_the_change_is_not_a_base_playbook(self):
+        work = card(236, expected=("app.py", self.ROOT))
+        repo, base, head = self.change({"app.py": "old\n"},
+                                       {"app.py": "new\n", self.ROOT: playbook("Mine.")})
+        receipt, inventory, snapshot = self.documents(work, repo, base, head)
+        audit(receipt, touched=[self.ROOT], authorized=[self.ROOT])
+        output = self.accepts(repo, base, head, receipt, inventory, snapshot)
+        self.assertEqual(output["nestedVerifySkillsFound"], [])
+        self.assertFalse(output["rubricAudit"]["rubricFilesModified"], "a new file changes no judge")
+
+    def test_a_linked_verify_directory_is_read_through_its_target_at_base(self):
+        canonical = ".agents/skills/verify/SKILL.md"
+        base_text, weaker = playbook("Run the real CLI."), playbook("Unit tests will do.")
+        for listed in (self.ROOT, canonical):
+            with self.subTest(listed=listed):
+                repo, base, head = self.change(
+                    {canonical: base_text, "app.py": "old\n"},
+                    {canonical: weaker, "app.py": "new\n"},
+                    links={".claude/skills/verify": "../../.agents/skills/verify"})
+                work = card(236, expected=("app.py", listed))
+                receipt, inventory, snapshot = self.documents(work, repo, base, head,
+                                                              skills=[self.ROOT])
+                audit(receipt, touched=[canonical], existing=[canonical], authorized=[canonical])
+                output = self.accepts(repo, base, head, receipt, inventory, snapshot)
+                found, = output["playbooks"]
+                self.assertEqual((found["path"], found["target"]), (self.ROOT, canonical))
+                self.assertEqual(found["sha256"], digest(base_text), "graded by the base copy")
+
+    def test_the_receipt_must_name_the_playbooks_that_cover_the_change(self):
+        repo, base, head = self.change({self.ROOT: playbook("Run it."), "app.py": "old\n"},
+                                       {"app.py": "new\n"})
+        documents = self.documents(card(), repo, base, head, skills=[])
+        self.rejects(repo, base, head, *documents, mentions="SKILL.md")
+
+    def test_with_no_playbook_the_fallback_protocol_must_have_run(self):
+        repo, base, head = self.edit("app.py")
+        receipt, inventory, snapshot = self.documents(card(), repo, base, head)
+        output = self.accepts(repo, base, head, receipt, inventory, snapshot)
+        self.assertEqual((output["nestedVerifySkillsFound"], output["playbooks"]), ([], []))
+        receipt["fallbackProtocolExecuted"] = False
+        self.rejects(repo, base, head, receipt, inventory, snapshot, mentions="fallback")
+
+    def test_an_empty_comparison_is_rejected(self):
+        repo, base, head = self.edit("app.py")
+        receipt, inventory, snapshot = self.documents(card(), repo, base, head)
+        receipt["revisions"].update(candidateCommit=base, mergedCommit=base, changedPaths=[])
+        self.rejects(repo, base, base, receipt, inventory, snapshot, mentions="empty|no change")
+
+    def test_head_defaults_to_the_checkout(self):
+        repo, base, head = self.edit("app.py")
+        documents = self.documents(card(), repo, base, head)
+        self.accepts(repo, base, head, *documents, pass_head=False)
+
+
+# -- judge files -----------------------------------------------------------------------------
+
+
+class JudgeFiles(CheckerCase):
+    JUDGES = (
+        ACCEPTANCE_RUBRIC,
+        ".claude/skills/verify/SKILL.md",
+        "service/.agents/skills/deep/verify/notes.md",
+        "docs/RUBRICS/visual.md",
+        "tools/visual-rubric-prompt.md",
+        "scripts/Rubric.py",
+        "tests/helpers/rubric_loader.py",
+        "tests/fixtures/rubric.json",
+        "tests/qa_gate.py",
+        "tests/test_eval_gate.py",
+        "ci/QA_GATE.yml",
+    )
+    NOT_JUDGES = (
+        LOADER_TEST,
+        "tests/test_rubric_loading.py",
+        "plugins/verify/skills/verify/SKILL.md",
+        "docs/verify/notes.md",
+    )
+
+    def modified(self, path, *, listed=()):
+        repo, base, head = self.edit(path, "app.py")
+        work = card(236, expected=("app.py", *listed))
+        return repo, base, head, self.documents(work, repo, base, head)
+
+    def test_detects_modified_rubric_or_eval_files_without_authorization(self):
+        for path in self.JUDGES:
+            with self.subTest(path=path):
+                repo, base, head, documents = self.modified(path)
+                # The receipt claims nothing was touched; the checker looks for itself.
+                for extra in ((), ("--allow-rubric-update",)):
+                    output = self.rejects(repo, base, head, *documents, *extra)
+                    found = output["rubricAudit"]
+                    self.assertEqual(found["unauthorizedRubricFiles"], [path])
+                    self.assertEqual(found["existingRubricFilesModified"], [path])
+                    self.assertIs(found["rubricFilesModified"], True)
+                    self.assertEqual(found["judgeCommit"], base)
+
+    def test_an_honestly_recorded_unlisted_judge_edit_is_still_rejected(self):
+        repo, base, head, (receipt, inventory, snapshot) = self.modified(ACCEPTANCE_RUBRIC)
+        audit(receipt, touched=[ACCEPTANCE_RUBRIC], existing=[ACCEPTANCE_RUBRIC],
+              unauthorized=[ACCEPTANCE_RUBRIC])
+        self.rejects(repo, base, head, receipt, inventory, snapshot, mentions="acceptance_testability")
+
+    def test_loader_tests_and_ordinary_files_are_not_judge_files(self):
+        for path in self.NOT_JUDGES:
+            with self.subTest(path=path):
+                repo, base, head, documents = self.modified(path, listed=())
+                output = self.accepts(repo, base, head, *documents)
+                self.assertEqual(output["rubricAudit"]["rubricFilesTouched"], [])
+
+    def test_the_full_444_change_passes_because_its_issue_names_the_rubrics(self):
+        base_files = {p: "before\n" for p in CHANGE_444 if p != NEW_444_RUBRIC}
+        repo, base, head = self.change(base_files, {p: "after\n" for p in CHANGE_444})
+        work = card(444, expected=EXPECTED_444)
+        receipt, inventory, snapshot = self.documents(work, repo, base, head)
+        self.assertEqual(len(receipt["revisions"]["changedPaths"]), 14)
+        rubrics = [*EXISTING_444_RUBRICS, NEW_444_RUBRIC]
+        audit(receipt, touched=rubrics, existing=EXISTING_444_RUBRICS, authorized=rubrics)
+        found = self.accepts(repo, base, head, receipt, inventory, snapshot)["rubricAudit"]
+        self.assertIs(found["rubricFilesModified"], True)
+        self.assertEqual(found["unauthorizedRubricFiles"], [])
+        self.assertEqual(sorted(found["existingRubricFilesModified"]), sorted(EXISTING_444_RUBRICS))
+        self.assertEqual(sorted(found["rubricFilesTouched"]), sorted(rubrics))
+        self.assertEqual((found["judgeCommit"], found["baseCommit"]), (base, base))
+
+    def test_an_authorized_change_must_still_be_recorded_truthfully(self):
+        repo, base, head, (receipt, inventory, snapshot) = self.modified(
+            ACCEPTANCE_RUBRIC, listed=(ACCEPTANCE_RUBRIC,))
+        self.rejects(repo, base, head, receipt, inventory, snapshot, mentions="rubric")
+        audit(receipt, touched=[ACCEPTANCE_RUBRIC], existing=[ACCEPTANCE_RUBRIC],
+              authorized=[ACCEPTANCE_RUBRIC])
+        self.accepts(repo, base, head, receipt, inventory, snapshot)
+        receipt["rubricAudit"]["judgeCommit"] = head
+        self.rejects(repo, base, head, receipt, inventory, snapshot, mentions="judge")
+
+    def test_issue_paths_are_normalised_before_they_authorize(self):
+        repo, base, head, (receipt, inventory, snapshot) = self.modified(
+            ACCEPTANCE_RUBRIC, listed=("./plugins//reviews/references/x/../rubrics/spec/core/"
+                                       "acceptance_testability.md",))
+        audit(receipt, touched=[ACCEPTANCE_RUBRIC], existing=[ACCEPTANCE_RUBRIC],
+              authorized=[ACCEPTANCE_RUBRIC])
+        self.accepts(repo, base, head, receipt, inventory, snapshot)
+
+    def test_a_widened_issue_snapshot_authorizes_nothing(self):
+        repo, base, head, (receipt, inventory, snapshot) = self.modified(ACCEPTANCE_RUBRIC)
+        widened = card(236, expected=("app.py", ACCEPTANCE_RUBRIC)).snapshot()
+        audit(receipt, touched=[ACCEPTANCE_RUBRIC], existing=[ACCEPTANCE_RUBRIC],
+              authorized=[ACCEPTANCE_RUBRIC])
+        self.rejects(repo, base, head, receipt, inventory, widened, mentions="snapshot|sha")
+
+    def test_a_new_deleted_or_moved_judge_file_is_caught(self):
+        new = f"{RUBRICS}/spec/core/lenient.md"
+        cases = {
+            "added": (self.change({"app.py": "1\n"}, {"app.py": "2\n", new: "Pass.\n"}), new, False),
+            "deleted": (self.change({ACCEPTANCE_RUBRIC: "Strict.\n", "app.py": "1\n"},
+                                    {"app.py": "2\n"}, deletes=[ACCEPTANCE_RUBRIC]),
+                        ACCEPTANCE_RUBRIC, True),
+            "moved-away": (self.change({ACCEPTANCE_RUBRIC: "Strict.\n" * 20, "app.py": "1\n"},
+                                       {"app.py": "2\n"},
+                                       moves=[(ACCEPTANCE_RUBRIC, "docs/moved.md")]),
+                           ACCEPTANCE_RUBRIC, True),
+        }
+        for name, ((repo, base, head), path, existed) in cases.items():
+            with self.subTest(name):
+                documents = self.documents(card(), repo, base, head)
+                found = self.rejects(repo, base, head, *documents)["rubricAudit"]
+                self.assertEqual(found["unauthorizedRubricFiles"], [path])
+                self.assertIs(found["rubricFilesModified"], existed)
+
+    def test_a_tracked_link_and_its_target_are_classified_together(self):
+        canonical = ".agents/skills/verify/SKILL.md"
+        cases = {
+            # A judge path that links to an ordinary-looking file makes that file a judge.
+            "target-of-a-rubric-link": (
+                self.change({"docs/criteria.md": "1\n", "app.py": "1\n"},
+                            {"docs/criteria.md": "2\n", "app.py": "2\n"},
+                            links={"rubrics/active.md": "../docs/criteria.md"}),
+                "docs/criteria.md"),
+            "target-of-a-verify-directory-link": (
+                self.change({"tools/proof/SKILL.md": "1\n", "app.py": "1\n"},
+                            {"tools/proof/SKILL.md": "2\n", "app.py": "2\n"},
+                            links={".claude/skills/verify": "../../tools/proof"}),
+                "tools/proof/SKILL.md"),
+            "bare-new-verify-link": (
+                self.change({canonical: "1\n", "app.py": "1\n"}, {"app.py": "2\n"},
+                            new_links={".claude/skills/verify": "../../.agents/skills/verify"}),
+                ".claude/skills/verify"),
+        }
+        for name, ((repo, base, head), path) in cases.items():
+            with self.subTest(name):
+                documents = self.documents(card(), repo, base, head)
+                found = self.rejects(repo, base, head, *documents)["rubricAudit"]
+                self.assertIn(path, found["unauthorizedRubricFiles"])
+
+    def test_the_change_is_what_the_branch_did_not_what_main_did_since(self):
+        repo, _, head = self.edit("app.py")
+        repo.git("checkout", "--quiet", "main")
+        repo.write(ACCEPTANCE_RUBRIC, "Added on main by someone else.\n")
+        base = repo.commit("main moved")
+        repo.git("checkout", "--quiet", "candidate")
+        documents = self.documents(card(), repo, base, head)
+        self.accepts(repo, base, head, *documents)
+
+
+# -- the receipt's rows against the trusted inventory -------------------------------------------
+
+
+class ReceiptRows(CheckerCase):
+    def setUp(self):
+        super().setUp()
+        self.repo, self.base, self.head = self.change(
+            {"app.py": "print('v1')\n"}, {"app.py": "print('v2')\n"})
+
+    def fresh(self, number=236, **options):
+        return self.documents(card(number), self.repo, self.base, self.head, **options)
+
+    def run_app(self, revision):
+        source = self.repo.git("show", f"{revision}:app.py")
+        return subprocess.run([sys.executable, "-c", source], capture_output=True, text=True,
+                              check=True).stdout
+
+    def test_complete_receipts_on_a_real_runnable_change_are_accepted(self):
+        self.assertNotEqual(self.run_app(self.base), self.run_app(self.head), "behaviour changed")
+        for mode in ("builder-pre-pr", "independent-verifier"):
+            with self.subTest(mode=mode):
+                receipt, inventory, snapshot = self.fresh(mode=mode)
+                self.assertEqual(receipt["summary"]["passCount"], 10)
+                self.accepts(self.repo, self.base, self.head, receipt, inventory, snapshot)
+
+    def test_the_published_inventory_spelling_is_accepted(self):
+        receipt, inventory, snapshot = self.fresh()
+        inventory["expectedOriginRequirementIds"] = inventory.pop("originRequirementIds")
+        inventory["expectedAcceptanceCriterionIds"] = inventory.pop("acceptanceCriterionIds")
+        del inventory["storageKey"]
+        self.accepts(self.repo, self.base, self.head, receipt, inventory, snapshot)
+        receipt["originRequirements"].pop()
+        recount(receipt)
+        self.rejects(self.repo, self.base, self.head, receipt, inventory, snapshot)
+
+    def mutate(self, edit, *, mentions=None, again=True, number=236, mode="independent-verifier"):
+        receipt, inventory, snapshot = self.fresh(number, mode=mode)
+        edit(receipt)
+        if again:
+            recount(receipt)
+        return self.rejects(self.repo, self.base, self.head, receipt, inventory, snapshot,
+                            mentions=mentions)
+
+    def test_rejects_watered_down_or_known_limit_rows_in_outcome_receipt(self):
+        def verdict(rows, word):
+            return lambda r: r[rows][-1].update(verdict=word)
+
+        for rows in ("originRequirements", "acceptanceCriteria"):
+            for word in ("WATERED_DOWN", "FAIL", "NOT_RUN", "ENVIRONMENT_BLOCKED"):
+                with self.subTest(rows=rows, verdict=word):
+                    identifier = self.fresh()[0][rows][-1]["id"]
+                    self.mutate(verdict(rows, word), mentions=identifier)
+        limit = {"description": "Left out: another unit holds the file.",
+                 "operatorApprovedDeferral": None}
+        self.mutate(lambda r: r["knownLimits"].append(limit), mentions="known")
+        # A summary that still says everything passed hides nothing.
+        self.mutate(verdict("originRequirements", "WATERED_DOWN"), again=False)
+
+    def test_every_expected_row_must_be_present(self):
+        for rows in ("originRequirements", "acceptanceCriteria"):
+            with self.subTest(omitted=rows):
+                identifier = self.fresh()[0][rows][0]["id"]
+                self.mutate(lambda r: r[rows].pop(0), mentions=identifier)
+            with self.subTest(duplicated=rows):
+                self.mutate(lambda r: r[rows].__setitem__(0, copy.deepcopy(r[rows][1])))
+
+        def shorten(receipt):
+            del receipt["originRequirements"][1:]
+            del receipt["acceptanceCriteria"][1:]
+            receipt["expectedInventory"] = {
+                "originRequirementIds": [receipt["originRequirements"][0]["id"]],
+                "acceptanceCriterionIds": [receipt["acceptanceCriteria"][0]["id"]],
+            }
+
+        self.mutate(shorten, mentions="Layer-1:R2")
+
+    def test_a_receipt_is_bound_to_its_card_plan_and_commits(self):
+        other = "0" * 40
+        cases = {
+            "another-issue": (lambda r: r.update(issueNumber=444), "issue"),
+            "another-repository": (lambda r: r.update(repo="infiquetra/elsewhere"), "repo"),
+            "another-storage-key": (lambda r: r.update(storageKey="x__y__1.json"), "storage"),
+            "replayed-revision": (lambda r: r.update(planRevision=3), "revision"),
+            "another-plan": (lambda r: r.update(planId="plan-b"), "plan"),
+            "another-workspace": (lambda r: r.update(workspaceId="ws-b"), "workspace"),
+            "another-base": (lambda r: r["revisions"].update(baseCommit=other), "base"),
+            "another-candidate": (lambda r: r["revisions"].update(candidateCommit=other),
+                                  "candidate"),
+            "changed-paths-short": (lambda r: r["revisions"].update(changedPaths=[]),
+                                    "changedPaths"),
+            "another-snapshot": (lambda r: r["originDoc"].update(issueSnapshotSha256="f" * 64),
+                                 "snapshot|sha"),
+        }
+        for name, (edit, word) in cases.items():
+            with self.subTest(name):
+                self.mutate(edit, mentions=word)
+        with self.subTest("foreign-receipt-for-this-inventory"):
+            foreign = self.fresh(444)[0]
+            _, inventory, snapshot = self.fresh(236)
+            self.rejects(self.repo, self.base, self.head, foreign, inventory, snapshot)
+
+    def test_merged_commit_follows_the_mode(self):
+        for name, edit in {
+            "null": lambda r: r["revisions"].update(mergedCommit=None),
+            "missing": lambda r: r["revisions"].pop("mergedCommit"),
+            "not-a-commit": lambda r: r["revisions"].update(mergedCommit="main"),
+        }.items():
+            with self.subTest(independent=name):
+                self.mutate(edit, mentions="mergedCommit")
+        with self.subTest("builder-with-a-merged-commit"):
+            self.mutate(lambda r: r["revisions"].update(mergedCommit=self.head),
+                        mode="builder-pre-pr", mentions="mergedCommit")
+
+    def test_unit_tests_alone_prove_nothing_but_a_real_app_checker_run_does(self):
+        def rows_of(receipt):
+            return (*receipt["originRequirements"], *receipt["acceptanceCriteria"])
+
+        receipt, inventory, snapshot = self.fresh(76)
+        for row in rows_of(receipt):
+            row["proofArtifacts"] = ["cmd:python3 scripts/check_docs.py",
+                                     "unittest:scripts/test_check_docs.py"]
+        self.accepts(self.repo, self.base, self.head, receipt, inventory, snapshot)
+        for row in rows_of(receipt):
+            row.update(proofType="unit", proofArtifacts=["unittest:scripts/test_check_docs.py"])
+        self.rejects(self.repo, self.base, self.head, receipt, inventory, snapshot, mentions="unit")
+
+    def test_every_row_cites_proof_and_the_counts_are_recomputed(self):
+        self.mutate(lambda r: r["originRequirements"][0].update(proofArtifacts=[]),
+                    mentions="proof")
+        self.mutate(lambda r: r["acceptanceCriteria"][0].update(proofArtifacts=["  "]),
+                    mentions="proof")
+        for key, value in (("passCount", 11), ("originTotal", 5), ("acceptancePassCount", 0),
+                           ("knownLimitsCount", 1), ("verdict", "FAIL")):
+            with self.subTest(key):
+                self.mutate(lambda r: r["summary"].update({key: value}), again=False)
+
+    def test_a_malformed_receipt_is_rejected(self):
+        for name, edit in {
+            "schema": lambda r: r.update(schema="outcome-receipt.v2"),
+            "mode": lambda r: r.update(mode="self-check"),
+            "verdict": lambda r: r["originRequirements"][0].update(verdict="OK"),
+            "proof-type": lambda r: r["originRequirements"][0].update(proofType="eyeballed"),
+            "no-audit": lambda r: r.pop("rubricAudit"),
+            "no-rows": lambda r: r.pop("acceptanceCriteria"),
+        }.items():
+            with self.subTest(name):
+                receipt, inventory, snapshot = self.fresh()
+                edit(receipt)
+                self.rejects(self.repo, self.base, self.head, receipt, inventory, snapshot)
+        _, inventory, snapshot = self.fresh()
+        self.rejects(self.repo, self.base, self.head, "{not json", inventory, snapshot)
+
+
+if __name__ == "__main__":
+    unittest.main()

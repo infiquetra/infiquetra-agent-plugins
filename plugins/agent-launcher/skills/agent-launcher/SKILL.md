@@ -52,7 +52,7 @@ agents --security-audit --audit-run /path/to/audit-run \
 
 ## Roles
 
-`roles/` holds the thirteen SDLC role prompts. Nothing in this package spawns those roles. After the session exists, send a prompt with the `hc send` command above.
+`roles/` holds the fourteen SDLC role prompts. Nothing in this package spawns those roles. After the session exists, send a prompt with the `hc send` command above.
 
 ## Headless review
 

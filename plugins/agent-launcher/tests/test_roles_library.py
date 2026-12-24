@@ -45,7 +45,7 @@ ROLES_DIR = PACKAGE / "roles"
 
 #: The ``infiquetra-sdlc`` revision the pinned fallbacks and the prompts' ``source:`` were taken
 #: from. Asserted against every prompt, so a prompt cannot drift to another revision unnoticed.
-SDLC_PIN = "90bd5aa"
+SDLC_PIN = "e3c5e78"
 
 #: The one file exempt from the per-prompt rules, by name. The README is the directory's contract
 #: document: it carries no stop rule and it is the only file allowed to name the retired plugin,
@@ -545,17 +545,18 @@ def test_roles_glob_finds_files() -> None:
 
 def test_role_map_is_populated() -> None:
     """The README's map is the expected-set source; an unparsed table would disable the suite."""
-    assert len(ROLE_MAP) >= 13, f"expected at least 13 mapped roles, parsed {len(ROLE_MAP)}"
+    assert len(ROLE_MAP) == 14, f"expected 14 mapped roles, parsed {len(ROLE_MAP)}"
 
 
 def test_card_acceptance_prompt_count() -> None:
     """The card's floor, counted as the card means it: role prompts beside the README.
 
     Counted on ``PROMPT_FILES``, not on every file in the directory: the README is one of the
-    files, so a floor of fourteen over the whole directory would still hold after a prompt was
-    deleted. Thirteen since issue #161 retired the two lens-era prompts.
+    files, so a floor of fifteen over the whole directory would still hold after a prompt was
+    deleted. Thirteen after issue #161 retired the two lens-era prompts, and fourteen since the
+    Verifier joined (#445).
     """
-    assert len(PROMPT_FILES) >= 13
+    assert len(PROMPT_FILES) == 14
 
 
 def test_map_and_files_agree_exactly() -> None:
@@ -1352,7 +1353,7 @@ def test_delivery_manager_progress_report_matches_lead_report_v1_contract() -> N
     )
     assert "companion Markdown issue comment is optional" in " ".join(output_contract.split())
     readme_text = " ".join((ROLES_DIR / README_NAME).read_text(encoding="utf-8").split())
-    assert "Sixteen of the seventeen lifecycle contracts are posted as handoff comments" in readme_text
+    assert "Seventeen of the eighteen lifecycle contracts are posted as handoff comments" in readme_text
     assert "companion Markdown issue comment for `progress-report` is optional" in readme_text
 
 
@@ -1584,3 +1585,85 @@ def test_the_targeted_reviewer_wrapper_names_only_saga_s_prompt_schema_and_check
         "plugins/reviews/references/targeted-reviewer-answer.schema.json",
         "plugins/reviews/scripts/reviewer_answer.py",
     }, named
+
+
+# --- #445: the PR-blind, origin-anchored Verifier ----------------------------------------------
+
+VERIFIER = ROLES_DIR / "verifier.md"
+
+
+def _verifier() -> str:
+    assert VERIFIER.is_file(), "roles/verifier.md is missing"
+    return VERIFIER.read_text(encoding="utf-8")
+
+
+def test_the_verifier_is_registered_beside_the_functional_tester() -> None:
+    frontmatter = parse_frontmatter(_verifier())
+    assert (frontmatter["role"], frontmatter["role_id"]) == ("Verifier", "verifier")
+    assert frontmatter["emits"] == ["outcome-receipt"]
+    index = json.loads((ROLES_DIR / INDEX_NAME).read_text(encoding="utf-8"))
+    rows = {row["role_id"]: row for row in index["roles"]}
+    assert rows["verifier"]["file"] == "verifier.md"
+    assert rows["functional_tester"]["file"] == "functional-tester.md"
+    assert ROLE_MAP["verifier.md"] == ("Verifier", "verifier")
+    tester = (ROLES_DIR / "functional-tester.md").read_text(encoding="utf-8")
+    assert "The prescribed scenarios" in tester, "staging QA keeps its own job"
+
+
+@pytest.mark.parametrize("opener", SHARED_BLOCK_OPENERS)
+def test_the_verifier_carries_each_shared_block_verbatim(opener: str) -> None:
+    reference = (ROLES_DIR / "implementer.md").read_text(encoding="utf-8")
+    assert shared_block(_verifier(), opener) == shared_block(reference, opener)
+    assert has_stop_rule_heading(_verifier())
+
+
+def _numbered_items(text: str) -> list[str]:
+    """Each item of each numbered list, with its indented continuation lines."""
+    items: list[str] = []
+    inside = False
+    for line in strip_fenced_blocks(text).splitlines():
+        if re.match(r"^\s*\d+\.\s", line):
+            items.append(line)
+            inside = True
+        elif inside and line.startswith((" ", "\t")) and line.strip():
+            items[-1] += " " + line.strip()
+        else:
+            inside = False
+    return items
+
+
+def test_the_verifier_reads_the_origin_first_and_the_builders_prose_last() -> None:
+    order = (
+        r"origin requirements",
+        r"(acceptance criteria.*intent|intent.*acceptance criteria)",
+        r"origin/main.*verify/SKILL\.md|verify/SKILL\.md.*origin/main",
+        r"git diff origin/main\.\.\.HEAD",
+        r"(pull request|PR)\b.*(prose|description|summary).*(untrusted|falsif)",
+    )
+    items = _numbered_items(_verifier())
+    position = 0
+    for pattern in order:
+        found = next((i for i in range(position, len(items))
+                      if re.search(pattern, items[i], re.IGNORECASE)), None)
+        assert found is not None, f"the numbered reading order has no later step matching {pattern}"
+        position = found + 1
+    assert re.search(r"\blast\b", items[position - 1], re.IGNORECASE)
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        r"ENVIRONMENT_BLOCKED",
+        r"WATERED_DOWN[^\n]*FAIL",
+        r"known limit[^\n]*FAIL",
+        r"prove to me this works",
+        r"(never|do not)[^\n]*(unit[- ]test)[^\n]*(fall ?back|substitute|instead)"
+        r"|(never|do not)[^\n]*(fall ?back|substitute)[^\n]*unit[- ]test",
+        r"(never|do not|not)[^\n]*(mock|grep)",
+        r"(different|another|other)[^\n]*vendor|cross-vendor",
+        r"outcome-receipt\.v1",
+        r"/verify\b|`verify` skill",
+    ],
+)
+def test_the_verifier_grades_without_leniency(pattern: str) -> None:
+    assert re.search(pattern, _verifier(), re.IGNORECASE), pattern

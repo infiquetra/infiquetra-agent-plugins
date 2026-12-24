@@ -1,6 +1,6 @@
 {
   "schema": "roles_index.v1",
-  "sdlc_revision": "90bd5aa",
+  "sdlc_revision": "e3c5e78",
   "roles": [
     {
       "role": "Architect",
@@ -29,6 +29,14 @@
       "file": "functional-tester.md",
       "emits": [
         "functional-qa-result"
+      ]
+    },
+    {
+      "role": "Verifier",
+      "role_id": "verifier",
+      "file": "verifier.md",
+      "emits": [
+        "outcome-receipt"
       ]
     },
     {

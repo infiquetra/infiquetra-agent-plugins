@@ -2353,12 +2353,47 @@ FULL_PACKAGES = (
     "plan",
     "reviews",
     "strategy",
+    "verify",
 )
-LEAN_PACKAGES = ("investigate", "plan", "reviews")
+LEAN_PACKAGES = ("investigate", "plan", "reviews", "verify")
 
 
 class HarnessTierTest(InstallFixture):
     """Tiers and retirement run against a temporary home. The real catalog is only read."""
+
+    def test_verify_installs_on_all_eight_full_and_lean_harnesses(self) -> None:
+        tiers = installer.harness_installation()["tiers"]
+        clients = [*tiers["full"]["clients"], *tiers["lean"]["clients"]]
+        self.assertEqual(len(set(clients)), 8)
+        packages = installer.discover_packages(ROOT)
+        options = installer.InstallOptions()
+        for client in clients:
+            with self.subTest(client=client):
+                names = [p.name for p in installer.selected_packages(client, packages, ROOT, options)]
+                self.assertIn("verify", names)
+        code, out, err = self.invoke_root("--client", "all", "--dry-run")
+        self.assertEqual(code, 0, err)
+        for client in clients:
+            self.assertNotIn(f"{client} verify not-applicable", out)
+
+    def test_verify_installs_into_an_isolated_home_and_its_checker_runs_from_there(self) -> None:
+        for client, skills in (("opencode", ".config/opencode/skills"), ("hermes", ".hermes/skills")):
+            with self.subTest(client=client):
+                installed = self.home / skills / "verify"
+                code, out, err = self.invoke_root("--client", client, "--package", "verify", "--dry-run")
+                self.assertEqual(code, 0, err)
+                self.assertIn(str(installed), out)
+                self.assertFalse(installed.exists(), "a dry run writes nothing")
+                code, out, err = self.invoke_root("--client", client, "--package", "verify", "--execute")
+                self.assertEqual(code, 0, err)
+                self.assertTrue((installed / "references/outcome-receipt-template.md").is_file())
+                ran = subprocess.run(
+                    [sys.executable, str(installed / "scripts/check_verify_receipt.py"), "--help"],
+                    cwd=self.base, capture_output=True, text=True, timeout=60, check=False,
+                )
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+                for flag in ("--base", "--receipt", "--expected-inventory", "--issue-snapshot"):
+                    self.assertIn(flag, ran.stdout)
 
     def invoke_root(self, *args: str) -> tuple[int, str, str]:
         stdout = io.StringIO()
@@ -2559,6 +2594,7 @@ class HarnessTierTest(InstallFixture):
         self.assertIn("grok reviews installed-from-catalog", out)
         self.assertIn("grok plan installed-from-catalog", out)
         self.assertIn("grok investigate installed-from-catalog", out)
+        self.assertIn("grok verify installed-from-catalog", out)
         self.assertIn("grok strategy not-applicable (tier)", out)
 
         write_json(
