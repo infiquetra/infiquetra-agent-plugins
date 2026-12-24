@@ -907,12 +907,55 @@ class JudgeFiles(CheckerCase):
                     '"{} and b.py" must not change',
                     '"b.py, {}" - do not edit',
                     "`N/A {}` is frozen",
+                    '"docs/x and {}" are frozen',
                     'Do not edit "{} and b.py".',
                 ):
                     for section in ("- `{}`\n  - {}", "- `{}`\n- {}", "- `{}`\n\n{}"):
                         entry = section.format(path, note.format(name))
                         with self.subTest(entry):
                             self.assertNotIn(path, self.listed(entry))
+
+    def test_a_quoted_name_that_ends_like_a_listed_one_is_another_file(self):
+        for path, other in (
+            ("rubrics/visual.md", "rubrics/old visual.md"),
+            ("rubrics/visual - desktop.md", "rubrics/backup visual - desktop.md"),
+            ("tools/eval_gate.py", "tools/old eval_gate.py"),
+            ("rubrics/app.py", "rubrics/backup app.py"),
+        ):
+            for changed, named in ((path, other), (path, path), (other, other)):
+                repo, base, head = self.edit(changed)
+                for note in (f"`{named}` is read-only.", f'"{named}" must not change.'):
+                    work = card(236, expected=(path,))
+                    snapshot = work.snapshot().replace(f"- `{path}`\n", f"- `{path}`\n  - {note}\n")
+                    self.assertIn(f"\n  - {note}\n", snapshot)
+                    work.snapshot = lambda snapshot=snapshot: snapshot
+                    for mode in ("builder-pre-pr", "independent-verifier"):
+                        documents = self.documents(work, repo, base, head, mode=mode)
+                        audit(documents[0], touched=[changed], existing=[changed],
+                              authorized=[changed])
+                        for extra in ((), ("--allow-rubric-update",)):
+                            with self.subTest(changed=changed, note=note, mode=mode, extra=extra):
+                                run = self.rejects if changed == named else self.accepts
+                                found = run(repo, base, head, *documents, *extra)["rubricAudit"]
+                                refused = [changed] if changed == named else []
+                                self.assertEqual(found["unauthorizedRubricFiles"], refused)
+
+    def test_what_follows_another_file_is_read_for_the_listed_one(self):
+        for path in ("tools/qa_gate", "tools/qa_gate - v2", "tools/eval_gate.py"):
+            for note, allowed in (
+                ("`docs/a.md`: do not edit {}", False),
+                ("`docs/a.md` (never change `{}`)", False),
+                ('"docs/old a.md" and b.py: do not touch {}', False),
+                ("`docs/a.md` is read-only, unlike {}.", True),
+                ("`docs/old a.md` is read-only; edit `{}` instead.", True),
+            ):
+                for section in ("- `{}`\n  - {}", "- `{}`\n- {}", "- `{}`\n\n{}"):
+                    entry = section.format(path, note.format(path))
+                    with self.subTest(entry):
+                        self.assertEqual(path in self.listed(entry), allowed)
+        self.assertEqual(self.listed("- `rubrics/visual.md`\n  - `rubrics/old visual.md` is "
+                                     "read-only; edit `rubrics/visual.md` instead."),
+                         {"rubrics/visual.md"})
 
     def test_a_widened_issue_snapshot_authorizes_nothing(self):
         repo, base, head, (receipt, inventory, snapshot) = self.modified(ACCEPTANCE_RUBRIC)

@@ -705,6 +705,17 @@ def is_one_name(name: str) -> bool | None:
     return None if both else False
 
 
+def is_whole_path(name: str) -> bool:
+    """Whether a quoted text is one path to a file, which then names no other file inside it.
+
+    "rubrics/old visual.md" says nothing about visual.md. "N/A a.py" and "docs/a and b.py" do.
+    """
+    label = re.match(rf"(?i){A_WORD}(?:[/\\]{A_WORD})+\s", name)
+    several = re.search(r"(?i)\s(?:and|or|plus|&|\+)\s", name)
+    single = SINGLE.fullmatch(name) and re.search(r"\.[A-Za-z]\w*$", name)
+    return bool(single and is_one_name(name) and not label and not several)
+
+
 def without_quoted_words(text: str) -> str:
     """A text as it reads: `READ ONLY` and "Do not edit this." become prose.
 
@@ -805,6 +816,9 @@ def expected_files(text: str) -> set[str]:
         # A word such as "not" inside a file's name prohibits nothing.
         return f" {A_FILE} " if is_file(name) else " NAME " if is_path(written(name)) else name[0]
 
+    def listed_or_shown(name: re.Match[str]) -> str:
+        return f" {A_FILE} " if paths([name]) & listed else shown(name)
+
     def withholds(entry: str) -> bool:
         return bool(CONDITION.search(words_of(NAME.sub(shown, reading(entry)))))
 
@@ -817,16 +831,20 @@ def expected_files(text: str) -> set[str]:
 
     def apart(entry: str) -> str:
         """The entry without its sure names with spaces, which spell no shorter name."""
-        return spaced.sub(
-            lambda found: " " if sure_one.fullmatch(found["quoted"] or found["name"]) else found[0],
-            entry,
-        )
+
+        def cut(found: re.Match[str]) -> str:
+            name = found["quoted"] or found["name"]
+            whole = sure_one.fullmatch(name) or (found["quoted"] and is_whole_path(name))
+            return " " if whole else found[0]
+
+        return spaced.sub(cut, entry)
 
     def named(names: Iterable[re.Match[str]]) -> set[str]:
         return paths(name for name in names if is_one_name(written(name)) is not False)
 
     section = files_section(text)
     spaced, sure_one = spaced_names(section)
+    listed = {name for block in section if block.opens for name in paths(leading_names(block.text))}
     granted: list[tuple[tuple[Box, ...], set[str]]] = []
     unsure: set[str] = set()  # granted names that may be words
     bans: list[str] = []
@@ -876,12 +894,13 @@ def expected_files(text: str) -> set[str]:
         speaks, aims = bool(SPEAKS.search(prose)), bool(TARGET.search(prose))
         after = names[-1].end() if names else len(subject)
         after = after if sure and prohibits else len(entry)
-        rest = words_of(NAME.sub(shown, entry[after:]))
+        # A listed name is a file's here even without an ending: "a.md: do not edit tools/qa_gate".
+        rest = words_of(NAME.sub(listed_or_shown, entry[after:]))
         # Whether the entry opens with a quote that is, at least in part, words.
         words = [name[0] for name in names] != [name[0] for name in whole]
         # "a.py and b.py" in one pair of quotes speaks of both files.
         spread = [written(name) for name in names if re.search(r"\s", name["quoted"] or "")]
-        words = words or not all(map(sure_one.fullmatch, spread))
+        words = words or not all(sure_one.fullmatch(name) or is_whole_path(name) for name in spread)
         if not sure or words or TARGET.search(rest) or LATER.search(rest):
             every_name = NAME.finditer(entry)
             names = [name for name in every_name if name["quoted"] or is_path(written(name))]
