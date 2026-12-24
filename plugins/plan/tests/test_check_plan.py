@@ -301,5 +301,65 @@ def test_approvals_and_scope_cuts_are_read_strictly(tmp_path: Path) -> None:
     _CONTRACT.assert_strict_approval_contract(tmp_path)
 
 
+def test_plain_words_custody_cut_from_the_verifier_is_refused(tmp_path: Path) -> None:
+    _CONTRACT.assert_plain_custody_repro_contract(tmp_path)
+
+
+def test_plain_words_custody_cut_variants_are_refused(tmp_path: Path) -> None:
+    _CONTRACT.assert_plain_custody_variants_contract(tmp_path)
+
+
+def test_plain_words_custody_cut_is_excused_only_narrowly(tmp_path: Path) -> None:
+    _CONTRACT.assert_plain_custody_excuses_are_narrow_contract(tmp_path)
+
+
+def test_custody_cuts_already_refused_stay_refused(tmp_path: Path) -> None:
+    _CONTRACT.assert_dropped_custody_cuts_contract(tmp_path)
+
+
+def test_sentences_that_cut_nothing_still_pass(tmp_path: Path) -> None:
+    _CONTRACT.assert_plain_custody_controls_contract(tmp_path)
+
+
+def test_more_plain_words_for_the_custody_cut_are_refused(tmp_path: Path) -> None:
+    _CONTRACT.assert_more_plain_custody_wordings_contract(tmp_path)
+
+
+def test_only_a_later_unit_with_the_same_work_excuses_an_interim_step(tmp_path: Path) -> None:
+    _CONTRACT.assert_a_later_unit_finishes_the_same_work_contract(tmp_path)
+
+
+def test_plain_words_custody_cut_takes_its_requirement_from_its_heading(tmp_path: Path) -> None:
+    _CONTRACT.assert_plain_custody_scope_contract(tmp_path)
+
+
+def test_a_cut_belongs_to_the_heading_a_reader_sees_above_it(tmp_path: Path) -> None:
+    _CONTRACT.assert_only_visible_headings_name_a_cut_contract(tmp_path)
+
+
+def test_only_committed_work_in_order_finishes_a_cut(tmp_path: Path) -> None:
+    _CONTRACT.assert_only_committed_work_in_order_finishes_a_cut_contract(tmp_path)
+
+
+def test_issue_text_excuses_only_a_copy_in_a_coverage_cell(tmp_path: Path) -> None:
+    _CONTRACT.assert_an_issue_excuses_only_its_own_words_contract(tmp_path)
+
+
+def test_a_handoff_needs_a_promise_that_nothing_contradicts(tmp_path: Path) -> None:
+    _CONTRACT.assert_a_handoff_needs_a_promise_contract(tmp_path)
+
+
+def test_prerequisites_are_read_in_one_way(tmp_path: Path) -> None:
+    _CONTRACT.assert_one_reading_of_prerequisites_contract(tmp_path)
+
+
+def test_an_optional_prerequisite_orders_nothing(tmp_path: Path) -> None:
+    _CONTRACT.assert_an_optional_prerequisite_orders_nothing_contract(tmp_path)
+
+
+def test_long_lines_are_read_quickly(tmp_path: Path) -> None:
+    _CONTRACT.assert_long_lines_are_read_quickly_contract(tmp_path)
+
+
 def test_plan_template_passes_once_filled_in(tmp_path: Path) -> None:
     _CONTRACT.assert_template_contract(tmp_path)
