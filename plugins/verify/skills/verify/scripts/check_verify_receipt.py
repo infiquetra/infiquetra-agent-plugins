@@ -391,10 +391,12 @@ TAG = re.compile(
 HIDDEN = re.compile(r"(?i)<!--.*?-->|~~.*?~~|<(del|s|strike)\b[^>]*>.*?</\1\s*>")
 VEIL = re.compile(r"(?i)<!--|<(?:del|s|strike)\b[^>]*>|(?P<lifts>-->|</(?:del|s|strike)\s*>)")
 
-# A quoted name may hold spaces. A bare one ends at the first.
+# A quoted name may hold spaces. A bare one ends at the first. It starts within five characters of
+# a word's start (after "**&__" at most), so a long word is searched once and not at every letter.
 NAME = re.compile(
-    r"""[*_]{0,2}(?:(?<![^\W_])(?P<quote>`+|"|')(?P<quoted>.+?)(?P=quote)"""
-    r"""|(?P<bare>[^\s`"',;()*]*(?:/|\.(?=[^\s`"',;:()*_.]))[^\s`"',;()*]*))[*_]{0,2}"""
+    r"""[*_]{0,2}(?:(?<![^\W_])(?P<quote>`{1,99}|"|')(?P<quoted>.+?)(?P=quote)"""
+    r"""|(?<![^\s`"',;()*]{6})"""
+    r"""(?P<bare>[^\s`"',;()*]*(?:/|\.(?=[^\s`"',;:()*_.]))[^\s`"',;()*]*))[*_]{0,2}"""
 )
 IS_PATH = re.compile(r"[/\\]|\.\w+$")
 LINES = re.compile(r":\d+(?:-\d+)?$")
@@ -437,9 +439,11 @@ ORDER = re.compile(
 BARE_FILE = re.compile(
     r"\S*(?i:(?:qa|eval)_gate)\S*|(?:GNUm|M|m)akefile|Dockerfile|[Jj]ustfile|LICENSE|CODEOWNERS"
 )
-# Where _this_ and __this__ start and end, but not in old_a, docs/_a_/b.py or __init__.py.
-EMPHASIS = (
-    r"(?<![\w/\\])(?<!\w[.-])(?P<opens>_+)(?=[^\s_])"
+# What GitHub does not show: the backslash of "qa\_gate" and a tag such as <em>. Then where _this_
+# and __this__ start and end, but not in old_a, docs/_a_/b.py or __init__.py.
+MARKUP = (
+    r"(?P<escape>\\)[!-/:-@\[-_{-~]|(?P<tag></?(?:em|strong|i|b|code)(?:\s[^<>]*)?>)"
+    r"|(?<![\w/\\])(?<!\w[.-])(?P<opens>_+)(?=[^\s_])"
     r"|(?<=[^\s_/\\])(?P<closes>_+)(?![\w/\\]|[.-]\w)"
 )
 A_FILE = "FILE0"  # what stands for a file's name while the words around it are read
@@ -735,10 +739,12 @@ def without_quoted_words(text: str) -> str:
     return text
 
 
-def with_asterisks(text: str, emphasis: re.Pattern[str]) -> str:
-    """A text with _this_ and __this__ as *this* and **this**, so that no name seems longer."""
+def as_shown(text: str, markup: re.Pattern[str]) -> str:
+    """A text without escapes and tags, and with _this_ as *this*, so that no name seems longer."""
     marks, opened = list(text), []
-    for found in emphasis.finditer(text):
+    for found in markup.finditer(text):
+        for place in (*range(*found.span("escape")), *range(*found.span("tag"))):
+            marks[place] = ""
         opened += range(*found.span("opens"))
         for place in range(*found.span("closes")):
             if opened:
@@ -749,7 +755,7 @@ def with_asterisks(text: str, emphasis: re.Pattern[str]) -> str:
 def spaced_names(section: list[Block]) -> tuple[re.Pattern[str], ...]:
     """Finds a name with spaces in a sentence, whole: one that an entry lists, or a sure one. The
     second pattern is for the sure ones alone. The first also finds a judge's bare name. The third
-    finds emphasis, after code and after a listed name such as "__a__", which hold none.
+    finds markup, after code and after a listed name such as "__a__", which hold none.
 
     "Do not add/remove a.py" speaks of a.py. So a name that no entry lists does not start with such
     a pair of words, and does not end with the name of a file that an entry does list.
@@ -773,11 +779,11 @@ def spaced_names(section: list[Block]) -> tuple[re.Pattern[str], ...]:
     known = rf"(?!(?:{'|'.join(sorted(ends)) or '(?!)'})(?:\.\w+)*(?![\w-]))"
     other = rf"(?!{A_WORD}(?:[/\\]{A_WORD})+\s){UNLISTED}{known}{LAST_WORD}"
     either = re.compile(
-        r"""(?i)(?<![^\W_])(?P<quote>`+|"|')(?P<quoted>.+?)(?P=quote)"""
+        r"""(?i)(?<![^\W_])(?P<quote>`{1,99}|"|')(?P<quoted>.+?)(?P=quote)"""
         rf"|(?<![\w/.\\-])(?P<name>{'|'.join([*listed, other])})(?![\w/\\-]|\.\w)"
     )
     plain = rf"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|(?<![\w/\\])(?:{'|'.join([*listed, '(?!)'])})(?!\w)"
-    return either, re.compile(other, re.IGNORECASE), re.compile(rf"(?i){plain}|{EMPHASIS}")
+    return either, re.compile(other, re.IGNORECASE), re.compile(rf"(?i){plain}|{MARKUP}")
 
 
 def link_text(match: re.Match[str]) -> str:
@@ -851,7 +857,7 @@ def expected_files(text: str) -> set[str]:
         """The entry as it reads, with quotes around each whole name that has spaces."""
         return spaced.sub(
             lambda found: f"`{found['name']}`" if found["name"] else found[0],
-            with_asterisks(without_quoted_words(entry), emphasis),
+            as_shown(without_quoted_words(entry), markup),
         )
 
     def apart(entry: str) -> str:
@@ -868,7 +874,7 @@ def expected_files(text: str) -> set[str]:
         return paths(name for name in names if is_one_name(written(name)) is not False)
 
     section = files_section(text)
-    spaced, sure_one, emphasis = spaced_names(section)
+    spaced, sure_one, markup = spaced_names(section)
     listed = {name for block in section if block.opens for name in paths(leading_names(block.text))}
     granted: list[tuple[tuple[Box, ...], set[str]]] = []
     unsure: set[str] = set()  # granted names that may be words
@@ -929,7 +935,9 @@ def expected_files(text: str) -> set[str]:
         if not sure or words or TARGET.search(rest) or LATER.search(rest):
             every_name = NAME.finditer(entry)
             names = [name for name in every_name if name["quoted"] or is_path(written(name))]
-            mentioned |= named(name for name in NAME.finditer(text) if name["quoted"]) - own
+            # Unescaped, the Windows path "rubrics\_a.md" would lose its folder, so it counts too.
+            raw = (name for name in NAME.finditer(text) if name["quoted"] or "\\" in name[0])
+            mentioned |= named(raw) - own
             banned.append((apart(entry), own))
         mentioned |= paths(names)
         if not prohibits:

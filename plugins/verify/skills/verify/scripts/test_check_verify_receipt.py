@@ -31,6 +31,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -1023,6 +1024,46 @@ class JudgeFiles(CheckerCase):
                     for section in (f"- `{path}`\n  - {note}", f"- `{path}`\n- {note}"):
                         with self.subTest(section):
                             self.assertNotIn(path, self.listed(section))
+
+    def test_a_restriction_reads_through_escapes_and_tags(self):
+        shapes = [r"qa\_gate", *(f"<{tag}>qa_gate</{tag}>" for tag in ("em", "strong", "code"))]
+        repo, base, head = self.edit("qa_gate")
+        for shape in (*shapes, r"`qa\_gate`", r"old\_qa\_gate", "`docs/<b>qa_gate</b>.md`"):
+            note = f"`docs/a.md`: do not edit {shape}"
+            work = card(236, expected=("qa_gate",))
+            snapshot = work.snapshot().replace("- `qa_gate`\n", f"- `qa_gate`\n  - {note}\n")
+            self.assertIn(f"\n  - {note}\n", snapshot)
+            work.snapshot = lambda snapshot=snapshot: snapshot
+            for mode in ("builder-pre-pr", "independent-verifier"):
+                documents = self.documents(work, repo, base, head, mode=mode)
+                audit(documents[0], touched=["qa_gate"], existing=["qa_gate"],
+                      authorized=["qa_gate"])
+                with self.subTest(note=note, mode=mode):
+                    run = self.rejects if shape in shapes else self.accepts
+                    found = run(repo, base, head, *documents)["rubricAudit"]
+                    self.assertEqual(found["unauthorizedRubricFiles"],
+                                     ["qa_gate"] if shape in shapes else [])
+        for path, shape in (
+            ("eval_gate", r"eval\_gate"), ("eval_gate", "<STRONG>eval_gate</STRONG>"),
+            ("eval_gate", "<b><i>eval_gate</i></b>"), ("eval_gate", r"<em>eval\_gate</em>"),
+            ("rubrics/my_visual.md", r"rubrics/my\_visual\.md"),
+            ("rubrics/a-b_c.md", r"_rubrics/a\-b\_c.md_"),
+            ("rubrics/visual.md", "rubrics/<code>visual</code>.md"),
+            ("rubrics/_shared.md", r"rubrics/\_shared.md"),
+            ("rubrics/_shared.md", r"rubrics\_shared.md"),  # a path on Windows
+            ("a/.claude/skills/verify/SKILL.md", r"a\.claude\skills\verify\SKILL.md"),
+        ):
+            for note in (f"`docs/a.md`: do not edit {shape}", f"Do not edit {shape}.",
+                         f"{shape} is read-only."):
+                with self.subTest(path=path, note=note):
+                    self.assertNotIn(path, self.listed(f"- `{path}`\n  - {note}"))
+
+    def test_a_long_word_is_read_in_a_moment(self):
+        for unit in ("_", "a", "`", "\\"):
+            with self.subTest(unit):
+                start = time.perf_counter()
+                self.listed(f"- `qa_gate`\n  - do not edit {unit * 8000}")
+                self.assertLess(time.perf_counter() - start, 1)
 
     def test_an_underscore_that_is_part_of_a_name_is_no_emphasis(self):
         for path, name in (("__qa_gate__", "__qa_gate__"), ("tools/__qa_gate__.py", "__qa_gate__"),
