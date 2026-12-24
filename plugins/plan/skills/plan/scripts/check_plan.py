@@ -232,7 +232,7 @@ def _unit_graph(text: str) -> tuple[dict[int, set[Path]], dict[int, set[int]], l
                 if target and not target[1]:
                     writes[unit].add(Path(target[0]))
     for number, body in bodies.items():
-        dependencies[number] = _waits_for(body)
+        dependencies[number] = _waits_for(body, number)
     return writes, dependencies, findings
 
 
@@ -1771,7 +1771,28 @@ CHOICE = re.compile(
     r"|(?:any|at least) (?:one|two|three|\d+)(?: or more)? of)\b[^;]*",
     re.IGNORECASE,
 )
-OR_FIRST = re.compile(r"\W*or\b", re.IGNORECASE)
+# "Or use Unit 1 instead" and "Alternatively, Unit 1" offer something in place of the units in
+# front of them, in a remark, in the next sentence or in the next bullet. "Otherwise the import
+# fails" offers nothing.
+OFFERS = re.compile(
+    r"\W*(?:(?:and|but|then|even|possibly) )*(?:(?:or|alternative(?:ly)?)\b"
+    r"(?! (?:later|newer|higher|above|greater|more|after|beyond|so|up)\b)"
+    r"|whichever\b(?! (?:unit )?(?:\w+ ){0,2}(?:last|later|second)\b)|either (?:one|works"
+    r"|will do)\b|(?:otherwise|else|failing (?:that|this|it)|if not|instead(?! of\b))\b"
+    r"(?=.*\b(?:units?\s*|u)\d|\W*(?:just |simply )?(?:start|begin|go|run|proceed|continue|use"
+    r"|take|reuse|build|work)\b))",
+    re.IGNORECASE,
+)
+# "Unit 1 works instead", "whichever lands first". "Storage or Unit 1" is a choice as well, but
+# "see Unit 1 or Unit 4" and "read by Unit 1 or Unit 4" are none.
+SWAPPED = re.compile(
+    r"\binstead\b(?! of\b)|\balternatives?\b|\binterchangeabl|\bsubstitut"
+    r"|\bwhichever\b(?! (?:unit )?(?:\w+ ){0,2}(?:last|later|second)\b)"
+    r"|\beither (?:one|works|will do)\b|^(?:(?!\b(?:see|cf|by|for|with|from|like|than|in"
+    r"|of)\b)[^\d])*\b(?:(?<!whether )or|alternatively|otherwise|else),? (?:\w+ ){0,4}(?:units? ?"
+    r"|u)\d",
+    re.IGNORECASE,
+)
 OR_LAST = re.compile(r"\bor\W*$", re.IGNORECASE)
 # What makes a prerequisite optional, wherever it stands in the words about it.
 _OPTIONAL_WORD = (
@@ -1788,8 +1809,9 @@ _LINK = (
 _NEGATED = (
     r"(?:(?:not|no longer|(?:is|are)n['\u2019]t)"
     r" (?:(?:yet|strictly|really|currently|an?|hard|strict) ){0,3}"
-    r"(?:required|needed|necessary|mandatory|essential|blocking|blocker|pre-?requisite"
-    r"|requirement|dependency)|no (?:hard |strict |real )?(?:pre-?requisite|dependency|blocker)"
+    r"(?:required|needed|necessary|mandatory|essential|blocking|blockers?|pre-?requisites?"
+    r"|requirements?|dependency|dependencies)"
+    r"|no (?:hard |strict |real )?(?:pre-?requisite|dependency|blocker)"
     r"|non[ -]?(?:blocking|mandatory|essential|required|gating)|unnecessary"
     r"|need(?:n['\u2019]t| not)"
     r"|(?:do|does)(?:n['\u2019]t| not) (?:block|gate)"
@@ -1797,7 +1819,7 @@ _NEGATED = (
     r"\b(?! (?:by|on)\b)"
 )
 NEGATED = re.compile(
-    rf"(?<=[\d,;:.\u2014\u2013-])\s*(?:(?:is|are) )?{_NEGATED}", re.IGNORECASE
+    rf"(?<=[\d,;:.\u2014\u2013-])\s*(?:(?:is|are|both|all|each) ){{0,2}}{_NEGATED}", re.IGNORECASE
 )
 OPTIONAL = re.compile(
     # "An optional prerequisite" and "storage, optional", but not "the optional badge".
@@ -1809,6 +1831,8 @@ OPTIONAL = re.compile(
     rf"(?=\W*(?:$|,)| (?:{_LINK}|units?|#|if|when|for|in|on|at|until|this)(?!\w))"
     rf"|\b{_NEGATED}"
     r"|\b(?:can|may|might|could) (?:\w+ )?(?:be )?(?:skip|omit|drop|ignor|defer|wait)\w*"
+    r"|\b(?:neither|none)\b[^,;]*\b(?:required|needed|necessary|mandatory|essential|blocking"
+    r"|blocks?|pre-?requisite|requirement|dependency|blocker)\b"
     r"|\bif any\b|\bpermitting\b|\b(?:in|except in) (?:the )?(?:case|event)\b"
     r"|\bprovided (?!(?:by|in|from|to|with|via|through|as|at|on|for|under|and|or)\b)[\w#]"
     # "When merged" is an order, and "when Unit 1 slips" a condition.
@@ -1817,7 +1841,8 @@ OPTIONAL = re.compile(
 )
 # "Not optional", "even if it is late" and "not required by Unit 1" leave a unit required.
 STILL_REQUIRED = re.compile(
-    r"\b(?:not|never|non|no|no longer|without|(?:is|are)n't) (?:(?:an?|merely|just|purely"
+    r"\b(?:not|never|non|no|no longer|without|(?:is|are)n't|neither|none) (?:(?:an?|merely|just"
+    r"|purely|is|are"
     rf"|strictly|truly|really|considered|any|be) ){{0,3}}(?:{_OPTIONAL_WORD}|soft)\b"
     r"|\b(?:even (?:if|when|though|where|while)|regardless|irrespective|no matter|whether or not)"
     r"\b[^,;]*"
@@ -1828,13 +1853,82 @@ STILL_REQUIRED = re.compile(
     r"|we|units?|u\d)\b))\b[^,;]*"
 )
 UNIT_NAME = re.compile(r"\b(?:units?\s*|u|#)?\d+[a-z]?\b", re.IGNORECASE)
+# Words that are about every unit in front of them: "are optional", "(both optional)".
+PLURAL = re.compile(
+    r"\b(?:are|were|both|all|each|every|they|these|those|neither|nor|none|either|can|may|might"
+    r"|could|do|need)\b"
+)
+# "Neither Unit 1 nor Unit 2 is required", up to the end of the statement.
+NEITHER = re.compile(
+    r"\bneither\b[^;.]*\bnor\b[^;.]*|\b(?:neither|none) (?:of )?(?:units?\s*|u)\d[^;.]*",
+    re.IGNORECASE,
+)
+# The units that a remark such as "not required by Units 1 and 3" is about.
+_SOME_UNITS = (
+    r"(?:(?:either|both|neither|(?:any|all|each) of) )?(?:units?\s*|u)\d{1,9}[a-z]?\b"
+    r"(?:\s*(?:,|/|&|-|\u2013|or\b|nor\b|and\b|to\b|through\b)\s*(?:(?:and|or|nor) )?"
+    r"(?:units?\s*|u)?\d{1,9}[a-z]?\b)*"
+)
+CONSUMERS = re.compile(
+    r"(?P<to>\b(?:by|for|not|nor|than|blocks?|blocking|except"
+    r"|(?:pre-?requisite|requirement|dependency|blocker)\s+(?:of|to))\s+)"
+    rf"(?P<units>{_SOME_UNITS})"
+    r"|(?P<one>\b(?:units?\s*|u)\d{1,9}[a-z]?\b)(?=\s[^.;,()\[\]]{0,60}"
+    r"\b(?:not|never|no longer|only|without|before|regardless|independent\w*|in parallel)\b)",
+    re.IGNORECASE,
+)
+SHORT_NOT = re.compile(
+    r"\b(is|are|was|were|does|do|did|has|have|need|should|would|could|ca|wo)n['\u2019]t\b"
+    r"|\bcannot\b",
+    re.IGNORECASE,
+)
+_NEEDED = (
+    r"(?:required|needed|necessary|mandatory|essential|used|read|consumed|imported|wanted|blocking"
+    r"|(?:(?:hard|strict) )?(?:pre-?requisite|requirement|dependency|blocker))"
+)
+_US = (
+    r"(?:this (?:unit|one)|us|any(?:thing|one|body)|any (?:other )?units?|any of (?:them|the units)"
+    r"|(?:all|every) (?:other )?units?)\b"
+)
+# What says that the unit with the field does not need the one it names.
+NOT_OURS = re.compile(
+    rf"\b(?:not|never|no longer)\s+(?:(?:yet|strictly|really|currently|actually|an?) ){{0,3}}"
+    rf"{_NEEDED}\s+(?:(?:by|for|of|on|in|to)\s+)?{_US}"
+    rf"|\b(?:does|do|did|will|can|need|should) not (?:block|gate|delay|hold up)\s+{_US}"
+    r"|\b(?:this unit|we)\s+(?:(?:does|do|did|is|has|have|will|would|need|can|could|may|might)\s+)?"
+    r"(?:not|never|no longer)\s+(?:(?:yet|strictly|really|currently|actually|have|to) ){0,3}"
+    r"(?:need|requir|depend|wait|us|rel|import|read|consum|block|gat)(?:e[ds]?|s|ing|y|ies|ed)?\b"
+    r"(?:\s+(?:on|upon|for|to|by)\b)?(?:\s+(?:it|them|this|that|either|both)\b)?"
+    r"|\b(?:this unit|we)\s+(?:can|could|may|might|will|would|should)\s+(?!not\b)"
+    r"[^.;,()\[\]]{0,40}?\b(?:without|before|regardless|independent\w*|in parallel|alongside)\b"
+    r"(?:\s+(?:of\s+)?(?:it|them|this|that|either|both)\b)?"
+    r"|\bthis unit (?:(?:is|runs|works|stays) )?(?:\w+ly )?independent\w*(?: (?:of|from))?",
+    re.IGNORECASE,
+)
+# The same after the units that do need it: "required by Unit 1, not Unit 3", "by Unit 1 only".
+OTHERS_ONLY = re.compile(
+    rf"[,\s]{{0,4}}\b(?:(?:(?:but|and|though) )?(?:not|nor|never|rather than|instead of|except)\s+"
+    rf"(?:(?:by|for)\s+)?{_US}|(?:only {_NEEDED}|{_NEEDED} only|only)\s+(?:by|for)\s+{_SOME_UNITS}"
+    rf"|{_NEEDED}\s+(?:by|for)\s+{_SOME_UNITS}\s+(?:only|alone)\b)",
+    re.IGNORECASE,
+)
 REMARK = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
-_OPTIONAL = "\0"  # what stands for a remark such as "(optional)" behind the unit it is about
-# "Optional:" or "Storage:" in front of the units it is about.
-LEAD_IN = re.compile(r"(?:^|[,;]|[.](?=\s))([^,;:.]{1,60}):(?=\s)")
+# What stands for a remark behind the unit it is about: "(optional)", "(both optional)" and
+# "(required)".
+_OPTIONAL, _ALL_OPTIONAL, _REQUIRED = "\0", "\1", "\2"
+# "Optional:" or "Storage:" in front of the units it is about. A label belongs to one item, so
+# it holds no "and" and no unit, except in a condition such as "If Unit 1 is late:". "Unit 1 and
+# Optional: Unit 2" requires Unit 1.
+LEAD_IN = re.compile(
+    r"(?:^|[,;&+/]|[.](?=\s)|\b(?:and|plus|then|also)\b)"
+    r"(\s*(?:only )?(?:if|when(?:ever)?|unless|while|in case|should|provided|assuming)\b"
+    r"[^,;:.]{1,60}|(?:(?!\b(?:and|plus|then|also)\b|\b(?:units?\s*|u|#)?\d)[^,;:.&+]){1,60})"
+    r":(?=\s)",
+    re.IGNORECASE,
+)
 ASIDE_CLAUSE = re.compile(
     r"\b(?:which|who|whose|while|whereas|(?:used|needed|shared|read|required|consumed) (?:by|with))"
-    r"\b[^.;\0]*",
+    r"\b[^.;\0\1]*",
     re.IGNORECASE,
 )
 AWAITED = re.compile(
@@ -1848,7 +1942,7 @@ AWAITED = re.compile(
 # "Unit 2 reads it too" says what Unit 2 does. "Unit 2 is done" says what to wait for.
 SPOKEN_OF = re.compile(
     r"\s+(?!(?:is|are|has|have)(?: been| still| always| unconditionally)?"
-    r" (?:done|complete\w*|merged|finished|landed|live|green"
+    r"(?: (?:both|all|each))? (?:done|complete\w*|merged|finished|landed|live|green"
     r"|required|mandatory))(?:is|are|was|were|has|have|had|also|may|might|can|could|would|will"
     r"|does|do|did|reads?"
     r"|writes?|uses?|needs?|runs?|shares?|touch(?:es)?|owns?|starts?|stays?|remains?|follows?"
@@ -1884,10 +1978,20 @@ GOES = re.compile(
     r"\b(?:go|lands?|moves?|falls?|shifts?|pass(?:es)?|belongs?|handed|moved|given|assigned|passed)"
     r"(?: (?:over|on|down))?\W*$"
 )
+# "To unit 3, which draws them" leaves unit 3 no saving or wiring.
+ONLY_SHOWS = re.compile(
+    r"\W*(?:\w+ly |also |then |will |can )*(?:show|display|render|preview|draw|log|print|highlight"
+    r"|visuali[sz]e|present|read|export|test|review|check|list|describe|document)(?:e?s)?\b"
+)
+# "And restores" in "saves and restores them".
+AND_ANOTHER = re.compile(r"^\W*(?:and|&|or) \w+(?= )")
 # What a sentence promises for a unit. "Wires them, in memory only" goes on behind the comma,
-# and "wires them, keep the filter in memory" does not.
+# and "wires them, keep the filter in memory" does not. The reason for the cut, as in "as Unit 3
+# owns the file", is no part of the promise.
 _PROMISE_PART = (
-    r"(?:(?!\b(?:because|since|so|while|whilst|and (?:keep|hold|leave|skip|cache))\b)"
+    r"(?:(?!\b(?:because|since|so|while|whilst|given|due to|owing to|now that|on account of"
+    r"|as(?=\W*(?:$|[.;])| (?:units? \d|the |it |they |we |another |an? (?:sibling|different"
+    r"|later) |that |this |its ))|and (?:keep|hold|leave|skip|cache))\b)"
     r"[^.;:,()\u2014\u2013])*"
 )
 PROMISE = re.compile(
@@ -1895,7 +1999,8 @@ PROMISE = re.compile(
     r"(?:(?:and|but|only|just|still|purely|solely|merely) )*(?:in|into|to|for|with|without|not"
     r"|never|no|if|unless|except|provided|assuming|depending|pending|subject|contingent"
     r"|(?:as|so) long as|optionally|ideally|hopefully|possibly|perhaps|maybe|preferably"
-    rf"|potentially)\b{_PROMISE_PART})*"
+    r"|potentially|after|once|when(?:ever)?|until|next|later|eventually|someday|at|on|during|post"
+    rf"|upon|should|as (?:an? |part\b))\b{_PROMISE_PART})*"
 )
 BREAKS_PROMISE = re.compile(
     r"\b(?:not(?! (?:before|until)\b)|never|nothing|none|(?<!with )no|except|excluding|besides"
@@ -1936,7 +2041,7 @@ ONLY_STORAGE = re.compile(
 # What a later unit does to finish the work, and when a waiting unit does it. Only the
 # `stores` verbs finish saving on their own. "Move" and "wire" need storage to go to.
 FINISHES = re.compile(
-    r"\b(?:(?P<stores>persist(?:s|ing)?|sav(?:e|es|ing))|(?P<writes>stor(?:e|es|ing)"
+    r"\b(?:(?:persist(?:s|ing)?|sav(?:e|es|ing))|(?:stor(?:e|es|ing)"
     r"|writ(?:e|es|ing))|(?:wir(?:e|es|ing)|connect(?:s|ing)?|integrat(?:e|es|ing)"
     r"|regist(?:er|ers|ering)|mount(?:s|ing)?|hook(?:s|ing)?|mov(?:e|es|ing)"
     r"|replac(?:e|es|ing)|switch(?:es|ing)?|swap(?:s|ping)?))\b"
@@ -1974,9 +2079,34 @@ FOR_TESTS = re.compile(
     r"(?:tests?|fixtures?|demo|examples?|sandbox|spike|prototype)\b"
 )
 NOT_DONE = re.compile(
-    r"\b(?:(?<!whether or )not|never|nothing|no|excluded|skipped|(?<!\ban )optional(?:ly)?"
-    r"|later(?! (?:sessions?|runs?|visits?))|someday|eventually)\b"
+    r"\b(?:(?<!whether or )not|never|nothing|(?<!with )no(?! longer\b)|excluded|skipped"
+    r"|(?<!\ban )optional(?:ly)?|later(?! (?:sessions?|runs?|visits?))|some ?day|eventually)\b"
     rf"|{FOR_TESTS.pattern}"
+)
+# "When Unit 1 slips" is a condition on the schedule, and "when Unit 1 finishes" is an order.
+_SLIPS = (
+    r"(?:slip(?:s|ped|page)?|(?:is|are|be|was|runs?|running|too) late|(?:is|are|be|was|gets?|been)"
+    r" (?:delayed|stuck|stalled|blocked)|overruns?|(?:falls?|fell|is|runs?) behind|stalls"
+    r"|miss(?:es|ed)? (?:the|its|their|our|this|a) \w+|drops? out|takes? (?:too long|longer))\b"
+)
+_UNITS_NAMED = r"(?:units?|u) ?\d+[a-z]?(?:(?:,? and|,| or| to) (?:units? ?|u)?\d+[a-z]?){0,8}"
+_UNITS_NAMED += r"(?!\w|(?:,? and|,| or| to) (?:units? ?|u)?\d)"
+_ON_SCHEDULE = (
+    r"(?<!\beven )\b(?:when(?:ever)?|where(?:ver)?|while|once|after|until|as soon as|should"
+    rf"|in (?:the )?(?:case|event)) [^,;:]{{0,60}}\b{_SLIPS}"
+    rf"|(?<!\beven )\b(?:when(?:ever)?|in (?:the )?(?:case|event)(?: that)?|should)"
+    rf" (?:(?:the|work|on|all|both) ){{0,4}}{_UNITS_NAMED} (?!(?:(?:is|are|has|have|been|finally"
+    r"|itself|already|successfully|work) ){0,4}(?:done|complet|merg|finish|land(?:s|ed)\b|free"
+    r"|releas|ready|ship(?:s|ped)\b|hand(?:s|ed)|green|live|closed|closes|in\b|through|over\b|gone"
+    r"|no longer|stop|out of the way|lets?\b|deliver|publish|provid|expos|pass|exit|exist"
+    r"|available|emit|chang|fires|notif|sends|returns|writes|saves|updates|creates|adds))"
+    rf"|\b(?:once|after|as soon as) {_UNITS_NAMED} (?:fail|is (?:cut|cancel|skip|abandon|dropp))"
+    r"|\b(?:on|upon|after|for|with|given|in (?:the )?(?:case|event) of|case of) (?:(?:an?|any"
+    r"|the) )?"
+    rf"(?:(?:{_UNITS_NAMED}|schedule|release)(?:'s)? )?(?:slip(?:page)?s?|overruns?|delays?)\b"
+    r"(?<!after a delay)(?<!with a delay)(?<!for a delay)(?<!on a delay)(?<!after the delay)"
+    r"|\bin (?:the )?(?:case|event) of [^,;:]{0,40}\b(?:units? |u)\d"
+    r"|\bonly in (?:the )?(?:case|event)\b|\bas (?:an? )?(?:contingency|plan b)\b"
 )
 # Words that leave the plan itself open: "if time permits", "where possible", "(optional)".
 # They hold for every step of their part of the sentence.
@@ -1997,7 +2127,7 @@ _LEFT_OPEN = (
     r"(?:approv\w+|agree\w*|permission|consents?|signs? ?off|go ahead|decid\w+)\b"
     r"|\b(?:if|unless|assuming|provided)(?: that)? (?:(?:the|an?|any|another|no|we|you|i)\b ?){1,2}"
     r"(?:units?|can|could|have|get|want|decide|manage|choose|still|finish|reach)\b"
-    r"|\b(?:if|unless|assuming|provided)(?: that)? (?:units?\b|u\d)"
+    r"|(?<!\beven )\b(?:if|unless|assuming|provided)(?: that)? (?:units?\b|u\d)"
     r"|\bnice to haves?\b|\bbest effort\b|\btentative(?:ly)?\b|\bspare time\b|\btime (?:is )?left\b"
     r"|\bstretch (?:goals?|items?|work|tasks?|steps?|units?|scope)\b|\bas (?:an? )?stretch\b"
     r"|(?:^\W*|[(,:\u2014\u2013] ?|\b(?:is|are|as|be|remains?|stays?) )(?:optional\b"
@@ -2006,7 +2136,11 @@ _LEFT_OPEN = (
     r"|\b(?:may|might|can|could) (?:be (?:skipp|dropp|cut|defer|omit|postpon|delay|left)\w*"
     r"|slip|wait|not (?:happen|land|ship|fit|make))\b"
     r"|\bor (?:else |otherwise |just |simply )?(?:keep|leave|skip|drop|defer|omit|postpone|accept"
-    r"|do nothing)\b"
+    rf"|do(?:es)? nothing)s?\b|{_ON_SCHEDULE}"
+)
+# Where "next release" or "after the release" ends the words about the step.
+_THEN = (
+    r"(?=\W*$|[,:;)]|\W+(?:as|because|since|so|while|given|due|and|but|then|when|if|unless|with)\b)"
 )
 LEFT_OPEN = re.compile(_LEFT_OPEN)
 TENTATIVE = re.compile(
@@ -2017,11 +2151,15 @@ TENTATIVE = re.compile(
     # "Persist it next release", but not "before the next release" or "so the next release".
     r"|(?<!before )(?<!by )(?<!so )(?<!before the )(?<!by the )(?<!so the )"
     r"\b(?:next|later|future|following|subsequent) (?:release|version|milestone|wave|quarter"
-    r"|sprint|phase|iteration|cycle|year|month|week|plan|card|issue|pr)s?(?=\W*$|[,:)])"
+    rf"|sprint|phase|iteration|cycle|year|month|week|plan|card|issue|pr)s?{_THEN}"
+    rf"|\b(?:in|for|as|during|to) (?:(?:an?|the|some) )?follow ?ups?{_THEN}"
+    rf"|(?:^\W*|[(,:] ?)(?:later|eventually|some ?day|afterwards){_THEN}"
     r"|\bin the future\b|\bnext\W*$|\bat (?:some|a later) (?:point|time|date|stage)\b"
-    r"|\b(?:in|for|until) (?:v\d[\w.]*|(?:wave|phase|release|milestone|sprint|version|cohort)"
-    r" \d\w*)(?=\W*$|[,:)])|\b(?:after|post) (?:the |this )?(?:release|go live|ga|mvp|launch)"
-    r"(?=\W*$)"
+    r"|\b(?:in|for|until|after) (?:v\d[\w.]*|(?:wave|phase|release|milestone|sprint|version"
+    rf"|cohort) \d\w*)(?: (?:is|has|ships|lands|goes)\b[^,;:]{{0,30}})?{_THEN}"
+    r"|\b(?:after|post|following|once|when) (?:(?:the|this|our|next|first|initial|current|public)"
+    r" )*(?:release|go live|ga|mvp|launch|beta)(?: (?:is|has|ships|lands|goes)\b[^,;:]{0,30})?"
+    rf"{_THEN}"
     r"|^\W*(?:post launch|after the release)\b|\bas (?:an? )?follow ?up\b"
     r"|\bwhen (?:we|you|i|someone) (?:get|can|have|reach|find)\b|(?:^\W*|[(,:] ?)(?:tbd|todo)\b"
     r"|\bnot (?:in|for|part of) (?:this|the current) (?:plan|release|unit|version|wave|phase"
@@ -2052,7 +2190,8 @@ QUALIFIES = re.compile(
     r"|skip (?:this|that|it|these|them|the step)\b|only (?:if|when)\b[^,:]*$)"
     r"|(?:(?:do|attempt|try|include|finish|drop|defer|cut|omit|postpone|delay|leave) )?(?:this|that"
     r"|it|they|these|those|them|the (?:step|work|task|handoff))\b"
-    r"|(?:only|time|if|when|as|where|not|pending|subject)\b[^,:]*$"
+    r"|(?:only|time|if|when(?:ever)?|as|where|not|pending|subject|in (?:the )?(?:case|event)|should"
+    r"|unless)\b[^,:]*$|(?:once|after|while|until|next|later|post|on|in)\b(?: [\w']+){0,6}\W*$"
     r"|(?:optional|stretch(?: \w+)?|nice to have|best effort|tentative)\W*$)"
 )
 WHOLE_UNIT = re.compile(
@@ -2116,7 +2255,7 @@ HANDLES = re.compile(rf"{FINISHES.pattern}|{_HANDLES}")
 ENDS_NAME = re.compile(
     r"in|into|on|onto|of|for|to|from|through|via|with|within|without|at|by|after|before|across"
     r"|between|during|under|over|against|until|till|than|per|off|out|up|because|since|as|so|but"
-    r"|even|whenever|wherever|whether|unless|regardless|despite"
+    r"|even|once|whenever|wherever|whether|unless|regardless|despite"
     r"|while|then|when|if|that|which|who|where|is|are|was|were|be|been|being|will|would|can|could"
     r"|may|might|must|shall|should|has|have|had|do|does|did|not|never|longer|cannot|\w+n't"
     r"|stays?|remains?|lives?|exists?|gets?|becomes?|goes|comes?|resets?|vanish(?:es)?"
@@ -2125,6 +2264,71 @@ ENDS_NAME = re.compile(
     r"|postponed|delayed|stubbed|missing|absent|disabled|incomplete|unfinished|volatile|ephemeral"
     r"|un(?:wired|saved|persisted|registered|connected|mounted|integrated|implemented)|owns?"
     r"|owned|holds|later|next|[;:(|]"
+)
+# Verbs that save nothing. Behind "and" or a comma they start a step with an object of its own:
+# "save selections and discard drafts" saves the selections only.
+_OTHER_VERB = (
+    r"(?:re|pre|un)?(?:abandon|activat|add|announc|append|apply|ask|assert|avoid|bind|build"
+    r"|calculat|cancel|choos|clean|clear|clon|collect|compar|compress|comput|convert|creat"
+    r"|deactivat|decod|decrypt|delet|deprecat|describ|deselect|destroy|detach|detect|disabl"
+    r"|discard|dismiss|dispos|drain|draw|duplicat|eject|emit|empt|enabl|encod|encrypt|eras|evict"
+    r"|expir|explain|expos|extract|fetch|fix|forget|freez|gather|generat|get|handl|hid|highlight"
+    r"|ignor|inject|inspect|invalidat|kill|let|lint|list|los|mak|map|migrat|minif|minimi[sz]|mut"
+    r"|normali[sz]|notif|overwrit|pars|paus|pick|prepar|present|prevent|prun|publish|purg"
+    r"|recalculat|recomput|recreat|redraw|refactor|refus|regenerat|reject|record|reload|remov"
+    r"|render|reopen|resiz|restor|retir|revert|rotat|saniti[sz]|send|serializ|set|show|silenc"
+    r"|simplif|strip|suppress|tell|test|throw(?: away)?|toggl|toss|transform|trash|trim"
+    r"|truncat|unload|validat|verif|visuali[sz]|warn(?: about)?|wip|treat|giv|delegat"
+    r"|assign|consider|entrust)"
+    r"(?:[bdgmnpt]?ing|e?s|e|y|ies)?"
+)
+# The same, but each can also be a noun: "save selections and filter settings".
+_VERB_OR_NOUN = (
+    r"(?:re|pre|un)?(?:archiv|audit|back up|backup|block|call|chang|check|clos|copy|count|dat"
+    r"|display|download|drag|dump|edit|export|filter|flag|focus|format|group|hash|import|index"
+    r"|label|link|lock|log|mark|merg|mov|nam|open|order|pin|post|preview|print|process|query|queu"
+    r"|rank|refresh|renam|report|request|reset|return|review|run|scan|scroll|search|select|shar"
+    r"|sort|start|stop|split|stream|sync|tag|trac|track|undo|updat|upload|view"
+    r"|zoom|hand|pass|us)(?:[bdgmnpt]?ing|e?s|e)?"
+)
+_JOINING = (
+    r"(?:[,&]|\b(?:and|or|but|plus|then)\b)\W{0,3}"
+    r"(?:(?:and|or|but|then|also|just|simply|only|instead|\w+ly) ){0,3}"
+)
+NEXT_STEP = re.compile(
+    rf"{_JOINING}(?:(?:(?:do|does|will) not )?(?:{_OTHER_VERB}|{HANDLES.pattern})\b"
+    rf"|{_VERB_OR_NOUN}(?= (?:the|an?|all|any|its|their|them|it|both|each|every|this|that|these"
+    r"|those|old|new|stale|existing)\b)|(?P<bans>not?|never|nor|none|nothing|without|except"
+    r"|excluding|instead of|rather than|maybe|perhaps|possibly|optionally|ideally|hopefully"
+    r"|eventually|later|someday)\b)(?= \w)"
+)
+VERB_OR_NOUN = re.compile(rf"{_JOINING}(?P<verb>{_VERB_OR_NOUN})(?= \w)")
+# Where a thing is only shown, or gone with the session: "save them to the preview".
+_A_PLACE = r"(?:(?:an?|the|its|their|your|our|this) )?(?:(?!(?:and|or|then)\b)\w+ ){0,2}?"
+SHOWN = re.compile(
+    rf"\b(?:to|into|onto|in|on|inside|within) {_A_PLACE}(?:previews?|clipboard|consoles?|stdout"
+    r"|terminal|screens?|display|toasts?|banners?|tooltips?|change ?log|release notes|docs"
+    r"|documentation|readme|logs?|memory|ram|session state|url bar|ui)\b"
+    r"(?! (?:files?|stor(?:e|age)|database|table|db|settings|panel's|adapter))"
+    rf"|\b(?:to|into|onto) {_A_PLACE}(?:panels?|views?|charts?|pages?|dialogs?|widgets?|canvas"
+    r"|headers?|sidebar|toolbar|status bar|window)\b(?! \w)"
+)
+# "Adds them to the chart" goes elsewhere, and "saves them to survive a restart" goes nowhere.
+ELSEWHERE = re.compile(
+    r"\b(?:(?:in|on)to|to(?! (?:survive|make|keep|ensure|avoid|prevent|finish|complete|close|let"
+    r"|allow|support|restore|be|stay|last)\b)) \w"
+)
+# The words behind a place that no longer say where a thing goes.
+NOT_THE_PLACE = re.compile(
+    r"\b(?:after|once|when|before|until|if|given|due to|owing to|now that|on account of"
+    r"|as (?=(?:units? |u)\d|the |it\b|they\b|we\b|another |an? |that |this |its ))\b"
+)
+NOT_THERE = re.compile(r"\b(?:instead of|rather than|(?<!whether or )not|no longer|without)\b")
+# "Save them and discard the drafts" does not save the drafts.
+LOSES = re.compile(
+    r"^\W*(?:(?:and|or|but|then|also|just|simply|only|instead|\w+ly) ){0,4}(?:discard|drop|skip"
+    r"|omit|delet|clear|ignor|remov|eras|purg|forget|abandon|leav|left|throw|toss|trash|reset|defer"
+    r"|postpon|exclud|los|invalidat|destroy|dispos|wip|hid)\w*\b"
 )
 # "Keep it in memory and leave the chart to Unit 3" goes on to something else.
 NEXT_CUT = re.compile(rf"\band (?={HANDLES.pattern})")
@@ -2150,7 +2354,7 @@ def _scope_cuts(
     for position, line in enumerate(lines, start=1):
         if position in unit_at:
             bodies.setdefault(unit_at[position], []).append(line)
-    ancestors = _ancestors({n: _waits_for(bodies.get(n, [])) & units.keys() for n in units})
+    ancestors = _ancestors({n: _waits_for(bodies.get(n, []), n) & units.keys() for n in units})
     findings = [
         f"unit {number} ({title}) combines earlier units, so name them under `Depends on:`"
         for number, title in units.items()
@@ -2375,6 +2579,7 @@ def _without_mentions(sentence: str) -> str:
 
 
 _Name = tuple[str, ...]
+_WHOLE = ""  # in front of a name that means nothing else than all its words
 
 
 def _stem(word: str) -> str:
@@ -2592,6 +2797,8 @@ def _is_reason(text: str, less: re.Match[str], held: re.Match[str]) -> bool:
 def _is_same(one: _Name, other: _Name) -> bool:
     """Whether two names mean the same thing: "selections" and "chart selections" do,
     "chart selections" and "legend selections" or "selection count" do not."""
+    if _WHOLE in one or _WHOLE in other:
+        return {_WHOLE, *one} == {_WHOLE, *other}
     return one[-1] == other[-1] and (
         len(one) == 1 or len(other) == 1 or bool(set(one[:-1]) & set(other[:-1]))
     )
@@ -2611,7 +2818,9 @@ def _is_harmless(
         return True
     if less.end() <= held.start():
         # "Until Unit 3 saves them in a test fixture" does not put the cut in a test.
-        between = re.split(r"\b(?:until|till|once)\b", between)[0]
+        between = re.split(
+            r"\b(?:until|till|once|and (?:leave|hand|pass|defer|give|move|postpone))\b", between
+        )[0]
     if IN_TESTS.search(between) or TESTS_DO.search(before[-80:]):
         return True
     if less[0].startswith("into") and LOADS.search(before[-80:]):
@@ -2644,8 +2853,9 @@ GIVEN_TO_UNIT = re.compile(
     r"\b(?:to|by|in|into|until|for)\s+(?:the\s+)?unit\s+(\d{1,9})\b", re.IGNORECASE
 )
 UNIT_HOLDS = re.compile(
-    r"\bunit\s+(\d{1,9})\b\s*(?:\([^()]*\))?\s*(?:owns|holds|wires|adds|finishes|integrates"
-    r"|takes|writes)\b",
+    r"\bunit\s+(\d{1,9})\b\s*(?:\([^()]*\))?\s*(?:owns|holds|wires|adds|integrates|takes|writes"
+    # "When Unit 1 finishes" gives it no work.
+    r"|finishes(?!\s*(?:$|[,.;:)]|(?:as|because|since|so|and|but|while|given)\b)))\b",
     re.IGNORECASE,
 )
 
@@ -2685,6 +2895,21 @@ def _combine_unit(
         missing = " and ".join(f"unit {number}" for number in sorted(waiting)) or "an earlier unit"
         return target, f"unit {target} ({units[target]}) does not depend on {missing}"
     return target, ""
+
+
+class Action(NamedTuple):
+    """One verb of a step with the words around it: ``near`` in front of it, ``lead`` in front of
+    it in its own clause, and ``rest`` for what it is done to. ``place`` says where that goes:
+    "storage", "shown" for a preview or a log, "other", or "" when nothing says it. ``lost`` is
+    what the sentence throws away or keeps in memory."""
+
+    near: str
+    lead: str
+    rest: str
+    place: str
+    saves: bool
+    writes: bool
+    lost: tuple[_Name, ...]
 
 
 class Work(NamedTuple):
@@ -2828,7 +3053,7 @@ def _dependency_entries(lines: list[str]) -> list[str]:
                 entry = line[bullet.end() :]
                 reverse = depth if entry.rstrip(" *_`").endswith(":") else None
                 # "One of:" and "or" make the bullets one choice.
-                if choice or OR_FIRST.match(entry) or OR_LAST.search(said[-1][-20:]):
+                if choice or OFFERS.match(entry) or OR_LAST.search(said[-1][-20:]):
                     said[-1] += f" or {entry}"
                 elif _qualifies(entry):
                     said[-1] += f"; {entry}"  # "- Unit 2" and under it "- only if time permits"
@@ -2865,36 +3090,79 @@ def _dependency_entries(lines: list[str]) -> list[str]:
     return said
 
 
-def _waits_for(lines: list[str]) -> set[int]:
-    """The units that the `Depends on:` field of one unit waits for. The lane check, the
+def _waits_for(lines: list[str], number: int) -> set[int]:
+    """The units that the `Depends on:` field of unit ``number`` waits for. The lane check, the
     Combine check and the search for finished work all read it here."""
-    return {number for entry in _dependency_entries(lines) for number in _awaited(entry)}
+    lines = [_for_this_unit(line, number) for line in lines]
+    return {
+        unit
+        for entry in _dependency_entries(lines)
+        for unit in _awaited(_for_this_unit(entry, number))
+    }
+
+
+def _for_this_unit(text: str, number: int) -> str:
+    """The text of a `Depends on:` field with what it says about the unit ``number`` itself, which
+    holds the field, in plain words: "Unit 2 (not required by Unit 3)" is optional for Unit 3,
+    and "not required by Unit 1" says nothing about it."""
+
+    def this_unit(said: re.Match[str]) -> str:
+        units = said["units"] or said["one"]
+        if number not in _listed_units(units):
+            return said[0]
+        neither = "but not " if units.lower().startswith("neither") else ""
+        return f"{neither}{said['to'] or ''}this unit"
+
+    text = SHORT_NOT.sub(lambda said: f"{(said[1] or 'can').replace('ca', 'can')} not", text)
+    text = NOT_OURS.sub(
+        lambda said: " are optional " if PLURAL.search(said[0][-5:]) or "them" in said[0]
+        else " optional ",
+        CONSUMERS.sub(this_unit, text),
+    )
+    text = OTHERS_ONLY.sub(", optional ", text)
+    return re.sub(r"(?i)\b(?:required|needed|necessary) (?:by|for) this unit\b", "required", text)
 
 
 def _is_optional(words: str) -> bool:
     """Whether words about a unit leave open that it comes first: "optional", "storage, not
     required", "is required only if time permits". A field, a lead-in, a remark in brackets and
     the clause around the unit are all read here. What follows another unit is about that one."""
-    said = STILL_REQUIRED.sub(" ", _spelled(words.replace(_OPTIONAL, " optional ")))
+    said = STILL_REQUIRED.sub(" ", _spelled(re.sub(r"[\0\1]", " optional ", words)))
     parts = re.split(r"[,;:()|/\[\]\u2014\u2013]| - ", said)
     heads = (UNIT_NAME.split(part, maxsplit=1) for part in parts)
     about = ", ".join(f"{head[0]}#" if len(head) > 1 else head[0] for head in heads)
     return any(sign.search(about) for sign in (OPTIONAL, CONDITION, LEFT_OPEN))
 
 
+def _negated(said: re.Match[str]) -> str:
+    """"Unit 2 is not required" is optional, and so are both units of "are not required"."""
+    return " are optional" if PLURAL.search(_spelled(said[0])) else " optional"
+
+
 def _remark(said: re.Match[str]) -> str:
-    """What a remark in brackets says about the unit before it: that it is optional, or one of
-    a choice. Any other remark, such as "(see Unit 1)", says nothing."""
+    """What a remark in brackets says about the units before it: that one or all of them are
+    optional, or one of a choice. Any other remark, such as "(see Unit 1)", says nothing."""
     words = said[0][1:-1]
     if _is_optional(words) or NO_ORDER.search(words):
-        return _OPTIONAL
-    other = re.search(r"^\W*or\b.*|(?<=[,;])\s*or (?:units?\s*|u)\d.*", words, re.IGNORECASE)
-    return f" {other[0]}" if other else " "
+        return _ALL_OPTIONAL if PLURAL.search(_spelled(words)) else _OPTIONAL
+    for part in re.finditer(r"^|[,;:.\u2014\u2013]| - ", words):
+        # "(status, or contract)" is no choice between units.
+        if OFFERS.match(words, part.end()) and (
+            not part.end() or UNIT_NAME.search(words, part.end())
+        ):
+            return " or unit 0"
+    if SWAPPED.search(words):
+        return " or unit 0"
+    return _REQUIRED if re.match(r"\W*(?:required|mandatory)\b", words, re.IGNORECASE) else " "
 
 
 def _lead_in(said: re.Match[str]) -> str:
-    """"Optional:" is a condition on the units behind it, and "Required:" ends one."""
-    if said[0][0] != "," and _is_optional(said[1]):
+    """"Optional:" is a condition on the units behind it, and "Required:" ends one. "Unit 1,
+    optional: the view" is about the unit in front."""
+    ahead = said[0][0] != "," or re.match(
+        r"\s*(?:units?\s*|u)?\d", said.string[said.end() : said.end() + 20], re.IGNORECASE
+    )
+    if ahead and _is_optional(said[1]):
         return "; if,"
     return ";" if re.match(r"\W*(?:required|mandatory)\b", said[1], re.IGNORECASE) else said[0]
 
@@ -2904,27 +3172,40 @@ def _qualifies(statement: str) -> bool:
     in front of it."""
     words = _spelled(statement)
     lead = QUALIFIES.match(words)
-    alone = re.match(
-        rf"\W*(?:an? |the )?(?:{_OPTIONAL_WORD}|{_ADVISED})(?=\W*$| (?:{_LINK}|if|when|unless|for"
-        r"|in|until|as|because|since)\b)",
+    # "Optional for this release", "Both are optional", "Storage, not required".
+    status = re.search(
+        r"(?:^|[,;])\W*(?:(?:but|and|though|it|they|this|that|these|those|both|all|each|is|are|also"
+        r"|still|only|just|required|needed|an?|the) )*"
+        rf"(?:(?:{_OPTIONAL_WORD}|{_ADVISED})(?=\W*(?:$|[,;])| (?:{_LINK}|here|if|when|unless|for"
+        r"|in"
+        rf"|until|as|because|since)\b)|{_NEGATED})(?!.*:.*\d)",
         words,
     )
+    about_all = re.match(r"\W*(?:neither|none)\b", words) and _is_optional(statement)
     return bool(
         (lead and (lead["sure"] or _is_optional(statement)))
-        or alone
+        or ((status or about_all) and not AWAITED.match(statement))
         or NO_ORDER.match(statement.strip())
     )
 
 
 def _whole_statements(entry: str) -> str:
-    """The entry after what is said of a whole statement: "Unit 2 or no dependency" requires
-    nothing, and "Unit 2. Only if time permits." is one statement."""
+    """The entry after what is said of a whole statement: "Unit 2 or no dependency" and "Unit 2.
+    Or Unit 1." require nothing, and "Unit 2. Only if time permits." is one statement."""
     said = re.split(r"(;|[.](?=\s))", entry)
+    before = 0  # the last statement that names a unit of its own
     for at in range(0, len(said), 2):
-        if at and _qualifies(said[at]):
-            said[at - 1 : at + 1] = ",", " if"
-        elif NO_ORDER.search(said[at]):
+        # "Unit 1 works instead" speaks of the unit in the statement before it as well.
+        swapped = SWAPPED.search(said[at]) and len(UNIT_NAME.findall(said[at]))
+        if at and (OFFERS.match(said[at]) or swapped == 1):
+            said[before] = said[at] = " - "
+        elif at and _qualifies(said[at]):
+            said[before] += ", if"
+            said[at] = " "
+        elif swapped or NO_ORDER.search(said[at]):
             said[at] = " - "
+        if UNIT_NAME.search(said[at]):
+            before = at
     return "".join(said)
 
 
@@ -2953,7 +3234,7 @@ def _awaited(entry: str) -> set[int]:
     # Whether a unit is optional is settled before any remark, label, choice or "not" goes.
     for _ in range(3):
         entry = REMARK.sub(_remark, entry)
-    entry = _whole_statements(NEGATED.sub(" optional", entry))
+    entry = _whole_statements(NEGATED.sub(_negated, NEITHER.sub(" - ", entry)))
     entry = LEAD_IN.sub(_lead_in, entry)
     joined = re.split(r"(;|[.](?=\s)|&|\+|\band\b(?!/or)|\bplus\b)", CHOICE.sub(" - ", entry))
     entry = "".join(" - " if ALTERNATIVE.search(part) else part for part in joined)
@@ -2961,15 +3242,18 @@ def _awaited(entry: str) -> set[int]:
     entry = ASIDE_CLAUSE.sub(
         lambda aside: _OPTIONAL if _is_optional(aside[0]) else " ", re.split(r"[(\[]", entry)[0]
     )
-    entry = re.sub(r"^\s*(?!units?\b|u\d)[\w /-]{1,40}:\s", "", _before_remark(entry))
+    entry = re.sub(
+        r"^\s*(?!(?:units?|u|#)?\s*\d)[\w /-]{1,40}:\s", "", _before_remark(entry), flags=re.I
+    )
     # "Unit 2, (optional)" and "Unit 2, which is optional" are about Unit 2.
-    entry = re.sub(r",\s*\0(?=\s*(?:$|[,;.]))", _OPTIONAL, entry)
+    entry = re.sub(r",\s*([\0\1])(?=\s*(?:$|[,;.]))", r"\1", entry)
     named: set[int] = set()
     settled: set[int] = set()  # by the statements before this one
     group: set[int] = set()  # the units that one "Units" speaks of
+    loose: set[int] = set()  # those of this statement that nothing is said of yet
     listing = True
     ends = previous = ""  # the marks that end a condition on the units behind it
-    pieces = re.split(r"([,;+/&\0]|[.](?=\s)|\band\b|\bplus\b)", entry)
+    pieces = re.split(r"([,;+/&\0\1]|[.](?=\s)|\band\b|\bplus\b)", entry)
     marks = ["", *pieces[1::2], ""]
     names_unit = [bool(UNIT_NAME.search(part)) for part in pieces[::2]]
     leads = [False] * len(names_unit)  # whether a unit follows in the same statement
@@ -2978,12 +3262,14 @@ def _awaited(entry: str) -> set[int]:
     for at, (mark, part, after) in enumerate(zip(marks[:-1], pieces[::2], marks[1:], strict=True)):
         if mark in (";", "."):
             settled |= named
-            named = set()
+            named, loose = set(), set()
         if mark in ends:
             ends = ""
         goes_on, previous = mark == "," and bool(previous.strip()), part
         if ends:
             continue
+        is_required = _REQUIRED in part
+        part = part.replace(_REQUIRED, " ")
         unit = AWAITED.match(part)
         lead = part[: unit.end("units")] if unit else ""
         bare = not re.search(r"\bu(?:nits?\b|\d)", lead, re.IGNORECASE)
@@ -2991,14 +3277,26 @@ def _awaited(entry: str) -> set[int]:
             unit = None
         other = None if unit else re.search(r"\bu(?:nits?\s*|(?=\d))\d+", part, re.IGNORECASE)
         about = lead or part[: other.end() if other else None]
-        if unit and (after == _OPTIONAL or _is_optional(unit["more"])):
-            # "Unit 1 (optional)" says nothing about the next unit, and "Units 1 and 2 if time
-            # permits" speaks of both.
+        marked = after in (_OPTIONAL, _ALL_OPTIONAL)
+        if unit and (marked or _is_optional(unit["more"])):
+            # "Unit 1 (optional)" says nothing about the next unit. "Units 1 and 2 if time
+            # permits" and "Unit 1 and Unit 2 are optional" speak of both.
+            if after == _ALL_OPTIONAL or (
+                not marked
+                and (
+                    PLURAL.search(_spelled(unit["more"]))
+                    # "Unit 1 and Unit 2 if time permits" can mean both. "Unit 1 and Unit 2 when
+                    # Unit 2 is included" cannot.
+                    or not (mark in ("", ",") or re.search(rf"{_OPTIONAL_WORD}|\d", unit["more"]))
+                )
+            ):
+                named -= loose
+                loose = set()
             if bare:
                 named -= group
                 group = set()
-            ends = "" if after == _OPTIONAL else ",;."
-        elif _is_optional(about) or (after == _OPTIONAL and part.strip()):
+            ends = "" if marked else ",;."
+        elif _is_optional(about) or (marked and part.strip()):
             alone = re.match(
                 rf"\W*(?:an? |the )?(?:{_OPTIONAL_WORD}|{_ADVISED})\b", part, re.IGNORECASE
             )
@@ -3020,11 +3318,14 @@ def _awaited(entry: str) -> set[int]:
             group = group if bare else set()
             group |= listed
             named |= listed
+            # "Unit 4 is required, Unit 1 and Unit 2 are optional" leaves out two.
+            sure = is_required or re.search(r"\b(?:required|mandatory|needed)\b", unit["more"])
+            loose = set() if sure else loose.union(listed)
         elif other:
             break
         elif part.strip():
             listing = False  # "2" after "Unit 1" is a unit, but not after other words
-        elif after == _OPTIONAL:
+        elif marked:
             ends = ",;."  # "(optional) Unit 2"
     return settled | named
 
@@ -3088,47 +3389,123 @@ def _work(lines: list[str], title: str, number: int) -> Iterator[Work]:
             yield from _work_in(words, before, number)
 
 
-def _work_in(words: str, before: str, number: int) -> Iterator[Work]:
-    """What one sentence of unit ``number`` says that the unit does. A ban, a question, a
-    test, a wish or another unit's work is not that. ``before`` is the sentence in front of
-    it, which "persist them" goes back to."""
-    if _is_no_work(words) or IN_TESTS_FIRST.match(words):
-        return
-    waits = bool(ONCE_FREE.search(words))
-    conditions = _on_condition(words)
-    for verb in FINISHES.finditer(words):
-        lead = words[max(0, verb.start() - _REACH) : verb.start()]
-        lead = re.split(r"[,;:(|]|\b(?:but|so|then)\b", lead)[-1]
-        rest = words[verb.end() : verb.end() + _REACH]
-        rest = re.split(r"[;:(|]|\b(?:but|so|because|since|while|which)\b", rest, maxsplit=1)[0]
-        doer = re.match(r"\W*(?:the )?(?:units? |u)(\d+)", lead)
-        nearest = bisect_left(conditions, (verb.start() + 1,)) - 1
-        if nearest >= 0 and conditions[nearest][1] > verb.start():
-            continue
-        if (
-            _is_noun(lead.split())
-            or NO_STEP.search(lead)
-            or NOT_DONE.search(rest.split(",")[0])
-            or (verb[0].endswith("ing") and re.search(r"\b(?:is|are|remains?)\b", rest))
-            or (doer and int(doer[1]) != number)
+def _step_parts(words: str) -> list[str]:
+    """The sentence, split in front of each step with a verb and an object of its own."""
+    cuts = [step.start() for step in NEXT_STEP.finditer(words) if not step["bans"]]
+    return [words[start:end] for start, end in zip([0, *cuts], [*cuts, None], strict=True)]
+
+
+def _until_next_step(rest: str) -> str:
+    """The words behind a verb up to the next verb with an object of its own: "selections" in
+    "selections and discard drafts". "Save and restore selections" has one object for both."""
+    for step in NEXT_STEP.finditer(rest):
+        before = rest[: step.start()]
+        if not (
+            re.match(r" (?:it|them|those|these|both|this|that|everything)\b", before)
+            or _names(NAME_TOKEN.findall(before), after_verb=True)
         ):
             continue
-        said = NAME_TOKEN.findall(rest)
-        names = _names(said, after_verb=True)
+        # "Selections, not drafts" ends there, and "selections and not to disk" does not.
+        if not step["bans"] or _names(NAME_TOKEN.findall(rest[step.end() :]), after_verb=True):
+            return before
+    return rest
+
+
+def _objects(rest: str) -> list[_Name]:
+    """The things that the words behind a verb name. In "selections and filter drafts", "filter"
+    can be a verb, so the second name means the filter drafts and no other ones."""
+    names = _names(NAME_TOKEN.findall(rest), after_verb=True)
+    verbs = {_stem(said["verb"]) for said in VERB_OR_NOUN.finditer(rest)}
+    return [
+        (_WHOLE, *name) if at and len(name) > 1 and name[0] in verbs else name
+        for at, name in enumerate(names)
+    ]
+
+
+def _place(rest: str) -> str:
+    """The ``place`` of an `Action` with this ``rest``."""
+    where = NOT_THE_PLACE.split(rest, maxsplit=1)[0]
+    where = NOT_THERE.split(where, maxsplit=1)[0]
+    if TO_STORAGE.search(SHOWN.sub(" ", where)):
+        return "storage"
+    return "shown" if SHOWN.search(where) else "other" if ELSEWHERE.search(where) else ""
+
+
+def _actions(words: str, verbs: re.Pattern[str]) -> Iterator[Action]:
+    """What a sentence does with one of the verbs. A ban, a question, a test, a wish, a condition
+    and a later release do nothing. A unit's own steps and the
+    promise "until Unit 3 saves them" are both read here."""
+    if NO_SCOPE.search(words) or IN_TESTS_FIRST.match(words):
+        return
+    parts = _step_parts(words)
+    if _is_no_work(words):
+        # "Save selections and leave drafts in memory" saves the selections.
+        held = [name for part in parts if _is_no_work(part) for name in _about(part)]
+        # "Keep the state in memory" can be about the selections too.
+        weak = any(WEAK_NOUN.fullmatch(word) for name in held for word in name)
+        if len(parts) > 1 and held and not weak and not _on_condition(words):
+            for part in parts:
+                for action in () if _is_no_work(part) else _actions(part, verbs):
+                    yield action._replace(lost=(*action.lost, *held))
+        return
+    lost = [
+        name
+        for part in parts
+        for verb in LOSES.finditer(part)
+        for name in _names(NAME_TOKEN.findall(part[verb.end() :]), after_verb=True)
+    ]
+    conditions = _on_condition(words)
+    for verb in verbs.finditer(words):
+        near = words[max(0, verb.start() - _REACH) : verb.start()]
+        lead = re.split(r"[,;:(|]|\b(?:but|so|then)\b", near)[-1]
+        rest = words[verb.end() : verb.end() + _REACH]
+        rest = re.split(r"[;:(|]|\b(?:but|so|because|since|while|which)\b", rest, maxsplit=1)[0]
+        rest = _until_next_step(rest)
+        nearest = bisect_left(conditions, (verb.start() + 1,)) - 1
+        if (
+            (nearest >= 0 and conditions[nearest][1] > verb.start())
+            or _is_noun(lead.split())
+            or NO_STEP.search(lead)
+            or NOT_DONE.search(rest.split(",")[0])
+            or re.search(r"\b(?:later|eventually|some ?day|separately)\W*$", rest)
+            or (verb[0].endswith("ing") and re.search(r"\b(?:is|are|remains?)\b", rest))
+        ):
+            continue
+        spoken = re.match(r" (?:it|them|those|these|both|all|everything)\b", rest)
+        saves, writes = (bool(re.match(stem, verb[0])) for stem in ("persist|sav", "stor|writ"))
+        yield Action(near, lead, rest, _place(rest), saves, writes, tuple(lost if spoken else ()))
+
+
+def _work_in(words: str, before: str, number: int) -> Iterator[Work]:
+    """What one sentence of unit ``number`` says that the unit does. Another unit's work is not
+    that. ``before`` is the sentence in front of it, which "persist them" goes back to."""
+    waits = bool(ONCE_FREE.search(words))
+    for action in _actions(words, FINISHES):
+        rest = action.rest
+        doer = re.match(r"\W*(?:the )?(?:units? |u)(\d+)", action.lead)
+        if doer and int(doer[1]) != number:
+            continue
+        names = _objects(rest)
         if not names and re.match(r" (?:it|them|those|these|both)\b", rest):
-            near = words[max(0, verb.start() - _REACH) : verb.start()]
-            said_before = [*reversed(CLAUSE_PART.split(near)), *CLAUSE_PART.split(before[:600])]
+            above = CLAUSE_PART.split(before[:600])
             # "After Unit 1 lands, persist it" does not persist the landing.
-            told = (part for part in said_before if not ONCE_FREE.search(part))
+            told = (
+                part
+                for part in (*reversed(CLAUSE_PART.split(action.near)), *above)
+                if not ONCE_FREE.search(part)
+            )
             names = next(filter(None, map(_about, told)), [])
         elif not names:
-            names = _names(NAME_TOKEN.findall(re.split(r"\band\b", lead)[-1]))
+            names = _names(NAME_TOKEN.findall(re.split(r"\band\b", action.lead)[-1]))
         chosen = CHOSEN.match(rest) or CHOSEN_AFTER.match(rest)
         what = _names(chosen["what"].split()) if chosen else []
-        storing = bool(verb["stores"] or TO_STORAGE.search(rest))
-        wiring = not (verb["stores"] or verb["writes"])
+        storing = action.place == "storage" or (action.saves and action.place != "shown")
+        wiring = not (action.saves or action.writes)
+        if action.place == "shown" and not wiring:
+            continue
         for name in dict.fromkeys(names):
-            yield Work(name, storing, wiring, waits)
+            if not any(_is_same(name, other) for other in action.lost):
+                yield Work(name, storing, wiring, waits)
         if chosen and what:
             yield Work((*what[0], _stem(chosen["how"])), storing, wiring, waits, chosen=True)
 
@@ -3207,16 +3584,15 @@ def _broken_promise(
     missing = {name for name, _kind in left_out}
     words = _spelled(sentence)
     said = rf"\bunit {target}\b(?: \([^()]*\))? "
-    promises = re.finditer(
-        rf"{said}(?:(?:owns|holds) [^.;:]{{0,80}}?\band )?(?:{_ADVERBS}|will |then ){_DELIVERS}"
-        r"(?P<what>[^.;:]{0,120})",
+    promised = re.findall(
+        rf"{said}(?:(?:owns|holds) [^.;:]{{0,80}}?\band )?((?:{_ADVERBS}|will |then ){_DELIVERS}"
+        r"[^.;:]{0,120})",
         words,
     )
-    promised = [what for each in promises if (what := _promised(each["what"])) is not None]
     others = HELD_ELSEWHERE.sub(" ", words)
 
     def is_handed_over(names: set[_Name], kinds: set[str]) -> bool:
-        return any(_is_that_work(what, names) for what in promised) or _hands_over(
+        return any(_keeps(f" {action}", names, kinds) for action in promised) or _hands_over(
             others, target, names, kinds
         )
 
@@ -3238,7 +3614,7 @@ def _is_that_work(what: str, missing: set[_Name]) -> bool:
     """Whether the words after "unit 3 wires" mean the missing work: "it", its name or nothing.
     In "all screenshots" and "the storage docs" another name says what the words are about."""
     clause = re.sub(r"\b(?:rest of|remaining|missing|outstanding) ", "", CLAUSE_PART.split(what)[0])
-    names = _names(NAME_TOKEN.findall(clause))
+    names = _objects(clause)
     if any(_is_same(name, other) for name in names for other in missing):
         return True
     spoken = not clause.strip(" .") or SPOKEN_WORK.search(clause)
@@ -3253,59 +3629,98 @@ def _is_no_work(words: str) -> bool:
 
 
 def _promised(words: str) -> str | None:
-    """The words behind "unit 3" that belong to what is promised for it. None when they keep the
-    work in memory, in a test or on a condition, or leave a part of it out."""
+    """The words behind "unit 3" that belong to what is promised for it. None when they put it
+    in a test, on a condition or after the release, or leave a part of it out."""
     found = PROMISE.match(words)
     said = found[0] if found else ""
-    signs = (BREAKS_PROMISE, FOR_TESTS, CONDITION)
-    return None if _is_no_work(said) or any(sign.search(said) for sign in signs) else said
+    if BREAKS_PROMISE.search(said) or FOR_TESTS.search(said) or _on_condition(said):
+        return None
+    return said
+
+
+def _keeps(behind: str, missing: set[_Name], kinds: set[str]) -> bool:
+    """Whether the words behind "unit 3" promise the missing work, as "saves it" does. They are
+    held to the rules for that unit's own step, only "wires it" need not say where to."""
+    said = _promised(behind)
+    if said is None:
+        return False
+    before = BEFORE_VERB.match(said)
+    for action in _actions(said[before.end() :] if before else said, HANDED):
+        left = {name for name in missing if not any(_is_same(name, it) for it in action.lost)}
+        stored = action.place in ("storage", "") or (action.saves and action.place == "other")
+        done = {
+            "storing": stored,
+            "wiring": not action.saves or FITS["wiring"].search(action.rest),
+        }
+        if (
+            (missing and not left)
+            or (action.place == "shown" and kinds != {"wiring"})
+            or not all(done.get(kind, True) for kind in kinds)
+        ):
+            continue
+        # "It" is the missing work only behind the first verb: "saves a screenshot and stores
+        # it" goes on about the screenshot.
+        names = _objects(action.rest)
+        if not action.near:
+            # "Saves and restores them" does both to them.
+            what = AND_ANOTHER.sub("", action.rest)
+            if _is_that_work(what, left) or _is_missing(names, what, left, kinds):
+                return True
+        elif names and _is_missing(names, "", left, kinds):
+            return True
+    return False
+
+
+def _is_missing(names: list[_Name], what: str, missing: set[_Name], kinds: set[str]) -> bool:
+    """Whether the names, or "the shared file" and "the registry entry", are the missing work."""
+    if any(_is_same(name, other) for name in names for other in missing):
+        return True
+    return all(FITS["wiring"].search(" ".join(name)) for name in names) and any(
+        (TO_STORAGE if kind == "storing" else FITS["wiring"]).search(what) for kind in kinds
+    )
 
 
 def _hands_over(words: str, target: int, missing: set[_Name], kinds: set[str]) -> bool:
     """Whether the sentence leaves the missing work to the unit: "deferred to unit 3", "until unit
     3 has saved it", "wired by unit 3". Another action or thing, as in "until unit 3 saves a
     screenshot" or "the changelog goes to unit 3", hands over nothing."""
-
-    def is_missing(names: list[_Name], what: str) -> bool:
-        """Whether the names, or "the shared file" and "the registry entry", are that work."""
-        if any(_is_same(name, other) for name in names for other in missing):
-            return True
-        return all(FITS["wiring"].search(" ".join(name)) for name in names) and any(
-            (TO_STORAGE if kind == "storing" else FITS["wiring"]).search(what) for kind in kinds
-        )
-
     for given in re.finditer(rf"\b(to|by|in|into|until|for) (?:the )?unit {target}\b", words):
         behind = re.sub(r"^ \([^()]*\)", "", words[given.end() : given.end() + _REACH])
         rest = CLAUSE_PART.split(behind)[0].rstrip(" .")
         if rest and given[1] in ("until", "for"):
-            if _promised(behind) is None:
-                continue
-            before = BEFORE_VERB.match(rest)
-            for verb in HANDED.finditer(rest):
-                what = rest[verb.end() :]
-                # "It" is the missing work only behind the first verb: "saves a screenshot and
-                # stores it" goes on about the screenshot.
-                names = _names(NAME_TOKEN.findall(what))
-                if before and before.end() == verb.start():
-                    if _is_that_work(what, missing) or is_missing(names, what):
-                        return True
-                elif names and is_missing(names, ""):
-                    return True
+            if _keeps(behind, missing, kinds):
+                return True
         elif not re.match(r" (?:owns|holds|has)\b", rest):
             lead = TRANSFER_PART.split(words[max(0, given.start() - _REACH) : given.start()])[-1]
-            if given[1] == "by" and not re.search(rf"{HANDED.pattern} $", lead):
+            if given[1] == "by" and not re.search(
+                rf"{HANDED.pattern}(?: (?:to|in|into|on) [\w ]{{1,60}})? $", lead
+            ):
                 continue
             # "Saved in memory by unit 3" and "to unit 3, in memory only" finish nothing. "Keep it
             # in memory and leave persistence to unit 3" has the cut in front of the handoff.
             *cut, handed = re.split(r"\band\b", lead)
-            if (cut or given[1] == "by") and any(
+            is_cut = any(
                 less.lastgroup in ("memory", "plain") for less in LESS_DELIVERED.finditer(handed)
+            )
+            if is_cut and (cut or given[1] == "by"):
+                continue
+            # "To unit 3, which adds them to the preview" says what the unit does with them.
+            goes_on = re.match(r"\W*(?:which|that|who|where it|to|so it can)\b(.*)", behind)
+            later = goes_on[1] if goes_on else re.split(r"\band\b", behind)[0]
+            later = _promised(re.sub(r"^\W*for\b", " to", later))
+            if (
+                later is None
+                or _is_no_work(later)
+                or LOSES.match(later)
+                or ONLY_SHOWS.match(later)
+                or (
+                    kinds != {"wiring"}
+                    and "shown" in (_place(later), _place("" if is_cut else handed))
+                )
             ):
                 continue
-            if _promised(re.split(r"\band\b", behind, maxsplit=1)[0]) is None:
-                continue
             about = _about(GOES.sub("", lead))
-            if SPOKEN_NAMES.issuperset(about) or is_missing(about, lead):
+            if SPOKEN_NAMES.issuperset(about) or _is_missing(about, lead, missing, kinds):
                 return True
     return False
 

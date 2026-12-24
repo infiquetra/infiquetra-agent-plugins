@@ -1176,6 +1176,56 @@ MORE_LATER_UNITS = (
     (f"Unit 1\n\n{OUT}##### Storage\n\n- Depends on: Unit 2\n\n#### Work", "Save selections.", False),
     ("Unit 1\n- **Notes:**\n  - Depends on: Unit 2", "Persist the selections.", False),
     (f"Unit 1\n\n{OUT}- Sync.\n\n#### Work\n\n- Depends on: Unit 2", "Save selections.", True),
+    # A slip of the schedule is a condition. The end of another unit and a click are not.
+    ("Unit 2", "Persist the selections only when Unit 1 slips.", False),
+    ("Unit 2", "Persist the selections only in case Unit 1 slips.", False),
+    ("Unit 2", "Persist the selections when Unit 1 is delayed.", False),
+    ("Unit 2", "Persist the selections in case Unit 1 misses its date.", False),
+    ("Unit 2", "When Unit 1 fails, persist the selections.", False),
+    ("Unit 2", "Persist the selections once the schedule slips.", False),
+    ("Unit 2", "Unit 3 persists the selections or skips the work.", False),
+    ("Unit 2", "Persist the selections. Only in case Unit 1 slips.", False),
+    ("Unit 2", "Persist the selections when the user clicks Save.", True),
+    ("Unit 2", "Persist the selections when Unit 1 finishes.", True),
+    ("Unit 2", "Persist the selections when Units 1 and 2 are done.", True),
+    ("Unit 2", "Persist the selections even if Unit 1 slips.", True),
+    ("Unit 2", "Persist the selections in case the app crashes.", True),
+    # The reason behind it does not hide that a step comes after the release.
+    ("Unit 2", "Persist the selections after the release because Unit 1 owns the file.", False),
+    ("Unit 2", "Persist the selections next release, as Unit 1 owns the file.", False),
+    ("Unit 2", "Persist the selections in a follow-up and add a badge.", False),
+    # A preview, a log and the clipboard store nothing.
+    ("Unit 2", "Save the selections to the preview.", False),
+    ("Unit 2", "Write the selections to the debug log.", False),
+    ("Unit 2", "Save the selections to the clipboard.", False),
+    ("Unit 2", "Save the selections to disk and to the preview.", True),
+    ("Unit 2", "Save the selections to disk instead of the preview.", True),
+    ("Unit 2", "Persist the selections instead of keeping them only in memory.", True),
+)
+# Steps for a cut that leaves out both the selections and the drafts.
+PAIR_STEPS = (
+    # Another verb behind "and" has an object of its own.
+    ("Save selections and discard drafts.", False),
+    ("Save selections and drop the drafts.", False),
+    ("Save selections, skip drafts.", False),
+    ("Save selections and then omit drafts.", False),
+    ("Save selections and delete drafts.", False),
+    ("Save selections but clear drafts.", False),
+    ("Save selections and ignore drafts.", False),
+    ("Save selections and defer drafts.", False),
+    ("Save selections and leave drafts in memory.", False),
+    ("Save selections and display drafts.", False),
+    ("Save selections, not drafts.", False),
+    ("Save selections, drafts later.", False),
+    ("Save selections and drafts, and keep the drafts in memory.", False),
+    ("Load selections and drafts. Save them and discard the drafts.", False),
+    # Two verbs can share an object, and so can two objects a verb.
+    ("Save selections and drafts.", True),
+    ("Load selections and drafts. Save them.", True),
+    ("Save and restore selections and drafts.", True),
+    ("Save selections, then persist drafts.", True),
+    ("Save selections, clear the lock, and save drafts.", True),
+    ("Save selections and drafts, and discard stale locks.", True),
 )
 LABELLED_CUT = "Known limit: selections are volatile."
 # Notes with a cut in them, and whether the approval of R2 covers it.
@@ -1290,6 +1340,11 @@ def assert_only_committed_work_in_order_finishes_a_cut_contract(root: Path) -> N
 
     for depends, step, finished in MORE_LATER_UNITS:
         run(INTERIM, depends, step, finished)
+    for step, finished in PAIR_STEPS:
+        run(INTERIM.replace("selections", "selections and drafts"), "Unit 2", step, finished)
+    deferred = "Postpone the selections because Unit 1 owns the shared file."
+    run(deferred, "Unit 2", "Save the selections.", True)
+    run(deferred, "Unit 2", "Save the selections to the preview.", False)
     filters = INTERIM.replace("selections", "filter selections")
     run(filters, "Unit 2", "Persist the selected filters to the shared file.", True)
     run(filters, "Unit 2", "Save the selected screenshot to disk.", False)
@@ -1336,6 +1391,7 @@ COMBINE_LINES = (
 )
 PROMISED = "Keep selections in memory until Unit 3 wires them, as Unit 3 owns the shared file."
 OWNED = "Skip persistence because Unit 3 owns the shared file."
+BOTH_PROMISED = PROMISED.replace("selections", "selections and drafts")
 # What unit 2 says of a Combine unit that only lists files, and whether that hands work over.
 HANDOFFS = (
     (PROMISED, True),
@@ -1389,6 +1445,54 @@ HANDOFFS = (
     # Everything that is left out has to be promised.
     (PROMISED.replace("selections", "selections and drafts"), True),
     (PROMISED.replace("selections", "selections and drafts").replace("them", "the drafts"), False),
+    # The promise is read by the rules for a step of the unit: where the data goes, ...
+    (PROMISED.replace("wires them", "adds selections to the preview"), False),
+    (PROMISED.replace("wires them", "adds them to the clipboard"), False),
+    (PROMISED.replace("wires them", "saves them to the screen"), False),
+    (PROMISED.replace("wires them", "writes the selections to the debug log"), False),
+    (PROMISED.replace("wires them", "connects them to the chart"), False),
+    (PROMISED.replace("wires them", "adds selections to the shared file"), True),
+    (PROMISED.replace("wires them", "persists selections"), True),
+    (PROMISED.replace("wires them", "saves them to disk and shows a preview"), True),
+    # ... when it does, ...
+    (PROMISED.replace("wires them", "saves them after the release"), False),
+    (PROMISED.replace("wires them", "saves them next release"), False),
+    (PROMISED.replace("wires them", "saves them in a follow-up"), False),
+    (PROMISED.replace("wires them", "saves them, once the release ships"), False),
+    (PROMISED.replace("wires them", "saves them later"), False),
+    (PROMISED.replace("wires them", "saves them before the release"), True),
+    # ... on what condition, ...
+    (PROMISED.replace("wires them", "saves them when Unit 1 is late"), False),
+    (PROMISED.replace("wires them", "saves them in case Unit 1 slips"), False),
+    (PROMISED.replace("wires them", "saves them only when Unit 1 slips"), False),
+    (PROMISED.replace("wires them", "saves them or skips the work"), False),
+    (PROMISED.replace("wires them", "saves them when Unit 1 finishes"), True),
+    (PROMISED.replace("wires them", "saves them when the user clicks Save"), True),
+    # ... and what each verb is done to.
+    (BOTH_PROMISED.replace("wires them", "saves the selections and discards drafts"), False),
+    (BOTH_PROMISED.replace("wires them", "saves the selections and leaves drafts in memory"),
+     False),
+    (BOTH_PROMISED.replace("wires them", "saves the selections and displays drafts"), False),
+    (BOTH_PROMISED.replace("wires them", "saves them and discards the drafts"), False),
+    (BOTH_PROMISED.replace("wires them", "saves the selections and the drafts"), True),
+    (BOTH_PROMISED.replace("wires them", "saves and restores them"), True),
+    # The reason for the cut needs no comma in front of it.
+    (PROMISED.replace("wires them, as", "adds them to the preview as"), False),
+    (PROMISED.replace("wires them, as", "saves them after the release as"), False),
+    (PROMISED.replace("wires them, as", "saves them as"), True),
+    ("Keep selections in memory until Unit 3 saves them as Unit 3 owns the file, and no other "
+     "unit may edit it.", True),
+    # What the unit does with the work can also stand behind it.
+    (PROMISED.replace("until Unit 3 wires them", "and leave persistence to Unit 3"), True),
+    (PROMISED.replace("until Unit 3 wires them", "and leave persistence to Unit 3 later"), False),
+    (PROMISED.replace("until Unit 3 wires them", "and leave persistence to Unit 3 for its tests"),
+     False),
+    (PROMISED.replace("until Unit 3 wires them", "until they are saved by Unit 3 in a sandbox"),
+     False),
+    (PROMISED.replace("until Unit 3 wires them",
+                      "and hand them to Unit 3, which adds them to the preview"), False),
+    (PROMISED.replace("until Unit 3 wires them", "and hand them to Unit 3, which saves them"),
+     True),
 )
 
 
@@ -1543,6 +1647,49 @@ PREREQUISITES = (
     ("Unit 2 (storage)", True),
     ("Unit 2 (storage, not optional)", True),
     ("Unit 1 (storage, optional), Unit 2", True),
+    # One remark or verb can be about the whole list.
+    ("Unit 2 and Unit 1 are both optional", False),
+    ("Unit 2 and Unit 1 (both optional)", False),
+    ("Unit 2 and Unit 1 are not required", False),
+    ("Unit 1 and Unit 2 are not required", False),
+    ("Neither Unit 1 nor Unit 2 is required", False),
+    ("Neither Unit 1 nor Unit 4 is required; Unit 2", True),
+    ("Unit 1, Unit 2 (all optional)", False),
+    ("Unit 1 and Unit 2 are optional; Unit 4", False),
+    ("Unit 2 and Unit 1 if time permits", False),
+    ("Units 2, 1 if time permits", False),
+    ("Unit 1 is optional; Unit 2", True),
+    ("Unit 1 and Unit 4 are optional; Unit 2 is required", True),
+    ("Unit 2 and Unit 1 (both required)", True),
+    ("Unit 1 (optional) and Unit 2", True),
+    # An alternative can stand in the remark or in the next sentence.
+    ("Unit 2 (storage, or use Unit 1 instead)", False),
+    ("Unit 2 [storage, or Unit 1]", False),
+    ("Unit 2. Or Unit 1.", False),
+    ("Unit 2. Alternatively, Unit 1.", False),
+    ("Unit 2. Or, if late, Unit 1.", False),
+    ("Unit 1; Unit 2. Or Unit 4.", False),
+    ("Unit 2; Unit 1. Or Unit 4.", True),
+    ("Unit 2 (required, whether or not Unit 1 lands)", True),
+    ("Unit 1 and Unit 2, whichever lands last", True),
+    # A label is about the units behind it and no others.
+    ("Unit 1 and Optional: Unit 2", False),
+    ("Unit 1, Optional: Unit 2", False),
+    ("Unit 1; Optional: Unit 2", False),
+    ("Unit 2 and Optional: Unit 1", True),
+    ("Unit 2 and also Optional: Unit 1", True),
+    ("Unit 2, Optional: Unit 1", True),
+    ("If Unit 1 is late: Unit 2", False),
+    # "Not required by Unit 3" is about the unit that holds the field, which is Unit 3.
+    ("Unit 2 (not required by Unit 3)", False),
+    ("Unit 2 (not needed by Unit 3)", False),
+    ("Unit 2 (optional for Unit 3)", False),
+    ("Unit 2 (required by Unit 1, not Unit 3)", False),
+    ("Unit 2 (not required here)", False),
+    ("Unit 3 does not need Unit 2", False),
+    ("Unit 2 (not required by Unit 1)", True),
+    ("Unit 2 (required by Unit 3, not Unit 1)", True),
+    ("Unit 2 (required by Units 1 and 3)", True),
 )
 
 
@@ -1579,6 +1726,8 @@ def assert_long_lines_are_read_quickly_contract(root: Path) -> None:
         "keep selections in memory because unit 1 owns the file. ",
         "keep it in memory until unit 3 owns the file, ",
         "until unit 3 saves this screenshot, ",
+        "and then also just ",
+        "until unit 3 saves a and discards b, ",
     )
     notes = "".join(f"- **Notes:** {shape * (100_000 // len(shape))}\n" for shape in shapes)
     problems: list[str] = []
@@ -1588,6 +1737,7 @@ def assert_long_lines_are_read_quickly_contract(root: Path) -> None:
     depends = "".join(
         f"- **Depends on:** {shape * (50_000 // len(shape))}\n"
         for shape in ("1, ", "or no ", "only if ", "(storage, optional) ", "unit 2 is required if ")
+        + ("in case ", ", ", "for a delay ", "unit 1 is not required by unit 3, ")
     )
     owners = "".join(f"until unit {number} owns the file, " for number in range(1, 3000))
     units = f"{UNITS}- **Notes:** {owners}\n\n### 3. Save\n\n{depends}"
