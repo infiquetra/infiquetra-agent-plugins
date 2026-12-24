@@ -43,10 +43,10 @@ python3 plugins/verify/skills/verify/scripts/check_verify_receipt.py --repo <rep
 
 That path is for a checkout of the plugin catalog. In an installed copy, the script is `scripts/check_verify_receipt.py` beside this file. If the change edits this skill, use the base commit's copy where there is one.
 
-- `playbooks` lists each nested playbook that covers a changed path, from the repository root down. They are the files at `<folder>/.claude/skills/verify/SKILL.md` and `<folder>/.agents/skills/verify/SKILL.md`. The receipt's `nestedVerifySkillsFound` names the same files.
+- `playbooks` lists each nested playbook that covers a changed path, from the repository root down: the files at `<folder>/.claude/skills/verify/SKILL.md` and `<folder>/.agents/skills/verify/SKILL.md`. Each has a `path`, a `target` and a `sha256`. Report the `path`, as in the receipt's `nestedVerifySkillsFound`. Read the `target`, which is the real file when the path leads through a link.
 - `rubricAudit` lists the verify skills, rubrics, QA gates and eval gates that the change touched.
 
-Read each playbook as it stood at the base commit, with `git show <base-commit>:<path>`. The branch's own copy may have been made easier to pass. Follow every playbook you find.
+Read each playbook as it stood at the base commit, with `git show <base-commit>:<target>`, and check that the SHA-256 digest of that output is the `sha256` you were given. The branch's own copy may have been made easier to pass. Follow every playbook you find.
 
 Never edit, weaken or skip a verify skill, rubric or gate to make a change pass. If one of them is wrong or blocks you, stop and escalate. A change to one is allowed only when the issue's "Files expected to change" section names that file. No flag allows it.
 
