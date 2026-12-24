@@ -333,6 +333,26 @@ def test_plain_words_custody_cut_takes_its_requirement_from_its_heading(tmp_path
     _CONTRACT.assert_plain_custody_scope_contract(tmp_path)
 
 
+def test_a_cut_belongs_to_the_heading_a_reader_sees_above_it(tmp_path: Path) -> None:
+    _CONTRACT.assert_only_visible_headings_name_a_cut_contract(tmp_path)
+
+
+def test_only_committed_work_in_order_finishes_a_cut(tmp_path: Path) -> None:
+    _CONTRACT.assert_only_committed_work_in_order_finishes_a_cut_contract(tmp_path)
+
+
+def test_issue_text_excuses_only_a_copy_in_a_coverage_cell(tmp_path: Path) -> None:
+    _CONTRACT.assert_an_issue_excuses_only_its_own_words_contract(tmp_path)
+
+
+def test_a_handoff_needs_a_promise_that_nothing_contradicts(tmp_path: Path) -> None:
+    _CONTRACT.assert_a_handoff_needs_a_promise_contract(tmp_path)
+
+
+def test_prerequisites_are_read_in_one_way(tmp_path: Path) -> None:
+    _CONTRACT.assert_one_reading_of_prerequisites_contract(tmp_path)
+
+
 def test_long_lines_are_read_quickly(tmp_path: Path) -> None:
     _CONTRACT.assert_long_lines_are_read_quickly_contract(tmp_path)
 

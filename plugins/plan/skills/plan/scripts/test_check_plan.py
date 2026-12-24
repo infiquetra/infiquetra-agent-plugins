@@ -14,6 +14,7 @@ refusal with an accepted plan that differs only in the thing under test.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import subprocess
@@ -21,6 +22,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 CHECK_PLAN = Path(__file__).resolve().parent / "check_plan.py"
 SKILL = CHECK_PLAN.parents[1] / "SKILL.md"
@@ -1124,6 +1126,241 @@ def assert_plain_custody_scope_contract(root: Path) -> None:
     _report(problems)
 
 
+OUT = "#### Out of scope\n\n"
+# The same question about text that is easily read as a step or as a prerequisite.
+MORE_LATER_UNITS = (
+    # What the selected thing is stays part of its name.
+    ("Unit 2", "Save the selected screenshot to disk.", False),
+    ("Unit 2", "Save the screenshot selected by the user to disk.", False),
+    # Work that may not happen, or not in this delivery.
+    ("Unit 2", "Persist the selections if time permits.", False),
+    ("Unit 2", "If time permits, persist the selections.", False),
+    ("Unit 2", "Persist the selections. Only if time permits.", False),
+    ("Unit 2", "Persist the selections next release.", False),
+    ("Unit 2", "Persist the selections (not in this plan).", False),
+    ("Unit 2", "Stretch goal: persist the selections.", False),
+    ("Unit 2", "If time permits:\n  - Persist the selections.", False),
+    ("Unit 2", "Persist the selections, and show an error if the write fails.", True),
+    ("Unit 2", "Persist the selections before the next release.", True),
+    ("Unit 2", "Persist the selections.\n- If time permits, add a badge.", True),
+    # A subheading does not end the section that rules the work out. The next section does.
+    ("Unit 2", f"Add a badge.\n\n{OUT}##### Storage\n\n- Persist the selections.", False),
+    ("Unit 2", "Add a badge.\n\n#### Notes\n\n##### Storage\n\n- Save the selections.", False),
+    ("Unit 2", f"Add a badge.\n\n{OUT}- Sync.\n\n#### Work\n\n- Save the selections.", True),
+    # A code example is no step and orders nothing. A nested bullet does.
+    ("Unit 2", "Add release notes.\n\n        Persist the selections.", False),
+    ("Unit 2", "Add release notes.\n#### Example\n\n    Persist the selections.", False),
+    ("Unit 2", "Add release notes.\n\n  - Persist the selections.", True),
+    ("Unit 1\n\n        Depends on: Unit 2", "Persist the selections.", False),
+    # Only a prerequisite orders the units: no reverse field, remark, choice or excluded one.
+    ("Unit 1\n- Dependents: Unit 2", "Persist the selections.", False),
+    ("Unit 1 (discuss with Unit 2)", "Persist the selections.", False),
+    ("Unit 2 or Unit 1", "Persist the selections.", False),
+    ("Unit 1 or Unit 2", "Persist the selections.", False),
+    ("Unit 2 (or Unit 1)", "Persist the selections.", False),
+    ("one of Units 1 and 2", "Persist the selections.", False),
+    ("one of:\n  - Unit 1\n  - Unit 2", "Persist the selections.", False),
+    ("Unit 1, or\n  - Unit 2", "Persist the selections.", False),
+    ("Unit 2 (optional)", "Persist the selections.", False),
+    ("Unit 2, if it is merged", "Persist the selections.", False),
+    ("Unit 2 and Unit 1", "Persist the selections.", True),
+    ("Unit 2, either Unit 1 or Unit 4", "Persist the selections.", True),
+    ("Unit 2 (the view). If it is late, stop.", "Persist the selections.", True),
+    (f"Unit 1\n\n{OUT}- Depends on: Unit 2\n\n#### Work", "Persist the selections.", False),
+    (f"Unit 1\n\n{OUT}##### Storage\n\n- Depends on: Unit 2\n\n#### Work", "Save selections.", False),
+    ("Unit 1\n- **Notes:**\n  - Depends on: Unit 2", "Persist the selections.", False),
+    (f"Unit 1\n\n{OUT}- Sync.\n\n#### Work\n\n- Depends on: Unit 2", "Save selections.", True),
+)
+LABELLED_CUT = "Known limit: selections are volatile."
+# Notes with a cut in them, and whether the approval of R2 covers it.
+HEADED_CUTS = (
+    ("### R2\n\n- CUT", True),
+    ("### R1\n- Fine.\n### R2\n\n- CUT", True),
+    ("### R2\n\n```md\n### R1\n```\n\n- CUT", True),
+    # An example, a comment and a quotation open no section.
+    ("### R1\n\n```md\n### R2\n```\n\n- CUT", False),
+    ("### R1\n\n    ### R2\n\n- CUT", False),
+    ("### R1\n\n<!--\n### R2\n-->\n\n- CUT", False),
+    ("### R1\n\n> ### R2\n\n- CUT", False),
+    # A heading, a rule or a comment ends the list above it, so what follows is code.
+    ("- Fine.\n### R1\n\n    ### R2\n\n- CUT", False),
+    ("- Fine.\n### R2\n\n    ### R1\n\n- CUT", True),
+    ("### R1\n\n- Fine.\n---\n\n    ### R2\n\n- CUT", False),
+    ("### R1\n\n- Fine.\n\n<!-- end -->\n\n    ### R2\n\n- CUT", False),
+    ("### R2\n\n- Fine.\n\n<!-- end -->\n\n    ### R1\n\n- CUT", True),
+    # A heading in one list item says nothing about the next item.
+    ("### R1\n- Example\n  ### R2\n\n- CUT", False),
+    ("### R1\n- Example\n\n  R2\n  ---\n\n- CUT", False),
+    ("### R2\n- Example\n  - CUT", True),
+)
+
+
+def _check_plan() -> Any:
+    """The checker as a module, for tables that would start too many processes."""
+    spec = importlib.util.spec_from_file_location("check_plan_under_test", CHECK_PLAN)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _scope_cuts(module: Any, text: str) -> list[str]:
+    return [finding for finding in module.check_origin(text) if "unapproved scope cut" in finding]
+
+
+def assert_only_visible_headings_name_a_cut_contract(root: Path) -> None:
+    """The approval of R2 covers the cuts under a heading that a reader sees as R2."""
+    del root
+    module = _check_plan()
+    problems: list[str] = []
+    ruling = "Operator-approved deferrals: R2 (operator ruling 2026-12-24)"
+    for notes, covered in HEADED_CUTS:
+        for cut in (PLAIN_CUT, LABELLED_CUT):
+            found = _scope_cuts(
+                module, _plan(declaration=ruling, non_goals=notes.replace("CUT", cut))
+            )
+            if bool(found) is covered:
+                problems.append(f"{notes!r} with {cut!r}: {found}")
+    # A label in front of the cut is not what it leaves out. The title of its unit is.
+    bare = "No persistence this release because Unit 1 owns the shared persistence file."
+    units = UNITS.replace("2. Writer", "2. Filter state")
+    for label in ("", "**Notes:** ", "Description: ", "**Tests:** "):
+        for step, finished in (("Save notes.", False), ("Persist the filter state.", True)):
+            third = f"- {label}{bare}\n\n### 3. Storage\n\n- Depends on: Units 1 and 2\n- {step}\n"
+            found = _scope_cuts(module, _plan(units=units + third))
+            if bool(found) is finished:
+                problems.append(f"{label}{bare} Then {step} {found}")
+    _report(problems)
+
+
+def assert_only_committed_work_in_order_finishes_a_cut_contract(root: Path) -> None:
+    """Examples, wishes, excluded sections and other units' prerequisites finish nothing."""
+    del root
+    module = _check_plan()
+    problems: list[str] = []
+
+    def run(cut: str, depends: str, step: str, finished: bool) -> None:
+        later = f"\n### 3. Shared storage\n\n- **Depends on:** {depends}\n- {step}\n"
+        found = _scope_cuts(module, _in_unit("Description", cut, UNITS + later))
+        if bool(found) is finished:
+            problems.append(f"{cut!r}, {depends!r}, {step!r}: {found}")
+
+    for depends, step, finished in MORE_LATER_UNITS:
+        run(INTERIM, depends, step, finished)
+    filters = INTERIM.replace("selections", "filter selections")
+    run(filters, "Unit 2", "Persist the selected filters to the shared file.", True)
+    run(filters, "Unit 2", "Save the selected screenshot to disk.", False)
+    _report(problems)
+
+
+def assert_an_issue_excuses_only_its_own_words_contract(root: Path) -> None:
+    """A coverage cell may repeat a criterion of the issue. A step of the plan may not hide
+    behind it."""
+    _fixture(root)
+    problems: list[str] = []
+    owner = "Unit 1 owns the shared persistence file."
+    copied = _rows()[:-1] + ((*_rows()[-1][:3], PLAIN_CUT),)
+    for label, claim, rows, units, code in (
+        ("the reason is a criterion", owner, _rows(), f"{UNITS}- {INTERIM}\n", 1),
+        ("the whole cut is a criterion", PLAIN_CUT, _rows(), f"{UNITS}- {PLAIN_CUT}\n", 1),
+        ("a cell repeats the criterion", PLAIN_CUT, copied, UNITS, 0),
+        ("a cell and a step repeat it", PLAIN_CUT, copied, f"{UNITS}- {PLAIN_CUT}\n", 1),
+        ("a cell repeats only its reason", owner, copied, UNITS, 1),
+    ):
+        plan = _plan(rows, units=units)
+        for kind, issue in _issues(root, criterion=claim):
+            for lanes in ((), ("--check-lanes",)):
+                result = _check(root, plan, *lanes, "--issue", str(issue))
+                patterns = ("unapproved scope cut",) if code else ()
+                _expect(problems, f"{kind} {lanes}: {label}", result, code, *patterns)
+    _report(problems)
+
+
+# Whether a Combine unit with only a file list and this line may still be handed the work.
+COMBINE_LINES = (
+    ("**Tests:** Persist the selections, then reopen the view.", True),
+    ("**Out of scope:** Server sync.", True),
+    ("**Notes:** The selections are not saved until this unit runs.", True),
+    ("If the write fails, show an error.", True),
+    ("**Out of scope:** Persist the selections.", False),
+    (f"Add a badge.\n\n{OUT}##### Storage\n\n- Persist the selections.", False),
+    ("Do not persist the selections.", False),
+    ("Skip persistence.", False),
+    ("Selections stay in memory.", False),
+    ("Saving the selections is out of scope.", False),
+    ("Persist the selections if time permits.", False),
+    ("This unit is optional.", False),
+)
+PROMISED = "Keep selections in memory until Unit 3 wires them, as Unit 3 owns the shared file."
+OWNED = "Skip persistence because Unit 3 owns the shared file."
+# What unit 2 says of a Combine unit that only lists files, and whether that hands work over.
+HANDOFFS = (
+    (PROMISED, True),
+    ("Skip persistence because Unit 3 owns the shared file and persists the writer.", True),
+    ("Skip persistence because Unit 3 owns the shared file and will wire it.", True),
+    ("Registry wiring is deferred due to file custody to Unit 3.", True),
+    (OWNED, False),
+    ("Skip persistence because Unit 3 owns the shared file and adds the changelog.", False),
+    ("Keep selections in memory until Unit 3 maybe wires them, as Unit 3 owns the file.", False),
+    ("Keep selections in memory as Unit 3 owns the shared file and will not save them.", False),
+)
+
+
+def assert_a_handoff_needs_a_promise_contract(root: Path) -> None:
+    """A Combine unit takes work over when it is said to do it and says nothing against it."""
+    del root
+    module = _check_plan()
+    problems: list[str] = []
+
+    def run(label: str, cut: str, accepted: bool, extra: str = "", second: str = "Unit 1") -> None:
+        units = UNITS.replace("**Depends on:** Unit 1", f"**Depends on:** {second}")
+        found = _scope_cuts(module, _plan(units=f"{units}- {cut}\n{COMBINE_UNIT}{extra}"))
+        if bool(found) is accepted:
+            problems.append(f"{label}: {found}")
+
+    for sentence, accepted in HANDOFFS:
+        run(sentence, sentence, accepted)
+    for line, accepted in COMBINE_LINES:
+        run(f"the Combine unit says {line!r}", PROMISED, accepted, f"- {line}\n")
+    run("ownership and the work itself", OWNED, True, "- Persist the writer.\n")
+    run("ownership and other work", OWNED, False, "- Save a screenshot of the chart.\n")
+    run("units that wait for each other", PROMISED, False, second="Unit 3")
+    run("a cycle with the work", INTERIM, False, "- Persist the selections.\n", second="Unit 3")
+    _report(problems)
+
+
+def assert_one_reading_of_prerequisites_contract(root: Path) -> None:
+    """The lane check, the Combine check and the scope cuts read `Depends on:` alike."""
+    _fixture(root)
+    problems: list[str] = []
+    shared = UNITS.replace("pkg/writer.py", "pkg/registry.py")
+    for depends, ordered in (
+        ("Units 1 and 2", True),
+        ("\n  - Unit 1\n  - Unit 2", True),
+        ("Unit 1 (storage); Unit 2 (view)", True),
+        ("Unit 1", False),
+        ("Unit 1\n- **Dependents:** Unit 2", False),
+        ("Unit 1 (discuss with Unit 2)", False),
+        ("Unit 1 or Unit 2", False),
+        ("Unit 1\n\n```\n- Depends on: Unit 2\n```\n", False),
+    ):
+        combine = COMBINE_UNIT.replace("Units 1 and 2", depends)
+        code = 0 if ordered else 1
+        # Units 2 and 3 write the same file, so one has to wait for the other.
+        result = _check(root, _plan(units=shared + combine), "--check-lanes")
+        _expect(problems, f"lanes: {depends!r}", result, code)
+        result = _check(root, _plan(units=f"{UNITS}- {PROMISED}\n{combine}"))
+        _expect(problems, f"handoff: {depends!r}", result, code)
+    cycle = UNITS.replace("**Depends on:** Unit 1", "**Depends on:**\n  - Unit 3") + COMBINE_UNIT
+    result = _check(root, _plan(units=cycle), "--check-lanes")
+    _expect(problems, "a cycle through a nested bullet", result, 1, "cycle")
+    unknown = UNITS + COMBINE_UNIT.replace("Units 1 and 2", "\n  - Unit 9")
+    result = _check(root, _plan(units=unknown), "--check-lanes")
+    _expect(problems, "an unknown unit in a nested bullet", result, 1, "unknown unit")
+    _report(problems)
+
+
 def assert_long_lines_are_read_quickly_contract(root: Path) -> None:
     """The time grows with the length of a line, not with its square. Each shape here is
     100,000 characters, and `_check` allows 30 seconds for all of them."""
@@ -1205,6 +1442,21 @@ class AntiDilutionPlanContract(unittest.TestCase):
 
     def test_plain_words_custody_cut_takes_its_requirement_from_its_heading(self) -> None:
         assert_plain_custody_scope_contract(self.root)
+
+    def test_a_cut_belongs_to_the_heading_a_reader_sees_above_it(self) -> None:
+        assert_only_visible_headings_name_a_cut_contract(self.root)
+
+    def test_only_committed_work_in_order_finishes_a_cut(self) -> None:
+        assert_only_committed_work_in_order_finishes_a_cut_contract(self.root)
+
+    def test_issue_text_excuses_only_a_copy_in_a_coverage_cell(self) -> None:
+        assert_an_issue_excuses_only_its_own_words_contract(self.root)
+
+    def test_a_handoff_needs_a_promise_that_nothing_contradicts(self) -> None:
+        assert_a_handoff_needs_a_promise_contract(self.root)
+
+    def test_prerequisites_are_read_in_one_way(self) -> None:
+        assert_one_reading_of_prerequisites_contract(self.root)
 
     def test_long_lines_are_read_quickly(self) -> None:
         assert_long_lines_are_read_quickly_contract(self.root)
