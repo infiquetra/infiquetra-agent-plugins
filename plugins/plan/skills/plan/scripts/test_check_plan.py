@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -1201,6 +1202,58 @@ MORE_LATER_UNITS = (
     ("Unit 2", "Save the selections to disk and to the preview.", True),
     ("Unit 2", "Save the selections to disk instead of the preview.", True),
     ("Unit 2", "Persist the selections instead of keeping them only in memory.", True),
+    # A limit holds in brackets, behind "but" and in a clause of its own.
+    ("Unit 2", "Save the selections (to the clipboard only).", False),
+    ("Unit 2", "Save the selections, but only for tests.", False),
+    ("Unit 2", "Save the selections (tests only).", False),
+    ("Unit 2", "Save the selections; only in memory.", False),
+    ("Unit 2", "Save the selections, but not to disk.", False),
+    ("Unit 2", "Save the selections. Only for tests.", False),
+    ("Unit 2", "Save the selections, the destination is the clipboard.", False),
+    ("Unit 2", "Save the selections only while the app is open.", False),
+    ("Unit 2", "Save the selections (to disk).", True),
+    ("Unit 2", "Save the selections to disk (not only in memory).", True),
+    # Each thing goes to its own place.
+    ("Unit 2", "Save the selections to the preview and drafts to disk.", False),
+    ("Unit 2", "Save selections only to the preview and drafts to disk.", False),
+    ("Unit 2", "Save drafts to the preview and selections to disk.", True),
+    ("Unit 2", "Save the selections to disk and a thumbnail to the clipboard.", True),
+    # One of a choice may be left away, unless each branch stores the same.
+    ("Unit 2", "Save either selections or drafts to disk.", False),
+    ("Unit 2", "Save selections to disk or show them in the preview.", False),
+    ("Unit 2", "Save the selections to disk or the clipboard.", False),
+    ("Unit 2", "Save selections to disk or SQLite.", True),
+    ("Unit 2", "Save selections to disk or persist them in the database.", True),
+    # What happens after a failed attempt is no choice.
+    ("Unit 2", "Save the selections to disk, or show an error if the write fails.", True),
+    ("Unit 2", "Save the selections to disk, or warn when it fails.", True),
+    ("Unit 2", "Save the selections, or on failure, retry.", True),
+    ("Unit 2", "Save the selections to disk, or if that fails, show them.", True),
+    ("Unit 2", "Save the selections to disk, or if Unit 1 fails, show them.", False),
+    ("Unit 2", "Save the selections to disk, or retry when it fails.", True),
+    ("Unit 2", "Save selections, and log or count the writes.", True),
+    # An "or" inside a side phrase offers no choice, but one in front of another place does.
+    ("Unit 2", "Save the selections before closing or reloading the panel.", True),
+    ("Unit 2", "Save the selections to disk when the user clears or changes them.", True),
+    ("Unit 2", "Save the selections to disk in JSON or MessagePack.", True),
+    ("Unit 2", "Save the selections without blocking the UI or the console.", True),
+    ("Unit 2", "Save the selections to disk after each change or to the clipboard.", False),
+    ("Unit 2", "Save the selections to disk after each change, or keep them in memory.", False),
+    # A later release counts wherever it stands in the step.
+    ("Unit 2", "Persist selections next release in the shared file.", False),
+    ("Unit 2", "Persist the selections after the release to disk.", False),
+    ("Unit 2", "Persist selections in v2 in the shared file.", False),
+    ("Unit 2", "Starting with v2, persist the selections.", False),
+    # The console is the place of what is logged there, not of what is saved.
+    ("Unit 2", "Persist selections and log errors to the console.", True),
+    ("Unit 2", "Persist the selections and show progress in the status bar.", True),
+    ("Unit 2", "Persist selections, then print warnings to the console.", True),
+    ("Unit 2", "Log the selections to the console.", False),
+    # What is deleted again is not stored.
+    ("Unit 2", "Save the selections, then delete them.", False),
+    ("Unit 2", "Load the selection. Save it, then delete it.", False),
+    ("Unit 2", "Save the selections and delete them when the user asks.", True),
+    ("Unit 2", "Save the selections and delete stale locks.", True),
 )
 # Steps for a cut that leaves out both the selections and the drafts.
 PAIR_STEPS = (
@@ -1226,6 +1279,24 @@ PAIR_STEPS = (
     ("Save selections, then persist drafts.", True),
     ("Save selections, clear the lock, and save drafts.", True),
     ("Save selections and drafts, and discard stale locks.", True),
+    # What a later half or a later sentence throws away is not finished.
+    ("Save selections and drafts, then delete drafts from the file.", False),
+    ("Save selections and drafts, but discard drafts on exit.", False),
+    ("Save selections and drafts. Then delete the drafts.", False),
+    ("Save selections and drafts; the drafts are discarded on exit.", False),
+    ("Save selections and drafts. The drafts are deleted on exit.", False),
+    ("Save selections and drafts, but only selections are persisted.", False),
+    ("Save selections to disk, drafts excluded.", False),
+    ("Save selections to disk, the drafts can follow.", False),
+    ("Save selections and drafts, then delete stale drafts.", True),
+    ("Save selections and drafts, and delete drafts from memory.", True),
+    # Each thing goes to its own place, and one of a choice may be left away.
+    ("Save selections to disk and drafts to the preview.", False),
+    ("Save selections and log drafts to the console.", False),
+    ("Save either selections or drafts to disk.", False),
+    ("Save selections or drafts.", False),
+    ("Save selections to disk and drafts to the database.", True),
+    ("Save selections and drafts to disk or SQLite.", True),
 )
 LABELLED_CUT = "Known limit: selections are volatile."
 # Notes with a cut in them, and whether the approval of R2 covers it.
@@ -1347,6 +1418,7 @@ def assert_only_committed_work_in_order_finishes_a_cut_contract(root: Path) -> N
     run(deferred, "Unit 2", "Save the selections to the preview.", False)
     filters = INTERIM.replace("selections", "filter selections")
     run(filters, "Unit 2", "Persist the selected filters to the shared file.", True)
+    run(filters, "Unit 2", "Persist the selected filters and the zoom level.", True)
     run(filters, "Unit 2", "Save the selected screenshot to disk.", False)
     _report(problems)
 
@@ -1493,6 +1565,33 @@ HANDOFFS = (
                       "and hand them to Unit 3, which adds them to the preview"), False),
     (PROMISED.replace("until Unit 3 wires them", "and hand them to Unit 3, which saves them"),
      True),
+    # The promise goes on behind a comma and a semicolon, up to the reason for the cut.
+    (BOTH_PROMISED.replace("wires them", "saves them to disk, and leaves drafts in memory"), False),
+    (BOTH_PROMISED.replace("wires them", "saves them to disk, but discards the drafts"), False),
+    (BOTH_PROMISED.replace("wires them", "saves the selections; the drafts stay in memory"), False),
+    (PROMISED.replace("wires them", "saves them, but only for tests"), False),
+    (PROMISED.replace("wires them", "saves them (to the clipboard only)"), False),
+    (PROMISED.replace("wires them", "saves them to disk, and shows a preview"), True),
+    (BOTH_PROMISED.replace("wires them", "saves them to disk, and deletes stale drafts"), True),
+    ("Keep selections in memory because Unit 3 owns the shared file; Unit 3 saves them to disk.",
+     True),
+    ("Keep selections in memory because Unit 3 owns the shared file; Unit 3 displays them.", False),
+    (PROMISED.replace("wires them, as", "saves them because").replace(
+        "file.", "file, but only in a test fixture."), False),
+    ("Keep selections in memory until Unit 3 saves them, as Unit 3 owns the shared file, and keep "
+     "the legend in memory too.", True),
+    ("Selections and drafts stay in memory; persistence is deferred to Unit 3 because Unit 3 owns "
+     "the shared file, but it skips drafts.", False),
+    # It is read like a step in all other respects too.
+    (BOTH_PROMISED.replace("wires them", "saves selections to the preview and drafts to disk"),
+     False),
+    (BOTH_PROMISED.replace("wires them", "saves either selections or drafts"), False),
+    (PROMISED.replace("wires them", "saves them or shows them in the preview"), False),
+    (PROMISED.replace("wires them", "saves them next release in a file"), False),
+    (PROMISED.replace("wires them", "saves them to disk or SQLite"), True),
+    (PROMISED.replace("wires them", "saves them and logs errors to the console"), True),
+    (PROMISED.replace("wires them", "saves them when the user clears or changes them"), True),
+    (PROMISED.replace("wires them", "saves them, meanwhile they are lost on exit"), True),
 )
 
 
@@ -1690,6 +1789,41 @@ PREREQUISITES = (
     ("Unit 2 (not required by Unit 1)", True),
     ("Unit 2 (required by Unit 3, not Unit 1)", True),
     ("Unit 2 (required by Units 1 and 3)", True),
+    # What another unit needs says nothing about this one, which is Unit 3.
+    ("Unit 2 (required for Unit 1 but optional for Unit 3)", False),
+    ("Unit 2 (required for Unit 3 but optional for Unit 1)", True),
+    ("Unit 2 (optional for Unit 1 but required for Unit 3)", True),
+    ("Unit 2 (optional for Unit 1, required for Unit 3)", True),
+    ("Unit 2 (optional for others, but needed by Unit 3)", True),
+    ("Unit 2, required for Unit 1 and optional for Unit 3", False),
+    ("Unit 2 (required for Unit 1; optional here)", False),
+    ("Unit 2 (required for the tests while optional here)", False),
+    ("Unit 2 (mandatory for Unit 1 while optional for Unit 3)", False),
+    ("Unit 2 (required by Unit 1, yet not required by Unit 3)", False),
+    ("Unit 2 is required for Unit 1, however it is optional for Unit 3", False),
+    # Another unit can stand in for it, in a sentence behind it or in a bullet under it.
+    ("Unit 2. If Unit 2 slips, use Unit 1 instead.", False),
+    ("Unit 2. If Unit 2 is late, start with Unit 1.", False),
+    ("Unit 2. When it slips, go ahead without it.", False),
+    ("Unit 2. Unit 1 can replace Unit 2.", False),
+    ("Unit 2; fall back to Unit 1 if Unit 2 is blocked", False),
+    ("Unit 2, but Unit 1 will do", False),
+    ("Unit 2\n  - Unit 1 may be used instead.", False),
+    ("Unit 2\n  - If Unit 2 slips, use Unit 1 instead.", False),
+    ("\n  - Unit 2\n    - Unit 1 works as well", False),
+    ("\n  - Unit 2\n  - Unit 1\n    - Unit 4 may be used instead.", True),
+    ("Unit 2. If it slips, build on Unit 1.", False),
+    ("Unit 2. If it is late, stub it.", False),
+    ("Unit 2. If it slips, do not wait.", False),
+    ("Unit 2. If Unit 2 slips, wait for it.", True),
+    ("Unit 2. If it slips, hold until Unit 2 lands.", True),
+    ("Unit 2. If it is late, do not start without it.", True),
+    ("Unit 2. If it slips, never use Unit 1 instead.", True),
+    ("Unit 2. If it slips, check with Unit 1.", True),
+    ("Unit 2. Even if it slips, start with nothing else.", True),
+    ("Unit 2. If Unit 1 slips, use Unit 4 instead.", True),
+    ("Unit 2; its backup is written by Unit 1", True),
+    ("Unit 2 (Unit 1 does not depend on it)", True),
 )
 
 
@@ -1713,6 +1847,31 @@ def assert_an_optional_prerequisite_orders_nothing_contract(root: Path) -> None:
     _report(problems)
 
 
+def _more_than_linear_growth() -> list[str]:
+    """Eight times as many different units, or commas in one remark, take about eight times as
+    long to read. With work that grows with the square it is 13 times or more."""
+    module = _check_plan()
+
+    def seconds(depends: str) -> float:
+        plan = _plan(units=UNITS + COMBINE_UNIT.replace("Units 1 and 2", depends))
+        laps = []
+        for _ in range(5):
+            started = time.process_time()
+            module._check_lanes(plan)
+            laps.append(time.process_time() - started)
+        return min(laps)
+
+    units = ["Units " + "".join(f"{n}, " for n in range(1, many)) for many in (1400, 11200)]
+    commas = [f"Unit 2 ({',' * many} storage)" for many in (512, 4096)]
+    problems = []
+    for label, (small, large) in (("units", units), ("commas", commas)):
+        # A busy machine can only make it look slower, so the best of three attempts counts.
+        growth = min(seconds(large) / seconds(small) for _ in range(3))
+        if growth > 10:
+            problems.append(f"eight times the {label} take {growth:.1f} times as long")
+    return problems
+
+
 def assert_long_lines_are_read_quickly_contract(root: Path) -> None:
     """The time grows with the length of a line, not with its square. Each shape here is
     100,000 characters, and `_check` allows 30 seconds for all of them."""
@@ -1728,6 +1887,7 @@ def assert_long_lines_are_read_quickly_contract(root: Path) -> None:
         "until unit 3 saves this screenshot, ",
         "and then also just ",
         "until unit 3 saves a and discards b, ",
+        "until unit 3 saves a, and keeps b, ",
     )
     notes = "".join(f"- **Notes:** {shape * (100_000 // len(shape))}\n" for shape in shapes)
     problems: list[str] = []
@@ -1738,11 +1898,13 @@ def assert_long_lines_are_read_quickly_contract(root: Path) -> None:
         f"- **Depends on:** {shape * (50_000 // len(shape))}\n"
         for shape in ("1, ", "or no ", "only if ", "(storage, optional) ", "unit 2 is required if ")
         + ("in case ", ", ", "for a delay ", "unit 1 is not required by unit 3, ")
+        + ("if unit 2 slips, use unit 1 instead. ", "unit 1 (optional for unit 2 but not 3), ")
     )
     owners = "".join(f"until unit {number} owns the file, " for number in range(1, 3000))
     units = f"{UNITS}- **Notes:** {owners}\n\n### 3. Save\n\n{depends}"
     many = _in_unit("Notes", PLAIN_CUT, units)
     _expect(problems, "many units", _check(root, many), 1, "unapproved scope cut")
+    problems += _more_than_linear_growth()
     _report(problems)
 
 
