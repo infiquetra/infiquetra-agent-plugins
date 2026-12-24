@@ -996,6 +996,11 @@ MORE_PLAIN_CUTS = (
     "We will not save the selections because Unit 1 owns the shared persistence file.",
     "In tests and production, keep selections in memory because Unit 1 owns the shared file.",
     "Cache selections only in memory because Unit 1 owns the persistence file.",
+    # The owner that gives the reason is not always the one next to the cut.
+    "Keep selections in memory until Unit 3 owns the file, as Unit 1 owns the shared file.",
+    "Keep selections only in memory until Unit 3 owns the file, because Unit 1 owns the shared file.",
+    "Because Unit 1 owns the shared file, and Unit 3 owns the manifest, keep selections in memory.",
+    "Keep selections in memory until Unit 3 holds the lock because of file custody.",
 )
 MORE_SOUND_NOTES = (
     "Selections are never saved only in memory because another unit owns the file.",
@@ -1012,6 +1017,7 @@ MORE_SOUND_NOTES = (
     "Cache the parsed schema only in memory. Unit 1 owns the persistence file and saves it all.",
     "Hold thumbnails only in memory. Unit 1 owns the persistence file and saves selections.",
     "Do not write to the shared file directly because Unit 1 owns it.",
+    "Persist selections once Unit 3 owns the file, as Unit 1 owns the shared file until then.",
 )
 INTERIM = "Keep selections in memory because Unit 1 owns the shared persistence file."
 # Whether a third unit, with these prerequisites and this text, finishes what INTERIM leaves out.
@@ -1203,6 +1209,31 @@ HEADED_CUTS = (
     ("### R2\n- Example\n  ### R1\n  - Nested\n    ### R2\n  - CUT", False),
     ("### R2\n- Example\n  ### R2\n### R1\n- CUT", False),
     ("### R2\n- R1 part:\n  - Example\n    ### R2\n  - CUT", False),
+    # An underlined heading in a list item counts like one with "#", and ends with the item.
+    ("### R2\n- R1\n  ---\n  - CUT", False),
+    ("### R2\n- R1\n  ===\n  - CUT", False),
+    ("### R2\n- Example\n\n  R1\n  ---\n\n  - CUT", False),
+    ("### R2\n- Example\n\n  R1\n  ===\n\n  CUT", False),
+    ("### R2\n- R1\n  ---\n- CUT", True),
+    ("### R2\n- Example\n\n  R1\n  ===\n\n- CUT", True),
+    ("### R2\n- Example\n  - R1\n    ---\n  - CUT", True),
+    ("### R1\n- Example\n\n  R2\n  ===\n\n- CUT", False),
+    # A rule is no heading.
+    ("### R2\n- R1 part\n---\n- CUT", True),
+    ("### R2\n- Example\n\n  ---\n\n  - CUT", True),
+    # A label in a list item, or a heading in a quote, reaches as far as that does.
+    ("### R2\n- Example\n\n  R1:\n\n  - CUT", False),
+    ("### R2\n- Example\n\n  R1:\n\n- CUT", True),
+    ("### R2\n> ### R1\n>\n> CUT", False),
+    ("### R2\n> R1\n> ---\n>\n> CUT", False),
+    ("### R2\n> ### R1\n\n- CUT", True),
+    # An item can start with a bullet alone, and text below a heading in it is outside.
+    ("### R1\n-\n  ### R2\n\n- CUT", False),
+    ("### R2\n-\n  ### R1\n\n- CUT", True),
+    ("### R2\n-\n\n  ### R1\n\n- CUT", False),
+    ("### R2\n- ### R2\nR1\n---\n\nCUT", False),
+    ("### R2\n- R2\n  ===\nR1\n===\n\nCUT", False),
+    ("### R2\n\n        -\n\n- CUT", True),
 )
 
 
@@ -1334,6 +1365,30 @@ HANDOFFS = (
     (PROMISED.replace("until Unit 3 wires them", "until they are reviewed by Unit 3"), False),
     ("Keep selections in memory as Unit 3 owns the shared file; the changelog goes to Unit 3.",
      False),
+    # "All screenshots" and "this screenshot" name something else than the missing work.
+    (PROMISED.replace("wires them", "saves them"), True),
+    (PROMISED.replace("wires them", "saves it"), True),
+    (PROMISED.replace("wires them", "saves all selections"), True),
+    (PROMISED.replace("wires them", "finishes the remaining work"), True),
+    (PROMISED.replace("wires them", "has saved all screenshots"), False),
+    (PROMISED.replace("wires them", "saves this screenshot"), False),
+    (PROMISED.replace("wires them", "saves the rest of the screenshots"), False),
+    (PROMISED.replace("until Unit 3 wires them", "and leave the storage docs to Unit 3"), False),
+    # A promise to keep the work in memory, in a test or on a condition finishes nothing, as
+    # with a step of the unit.
+    (PROMISED.replace("wires them", "saves them to disk"), True),
+    (PROMISED.replace("wires them", "saves selections to memory"), False),
+    (PROMISED.replace("wires them", "saves the selections in RAM"), False),
+    (PROMISED.replace("wires them", "saves them, in memory only"), False),
+    (PROMISED.replace("wires them", "saves them in a test fixture"), False),
+    (PROMISED.replace("wires them", "saves them, if time permits"), False),
+    (PROMISED.replace("wires them", "saves them, provided the lock is free"), False),
+    (PROMISED.replace("wires them", "saves them, ideally"), False),
+    (PROMISED.replace("wires them", "saves everything except the selections"), False),
+    (PROMISED.replace("wires them", "saves everything but the selections"), False),
+    # Everything that is left out has to be promised.
+    (PROMISED.replace("selections", "selections and drafts"), True),
+    (PROMISED.replace("selections", "selections and drafts").replace("them", "the drafts"), False),
 )
 
 
@@ -1445,6 +1500,49 @@ PREREQUISITES = (
     ("Optional: Unit 1; required: Unit 2", True),
     ("If available, Unit 1; Unit 2", True),
     ("none\n- Depends on (optional): Unit 1\n- Depends on: Unit 2", True),
+    # A condition counts wherever it stands in the clause, also behind "is required".
+    ("Unit 2 is required only if time permits", False),
+    ("Unit 2 is mandatory unless Unit 1 lands first", False),
+    ("Unit 2 is required, but only if time permits", False),
+    ("Unit 2 is required when Unit 1 slips", False),
+    ("Unit 2 is required except when it is late", False),
+    ("Unit 2, which is optional", False),
+    ("Units 1 and 2 if time permits", False),
+    ("Units 2 and 1 if time permits", False),
+    ("Unit 2 where possible", False),
+    ("Unit 2 (Unit 1 is optional)", True),
+    ("Unit 2. Only if time permits.", False),
+    ("Unit 2\n  - Only if time permits", False),
+    ("Unit 2 is required", True),
+    ("Unit 2 is mandatory", True),
+    ("Unit 2 is always required", True),
+    ("Unit 2 is required even if it is late", True),
+    ("Unit 2 is required, because Unit 1 is optional", True),
+    # A way out leaves the order open.
+    ("Unit 2 or no dependency", False),
+    ("Unit 2 or no prerequisite", False),
+    ("Unit 2 or no ordering", False),
+    ("Unit 2, or no blocker", False),
+    ("Unit 2 (or no dependency)", False),
+    ("Unit 2 (storage, or none)", False),
+    ("Unit 2 or nothing", False),
+    ("Unit 2 or none", False),
+    ("Unit 2 or n/a", False),
+    ("Unit 2 / none", False),
+    ("Unit 2 or skip it", False),
+    ("Unit 2 or later", True),
+    # A remark can say more than one thing.
+    ("Unit 2 (storage, optional)", False),
+    ("Unit 2 [storage, optional]", False),
+    ("Unit 2 (optional prerequisite)", False),
+    ("Unit 2 (soft dependency)", False),
+    ("Unit 2 (storage, optional but useful)", False),
+    ("Unit 2 (storage, not required)", False),
+    ("Unit 2 (storage; non-blocking)", False),
+    ("Unit 2 (storage, if time permits)", False),
+    ("Unit 2 (storage)", True),
+    ("Unit 2 (storage, not optional)", True),
+    ("Unit 1 (storage, optional), Unit 2", True),
 )
 
 
@@ -1479,11 +1577,22 @@ def assert_long_lines_are_read_quickly_contract(root: Path) -> None:
         "leaving a ",
         "wire it and ",
         "keep selections in memory because unit 1 owns the file. ",
+        "keep it in memory until unit 3 owns the file, ",
+        "until unit 3 saves this screenshot, ",
     )
     notes = "".join(f"- **Notes:** {shape * (100_000 // len(shape))}\n" for shape in shapes)
     problems: list[str] = []
     cut = _in_unit("Notes", PLAIN_CUT, UNITS + notes)
     _expect(problems, "long lines", _check(root, cut), 1, "unapproved scope cut")
+    # Each prerequisite is read on its own, and so is each unit that a sentence names.
+    depends = "".join(
+        f"- **Depends on:** {shape * (50_000 // len(shape))}\n"
+        for shape in ("1, ", "or no ", "only if ", "(storage, optional) ", "unit 2 is required if ")
+    )
+    owners = "".join(f"until unit {number} owns the file, " for number in range(1, 3000))
+    units = f"{UNITS}- **Notes:** {owners}\n\n### 3. Save\n\n{depends}"
+    many = _in_unit("Notes", PLAIN_CUT, units)
+    _expect(problems, "many units", _check(root, many), 1, "unapproved scope cut")
     _report(problems)
 
 
