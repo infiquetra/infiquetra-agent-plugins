@@ -353,6 +353,10 @@ def test_prerequisites_are_read_in_one_way(tmp_path: Path) -> None:
     _CONTRACT.assert_one_reading_of_prerequisites_contract(tmp_path)
 
 
+def test_an_optional_prerequisite_orders_nothing(tmp_path: Path) -> None:
+    _CONTRACT.assert_an_optional_prerequisite_orders_nothing_contract(tmp_path)
+
+
 def test_long_lines_are_read_quickly(tmp_path: Path) -> None:
     _CONTRACT.assert_long_lines_are_read_quickly_contract(tmp_path)
 

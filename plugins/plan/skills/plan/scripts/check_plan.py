@@ -680,14 +680,14 @@ def _read_issue(path: Path) -> Issue:
 
 def _shown(text: str) -> list[str]:
     """The lines as a reader sees them. Code examples and comments become blank."""
-    return [line if visible else "" for line, visible, _in_item in _marked(text)]
+    return [line if visible else "" for line, visible, _around in _marked(text)]
 
 
-def _marked(text: str) -> list[tuple[str, bool, bool]]:
+def _marked(text: str) -> list[tuple[str, bool, int]]:
     """Each line without its comments, whether a reader sees it as text and not as code, and
-    whether it stands in a list item. In an item, text is code when it stands four columns
-    deeper than the item's own."""
-    marked: list[tuple[str, bool, bool]] = []
+    where the text of the list item around it starts, or 0 outside a list. In an item, text is
+    code when it stands four columns deeper than the item's own."""
+    marked: list[tuple[str, bool, int]] = []
     fence = before = ""
     comment = indented = False
     items: list[int] = []  # where the text of each open list item starts
@@ -696,7 +696,7 @@ def _marked(text: str) -> list[tuple[str, bool, bool]]:
             mark = line.strip()
             if len(mark) >= len(fence) and set(mark) == {fence[0]}:
                 fence = ""
-            marked.append((line, False, bool(items)))
+            marked.append((line, False, items[-1] if items else 0))
             continue
         # A comment is no text, but one that stands left of a list ends it.
         wide = "" if comment else line.expandtabs(4)
@@ -714,31 +714,40 @@ def _marked(text: str) -> list[tuple[str, bool, bool]]:
         if wide.strip() and (bullet or ends_text or not before.strip()):
             while items and depth < items[-1]:
                 items.pop()
+        around = items[-1] if items else 0
         if kept.strip():
-            deep = depth >= (items[-1] if items else 0) + 4
-            indented = deep and (indented or not before.strip())
+            indented = depth >= around + 4 and (indented or not before.strip())
             if bullet and not indented:
                 items.append(bullet.end())
         before = "" if ends_text else kept
-        marked.append((kept, not (opened or indented), bool(items)))
+        marked.append((kept, not (opened or indented), around))
     return marked
 
 
 def _headings_above(text: str) -> list[str]:
     """The heading that each line stands under. Only a heading that a reader sees counts, not
     one in an example or a comment. "R1:" or a parent bullet that names another ID comes with
-    the heading: approval of R2 does not cover a cut there."""
+    the heading: approval of R2 does not cover a cut there. A heading in a list item names
+    nothing, and the one above the list counts again after that item."""
     above: list[str] = []
     heading = paragraph = ""
     names_id = False
     labels: list[tuple[int, str]] = []
-    for line, visible, in_item in _marked(text):
+    # Where the text of an item with its own heading starts, and what counts after the item.
+    outer: tuple[int, str, bool, list[tuple[int, str]]] | None = None
+    for line, visible, around in _marked(text):
+        if outer and around < outer[0]:
+            _start, heading, names_id, labels = outer
+            outer = None
         depth = len(line) - len(line.lstrip())
         underlined = bool(paragraph and UNDERLINE.fullmatch(line))
-        opens = SECTION.match(line) and not in_item
+        opens = SECTION.match(line) and not around
         if not visible or not line.strip():
             paragraph = ""
         elif opens or INNER_HEADING.match(line) or underlined:
+            own = BULLET.match(line.expandtabs(4))
+            if not outer and (own or around):
+                outer = (own.end() if own else around, heading, names_id, labels)
             heading = paragraph if underlined else line if opens else ""
             names_id, labels, paragraph = bool(_named(heading)), [], ""
         elif bullet := BULLET.match(line):
@@ -1684,7 +1693,7 @@ NOT_YET_PAST = re.compile(
 # A field of a plan unit: "- **Verify:** ...", "**Files.** ..." or "Tests: ...".
 STEP_FIELD = re.compile(
     r"(?P<indent>\s*)(?P<bullet>(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s*)?(?P<bold>\*\*?|__?)?"
-    r"(?P<name>[A-Za-z][A-Za-z0-9 /&'-]{0,60}?)(?:\s*\([^()]{0,80}\))?\s*"
+    r"(?P<name>[A-Za-z][A-Za-z0-9 /&'-]{0,60}?)(?:\s*\((?P<note>[^()]{0,80})\))?\s*"
     r"(?(bold)(?:[:.]?(?:\*\*?|__?)\s{0,3}:?|:)|:)(?=\s|$)(?P<rest>.*)$"
 )
 _NUMBERS = r"\d{1,9}\b(?:\s*(?:,|and|&|\+|-|\u2013|to|through)\s*(?:units?\s*|u)?\d{1,9}\b)*"
@@ -1710,16 +1719,29 @@ ALTERNATIVE = re.compile(
 CHOICE = re.compile(r"\b(?:either|(?:one|any) of)\b[^;]*", re.IGNORECASE)
 OR_FIRST = re.compile(r"\W*or\b", re.IGNORECASE)
 OR_LAST = re.compile(r"\bor\W*$", re.IGNORECASE)
+_NEGATED = (
+    r"(?:(?:not|no longer|(?:is|are)n['\u2019]t)"
+    r" (?:(?:yet|strictly|really|currently|an?|hard|strict) ){0,3}"
+    r"(?:required|needed|necessary|mandatory|essential|blocking|blocker|prerequisite|requirement"
+    r"|dependency)|non[ -]?(?:blocking|mandatory|essential|required)|unnecessary)\b(?! by\b)"
+)
+NEGATED = re.compile(
+    rf"(?<=[\d,;:.\u2014\u2013-])\s*(?:(?:is|are) )?{_NEGATED}", re.IGNORECASE
+)
 NOT_REQUIRED = re.compile(
-    r"\W*(?:only )?(?:(?:if|unless|when (?:possible|available)"
-    r"|not (?:strictly )?(?:required|needed|blocking))\b"
-    r"|(?:optional(?:ly)?|soft(?:ly)?|ideally|preferabl[ey]|preferred|nice to have)"
-    r"(?=\W*$|\W?[,;:(]| (?:dep|edge|order|if|when)))",
+    rf"\W*(?:(?:is|are|only) )*(?:(?:if|unless|when (?:possible|available))\b|{_NEGATED}"
+    r"|(?:optional(?:ly)?|conditional(?:ly)?|soft(?:ly)?|ideally|preferabl[ey]|preferred"
+    r"|nice[ -]to[ -]have)(?=\W*$|\W?[,;:(]| (?:dep|edge|order|if|when|units?\b|u\d))"
+    r"|(?:optional|conditional)(?:ly)?(?= (?:for|in|on|until|this)\b))",
     re.IGNORECASE,
 )
+REMARK = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
+_OPTIONAL = "\0"  # what stands for a remark such as "(optional)" behind the unit it is about
+# "Optional:" or "Storage:" in front of the units it is about.
+LEAD_IN = re.compile(r"(?:^|[,;]|[.](?=\s))([^,;:.]{1,60}):(?=\s)")
 ASIDE_CLAUSE = re.compile(
     r"\b(?:which|who|whose|while|whereas|(?:used|needed|shared|read|required|consumed) (?:by|with))"
-    r"\b[^.;]*",
+    r"\b[^.;\0]*",
     re.IGNORECASE,
 )
 AWAITED = re.compile(
@@ -1732,8 +1754,9 @@ AWAITED = re.compile(
 )
 # "Unit 2 reads it too" says what Unit 2 does. "Unit 2 is done" says what to wait for.
 SPOKEN_OF = re.compile(
-    r"\s+(?!(?:is|are|has|have)(?: been)? (?:done|complete\w*|merged|finished|landed|live|green))"
-    r"(?:is|are|was|were|has|have|had|also|may|might|can|could|would|will|does|do|did|reads?"
+    r"\s+(?!(?:is|are|has|have)(?: been)? (?:done|complete\w*|merged|finished|landed|live|green"
+    r"|required|mandatory))(?:is|are|was|were|has|have|had|also|may|might|can|could|would|will"
+    r"|does|do|did|reads?"
     r"|writes?|uses?|needs?|runs?|shares?|touch(?:es)?|owns?|starts?|stays?|remains?|follows?"
     r"|consumes?"
     r"|depends?|waits?|edits?|changes|imports?|calls?|takes?|gets?|adds?|keeps?|too)\b",
@@ -1748,6 +1771,25 @@ _DELIVERS = (
 THE_SAME = re.compile(
     r"\W*(?:$|(?:it|them|this|that|these|those|both|all|everything|the (?:rest|work|gap|wiring"
     r"|integration|persistence|storage|registration|cut|omission)|persistence|storage|wiring)\b)"
+)
+# The same verbs, and a few more, in a sentence that waits "until Unit 3 has wired them".
+HANDED = re.compile(
+    r"\b(?:(?:wir|add|finish|integrat|tak|writ|persist|sav|stor|connect|register|mount|join|deliver"
+    r"|complet|build|do|implement|replac|mov|handl|cover|provid|enabl|pick|hook|switch)"
+    r"(?:e[ds]?|s)?|written|taken|built|done)\b(?: (?:over|up)\b)?"
+)
+# What stands between "unit 3" and that verb.
+BEFORE_VERB = re.compile(
+    r"(?: (?:\w+ly|still|already|also|now|will|alone|both|to|can|has|then|later|first)){0,4} "
+)
+# In "that work goes to Unit 3", the words for the missing work that do not name it.
+SPOKEN_WORK = re.compile(
+    r"\b(?:it|they|them|this|that|these|those|both|all|everything|persistence|storage|saving|wiring"
+    r"|integration|registration|the (?:rest|work|gap|store|cut|omission))\b"
+)
+TRANSFER_PART = re.compile(
+    r"[,;:(|\u2014\u2013]|\b(?:because|since|as|while|whilst|until|so|therefore|thus|hence|but|if"
+    r"|when|which|then)\b"
 )
 _HEDGED = (
     r"(?:maybe|perhaps|possibly|probably|hopefully|may|might|could|considers?|tr(?:y|ies)|hopes"
@@ -2656,12 +2698,20 @@ def _dependency_entries(lines: list[str]) -> list[str]:
             continue
         field = STEP_FIELD.match(line)
         if field and PREREQUISITES.fullmatch(field["name"].strip()):
-            value = field["rest"].strip(" *_`")
+            note, value = field["note"] or "", field["rest"].strip(" *_`")
+            if lead := re.match(r"\(([^()]*)\)\s*:\s*", value):  # "**Depends on** (optional): 2"
+                note, value = lead[1], value[lead.end() :]
             indent, bulleted, reverse = len(field["indent"]), bool(field["bullet"]), None
             joinable = bool(value)
             wants = not value or value.endswith(":")
             choice = bool(CHOICE.search(value))
-            if re.match(r"\W*(?:none|nothing|no|not|nil|n/a)\b", value, re.IGNORECASE):
+            # "Depends on (optional):" and "Depends on (one of):" require none of their units.
+            if (
+                re.match(r"\W*(?:none|nothing|no|not|nil|n/a)\b", value, re.IGNORECASE)
+                or _is_optional(note)
+                or CHOICE.search(f"{note} of")
+                or (value.endswith(":") and _is_optional(value))
+            ):
                 indent = -1
             else:
                 said.append(value)
@@ -2682,13 +2732,33 @@ def _waits_for(lines: list[str]) -> set[int]:
     return {number for entry in _dependency_entries(lines) for number in _awaited(entry)}
 
 
-def _without_marks(said: re.Match[str]) -> str:
-    return said[1] if OR_FIRST.match(said[1]) or NOT_REQUIRED.match(said[1]) else said[0]
+def _is_optional(words: str) -> bool:
+    """Whether a field or a lead-in such as "Optional:" or "If ready:" requires no unit."""
+    return bool(
+        NOT_REQUIRED.match(words)
+        or re.search(r"^\W*optional|\b(?:if|unless)\b", words, re.IGNORECASE)
+    )
+
+
+def _remark(said: re.Match[str]) -> str:
+    """What a remark in brackets says about the unit before it: that it is optional, or one of
+    a choice. Any other remark, such as "(see Unit 1)", says nothing."""
+    words = said[0][1:-1]
+    if NOT_REQUIRED.match(words):
+        return _OPTIONAL
+    return f" {words}" if OR_FIRST.match(words) else " "
+
+
+def _lead_in(said: re.Match[str]) -> str:
+    """"Optional:" is a condition on the units behind it, and "Required:" ends one."""
+    if said[0][0] != "," and (_OPTIONAL in said[1] or _is_optional(said[1])):
+        return "; if,"
+    return ";" if re.match(r"\W*(?:required|mandatory)\b", said[1], re.IGNORECASE) else said[0]
 
 
 def _awaited(entry: str) -> set[int]:
     """The units that one entry of `Depends on:` waits for. "Unit 1 (see Unit 2)", "Unit 1, not
-    Unit 2" and "Unit 1; Unit 2 reads it too" wait for one."""
+    Unit 2", "Unit 1; Unit 2 reads it too" and "Unit 1; Unit 2 (optional)" wait for one."""
     entry = re.sub(r"\[([^\[\]]*)\]\([^()]*\)", r"\1", re.sub(r"[*`]|__", "", entry)).strip(" .")
     if re.fullmatch(r"\([^()]*\)", entry):
         entry = entry[1:-1]
@@ -2696,38 +2766,63 @@ def _awaited(entry: str) -> set[int]:
     entry = re.sub(
         rf"(?<=[a-z]) \(((?:units?\s*|u){_NUMBERS})\)", r", \1", entry, flags=re.IGNORECASE
     )
-    # "Unit 2 (or Unit 1)" and "Unit 2 (optional)" are no remarks.
-    entry = re.sub(r"\(([^()]*)\)", _without_marks, entry)
+    # Whether a unit is optional is settled before any remark, label or "not" goes.
     for _ in range(3):
-        entry = re.sub(r"\([^()]*\)|\[[^\[\]]*\]", " ", entry)
+        entry = REMARK.sub(_remark, entry)
+    entry = NEGATED.sub(" optional", entry)
+    # "Unit 2. Optional."
+    entry = re.sub(r"[;.]\s*(?=optional(?:\W*$|\s*[;.]))", ", ", entry, flags=re.IGNORECASE)
+    entry = LEAD_IN.sub(_lead_in, entry)
     joined = re.split(r"(;|[.](?=\s)|&|\+|\band\b(?!/or)|\bplus\b)", CHOICE.sub(" ", entry))
     entry = "".join(" " if ALTERNATIVE.search(part) else part for part in joined)
     # "Storage: Unit 1" says what the unit is awaited for.
     entry = ASIDE_CLAUSE.sub(" ", re.split(r"[(\[]", entry)[0])
     entry = re.sub(r"^\s*(?!units?\b|u\d)[\w /-]{1,40}:\s", "", NOT_AWAITED.split(entry)[0])
     named: set[int] = set()
+    settled: set[int] = set()  # by the statements before this one
     listing = True
-    parts = re.split(r"([,;+/&]|[.](?=\s)|\band\b|\bplus\b)", entry)
-    for mark, part in zip(["", *parts[1::2]], parts[::2], strict=True):
+    ends = previous = ""  # the marks that end a condition on the units behind it
+    pieces = re.split(r"([,;+/&\0]|[.](?=\s)|\band\b|\bplus\b)", entry)
+    marks = ["", *pieces[1::2], ""]
+    for mark, part, after in zip(marks[:-1], pieces[::2], marks[1:], strict=True):
+        if mark in (";", "."):
+            settled |= named
+            named = set()
+        if mark in ends:
+            ends = ""
+        goes_on, previous = mark == "," and bool(previous.strip()), part
+        if ends:
+            continue
         unit = AWAITED.match(part)
         lead = part[: unit.end("units")] if unit else ""
         bare = not re.search(r"\bu(?:nits?\b|\d)", lead, re.IGNORECASE)
         if unit and not (bare and (unit["more"].strip() or not listing)):
+            if after == _OPTIONAL:
+                continue  # "Unit 1 (optional)" says nothing about the next unit
             if NOT_REQUIRED.match(unit["more"]):
-                break
-            if SPOKEN_OF.match(unit["more"]):
+                ends = ",;."
+            elif SPOKEN_OF.match(unit["more"]):
                 # "Unit 1 - Unit 2 reads the same file" is no range.
                 named.update(map(int, re.findall(r"\d+", unit["units"])[:-1]))
                 break
-            named |= _listed_units(f"units {unit['units']}")
+            else:
+                named |= _listed_units(f"units {unit['units']}")
         elif re.search(r"\bu(?:nits?\s*|(?=\d))\d", part, re.IGNORECASE):
-            break
-        elif mark == "," and NOT_REQUIRED.match(part):
-            named.clear()  # "Unit 1, if time permits"
-            listing = False
+            if not NOT_REQUIRED.match(part):
+                break
+            # "Optional Unit 1, Unit 2" leaves out one, and "if Unit 1 is late, Unit 2" both.
+            ends = ",;." if re.match(r"\W*(?:optional|soft)\b", part, re.IGNORECASE) else ";."
+        elif NOT_REQUIRED.match(part):
+            if goes_on:
+                named.clear()  # "Unit 1, if time permits"
+                listing = False
+            else:
+                ends = ";."  # "If available, Unit 2"
         elif part.strip():
             listing = False  # "2" after "Unit 1" is a unit, but not after other words
-    return named
+        elif after == _OPTIONAL:
+            ends = ",;."  # "(optional) Unit 2"
+    return settled | named
 
 
 def _is_tentative(words: str) -> bool:
@@ -2916,10 +3011,9 @@ def _broken_promise(
         r"(?P<what>[^.;:]{0,120})",
         words,
     )
-    given = rf"\b(?:to|by|in|into|until|for) (?:the )?unit {target}\b(?! (?:owns|holds|has)\b)"
     if not (
         any(_is_that_work(promise["what"], missing) for promise in promises)
-        or re.search(given, HELD_ELSEWHERE.sub(" ", words))
+        or _hands_over(HELD_ELSEWHERE.sub(" ", words), target, missing, {cut.kind for cut in cuts})
     ):
         return f"no step of {unit} finishes that work, and owning the file promises none"
     if TENTATIVE.search(words) or re.search(rf"{said}(?:\w+ ){{0,3}}?{_HEDGED}", words):
@@ -2935,6 +3029,44 @@ def _is_that_work(what: str, missing: set[_Name]) -> bool:
     return bool(THE_SAME.match(clause)) or any(
         _is_same(name, other) for name in _names(NAME_TOKEN.findall(clause)) for other in missing
     )
+
+
+def _hands_over(words: str, target: int, missing: set[_Name], kinds: set[str]) -> bool:
+    """Whether the sentence leaves the missing work to the unit: "deferred to unit 3", "until unit
+    3 has saved it", "wired by unit 3". Another action or thing, as in "until unit 3 saves a
+    screenshot" or "the changelog goes to unit 3", hands over nothing."""
+
+    def is_missing(names: list[_Name], what: str) -> bool:
+        """Whether the names, or "the shared file" and "the registry entry", are that work."""
+        if any(_is_same(name, other) for name in names for other in missing):
+            return True
+        return all(FITS["wiring"].search(" ".join(name)) for name in names) and any(
+            (TO_STORAGE if kind == "storing" else FITS["wiring"]).search(what) for kind in kinds
+        )
+
+    for given in re.finditer(rf"\b(to|by|in|into|until|for) (?:the )?unit {target}\b", words):
+        rest = re.sub(r"^ \([^()]*\)", "", words[given.end() : given.end() + _REACH])
+        rest = CLAUSE_PART.split(rest)[0].rstrip(" .")
+        if rest and given[1] in ("until", "for"):
+            before = BEFORE_VERB.match(rest)
+            for verb in HANDED.finditer(rest):
+                what = rest[verb.end() :]
+                # "It" is the missing work only behind the first verb: "saves a screenshot and
+                # stores it" goes on about the screenshot.
+                names = _names(NAME_TOKEN.findall(what))
+                if before and before.end() == verb.start():
+                    if THE_SAME.match(what) or is_missing(names, what):
+                        return True
+                elif names and is_missing(names, ""):
+                    return True
+        elif not re.match(r" (?:owns|holds|has)\b", rest):
+            lead = TRANSFER_PART.split(words[max(0, given.start() - _REACH) : given.start()])[-1]
+            if given[1] == "by" and not re.search(rf"{HANDED.pattern} $", lead):
+                continue
+            about = _about(lead)
+            if not about or SPOKEN_WORK.search(lead) or is_missing(about, lead):
+                return True
+    return False
 
 
 def _rules_out(lines: list[str], missing: set[_Name], number: int) -> bool:

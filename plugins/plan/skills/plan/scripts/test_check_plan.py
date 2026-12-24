@@ -1192,6 +1192,17 @@ HEADED_CUTS = (
     ("### R1\n- Example\n  ### R2\n\n- CUT", False),
     ("### R1\n- Example\n\n  R2\n  ---\n\n- CUT", False),
     ("### R2\n- Example\n  - CUT", True),
+    # After that item, the heading above the list counts again.
+    ("### R2\n- Example\n  ### R2\n\n- CUT", True),
+    ("### R2\n- Example\n  ### R1\n\nCUT", True),
+    ("### R2\n1. Example\n   #### Details\n2. CUT", True),
+    ("### R2\n- ### R1\n- CUT", True),
+    ("### R2\n- Example\n  - Nested\n    ### R1\n  - CUT", True),
+    ("### R1\n- ### R2\n- CUT", False),
+    ("### R2\n- Example\n  ### R1\n  - CUT", False),
+    ("### R2\n- Example\n  ### R1\n  - Nested\n    ### R2\n  - CUT", False),
+    ("### R2\n- Example\n  ### R2\n### R1\n- CUT", False),
+    ("### R2\n- R1 part:\n  - Example\n    ### R2\n  - CUT", False),
 )
 
 
@@ -1304,6 +1315,25 @@ HANDOFFS = (
     ("Skip persistence because Unit 3 owns the shared file and adds the changelog.", False),
     ("Keep selections in memory until Unit 3 maybe wires them, as Unit 3 owns the file.", False),
     ("Keep selections in memory as Unit 3 owns the shared file and will not save them.", False),
+    # What the sentence waits for has to finish the missing work, and no other.
+    (PROMISED.replace("wires them", "has saved the selections"), True),
+    (PROMISED.replace("wires them", "draws the chart and saves the selections"), True),
+    (PROMISED.replace("wires them", "writes the shared file"), True),
+    (PROMISED.replace("until Unit 3 wires them", "until they are wired by Unit 3"), True),
+    (PROMISED.replace("until Unit 3 wires them", "and leave persistence to Unit 3"), True),
+    ("Leave the panel unwired until Unit 3 adds the registry entry, as Unit 3 owns the registry.",
+     True),
+    (PROMISED.replace("wires them", "saves a screenshot"), False),
+    (PROMISED.replace("wires them", "(Combine Integration) saves a screenshot"), False),
+    (PROMISED.replace("wires them", "saves a screenshot of the selections"), False),
+    (PROMISED.replace("wires them", "saves a screenshot and stores it"), False),
+    (PROMISED.replace("wires them", "finishes the documentation"), False),
+    (PROMISED.replace("wires them", "clears the selections"), False),
+    (PROMISED.replace("wires them", "is ready"), False),
+    (PROMISED.replace("until Unit 3 wires them", "until a screenshot is saved by Unit 3"), False),
+    (PROMISED.replace("until Unit 3 wires them", "until they are reviewed by Unit 3"), False),
+    ("Keep selections in memory as Unit 3 owns the shared file; the changelog goes to Unit 3.",
+     False),
 )
 
 
@@ -1358,6 +1388,83 @@ def assert_one_reading_of_prerequisites_contract(root: Path) -> None:
     unknown = UNITS + COMBINE_UNIT.replace("Units 1 and 2", "\n  - Unit 9")
     result = _check(root, _plan(units=unknown), "--check-lanes")
     _expect(problems, "an unknown unit in a nested bullet", result, 1, "unknown unit")
+    _report(problems)
+
+
+# What Unit 3 depends on, and whether it has to wait for Unit 2.
+PREREQUISITES = (
+    # Optional, whatever the words and brackets, and whatever they stand behind.
+    ("Unit 2 (not required)", False),
+    ("Unit 2 [optional]", False),
+    ("Unit 2 [not a hard dependency]", False),
+    ("Unit 2 (non-blocking)", False),
+    ("Unit 2 (optional for this release)", False),
+    ("Unit 2 (optional; Unit 1 covers it)", False),
+    ("Unit 2: the view (optional)", False),
+    ("Unit 2, not required", False),
+    ("Unit 2 is no longer needed", False),
+    ("Unit 2. Not required.", False),
+    # Any other remark says nothing about that.
+    ("Unit 2 (see Unit 1)", True),
+    ("Unit 1 [see Unit 2]", False),
+    ("Unit 2 (required, not optional)", True),
+    ("Unit 2 (not required by Unit 1)", True),
+    ("Unit 2 (the optional badge)", True),
+    ("Unit 2, so a restart is not required", True),
+    # A condition in front of a unit goes with it.
+    ("Optional: Unit 2", False),
+    ("If ready: Unit 2", False),
+    ("Storage (optional): Unit 2", False),
+    ("If available, Unit 2", False),
+    ("If Unit 1 is late, Unit 2", False),
+    ("(optional) Unit 2", False),
+    ("Unit 1; optional: Unit 2", False),
+    ("Unit 1 and, if available, Unit 2", False),
+    ("\n  - Unit 1\n  - Optional: Unit 2", False),
+    ("Storage: Unit 2", True),
+    # A condition on the field goes with everything in it.
+    ("Unit 1\n- **Depends on (optional):** Unit 2", False),
+    ("Unit 1\n- **Depends on** (if time permits): Unit 2", False),
+    ("Unit 1\n- Depends on (one of): Units 1 and 2", False),
+    ("Unit 1\n- Depends on (either): Unit 1; Unit 2", False),
+    ("Unit 1\n- **Depends on (optional):**\n  - Unit 2", False),
+    ("Unit 1\n- Depends on (one of):\n  - Unit 1\n  - Unit 2", False),
+    ("Unit 1\n- Depends on: optional:\n  - Unit 2", False),
+    ("Unit 1\n- Depends on (required): Unit 2", True),
+    ("Unit 1\n- Depends on (see Unit 1): Unit 2", True),
+    # An optional unit takes no other one with it.
+    ("Unit 1 (optional); Unit 2 (required)", True),
+    ("Unit 1 (optional), Unit 2 (required)", True),
+    ("Unit 1 (optional) and Unit 2", True),
+    ("Unit 1 (optional)\n  Unit 2 (required)", True),
+    ("\n  - Unit 1 (optional)\n  - Unit 2 (required)", True),
+    ("Unit 1 [not required]; Unit 2", True),
+    ("Unit 1 if available, Unit 2", True),
+    ("Unit 1, if time permits; Unit 2", True),
+    ("Unit 2; Unit 1, if time permits", True),
+    ("Optional: Unit 1; required: Unit 2", True),
+    ("If available, Unit 1; Unit 2", True),
+    ("none\n- Depends on (optional): Unit 1\n- Depends on: Unit 2", True),
+)
+
+
+def assert_an_optional_prerequisite_orders_nothing_contract(root: Path) -> None:
+    """Neither the lane check nor a scope cut may rely on a unit that need not come first, and
+    a required unit beside an optional one still counts."""
+    del root
+    module = _check_plan()
+    problems: list[str] = []
+    shared = UNITS.replace("pkg/writer.py", "pkg/registry.py")
+    for depends, ordered in PREREQUISITES:
+        third = COMBINE_UNIT.replace("Units 1 and 2", depends).replace("Combine Integration", "Save")
+        # Units 2 and 3 write the same file, so one has to wait for the other.
+        lanes = module._check_lanes(_plan(units=shared + third))
+        if bool(lanes) is ordered:
+            problems.append(f"lanes: {depends!r}: {lanes}")
+        units = f"{UNITS}- {INTERIM}\n{third}- Persist the selections.\n"
+        found = _scope_cuts(module, _plan(units=units))
+        if bool(found) is ordered:
+            problems.append(f"scope cut: {depends!r}: {found}")
     _report(problems)
 
 
@@ -1457,6 +1564,9 @@ class AntiDilutionPlanContract(unittest.TestCase):
 
     def test_prerequisites_are_read_in_one_way(self) -> None:
         assert_one_reading_of_prerequisites_contract(self.root)
+
+    def test_an_optional_prerequisite_orders_nothing(self) -> None:
+        assert_an_optional_prerequisite_orders_nothing_contract(self.root)
 
     def test_long_lines_are_read_quickly(self) -> None:
         assert_long_lines_are_read_quickly_contract(self.root)
