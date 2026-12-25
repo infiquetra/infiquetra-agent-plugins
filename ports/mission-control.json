@@ -30,6 +30,7 @@
       "archive",
       "assign-mimir",
       "audit-ingest",
+      "audit-run",
       "auto-label",
       "close",
       "comment",
