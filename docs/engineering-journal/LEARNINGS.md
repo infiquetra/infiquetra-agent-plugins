@@ -2,6 +2,18 @@
 
 ## 2026-12-25
 
+### A rewrite that fixes every finding can still lose a requirement, and an audit of the new text cannot see it
+
+**Evidence.** Six issues were rewritten from audit findings on 2026-12-25. One text still asked for
+"all five tiers" of checks, but the list of the five tiers was gone. No finding had asked for that.
+
+**Mechanism.** The writer works from the findings, so everything else gets less attention. An audit
+reads only the current text, so it cannot tell that something used to be there. Here the leftover
+reference gave it away. A requirement that is dropped cleanly leaves no trace.
+
+**Generalizable rule.** After a rewrite, compare the new text with the old one. The `issues` skill
+now asks for this under "Fix audit findings".
+
 ### A reviewer's "read-only" option is a claim until a write is seen to fail under it
 
 **Evidence.** Tried on this Mac with codex-cli 0.180.0. `codex exec --sandbox read-only` created a

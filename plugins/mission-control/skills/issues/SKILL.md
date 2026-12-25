@@ -113,3 +113,17 @@ the options.
 
 The Gemini app cannot run these commands yet: there, ask Daily Operations to run
 the audit. Then read the result from the issue, where it is posted as a comment.
+
+## Fix audit findings
+
+When asked to fix the findings on one or more issues, read the newest audit
+comment on each and correct the texts as one set. Edit the issue texts
+themselves, keep their headings, and do not move cards.
+
+Before saving, compare each new text with the old one. Keep every requirement,
+list, limit and test unless a finding says it is wrong. A list that the text
+still refers to must still be in it.
+
+Use the suggested defaults and list them under "Defaults used". Ask the operator
+before going against a finding, or when a decision is theirs. Say when all of the
+issues are updated. A changed text needs a new audit.

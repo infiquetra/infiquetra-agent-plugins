@@ -88,6 +88,14 @@ def test_the_gemini_app_keeps_the_rules_and_asks_daily_operations(gemini_build, 
     )
 
 
+def test_the_gemini_app_keeps_every_requirement_when_it_fixes_findings(gemini_build):
+    text = (gemini_build / GEMINI["issues"] / "SKILL.md").read_text(encoding="utf-8")
+    assert has_sentence(text, r"fix the findings", r"newest audit comment", r"one set")
+    assert has_sentence(text, r"compare each new text with the old one")
+    assert has_sentence(text, r"keep every requirement", r"unless a finding")
+    assert has_sentence(text, r"do not move cards")
+
+
 @pytest.mark.parametrize("path", MOVERS.values(), ids=MOVERS)
 def test_a_complete_context_no_longer_moves_a_card(path):
     text = path.read_text(encoding="utf-8")
