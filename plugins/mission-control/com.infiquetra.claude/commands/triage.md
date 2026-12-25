@@ -24,8 +24,8 @@ Triage an existing issue by analyzing its content, recommending appropriate labe
 5. Applies auto-label rules
 6. Adds to project board if not already there
 7. Sets project fields when the target board exposes them
-8. Recommends initial board status (`Ready for Planning` if context complete, `Backlog` or
-   `Discovering` if missing context)
+8. Recommends initial board status (`Ready for Planning` only when `issue audit-check` says
+   `valid`, otherwise `Backlog` or `Discovering`)
 
 ## Examples
 
@@ -48,7 +48,10 @@ python3 "$SCRIPT" flow discover-project --repo infiquetra-agent-plugins
 python3 "$SCRIPT" config show
 python3 $SCRIPT board add --project agent-platform --repo infiquetra-agent-plugins --number 42
 
-# Set project fields directly when needed
+# Check the audit before recommending Ready for Planning
+python3 "$SCRIPT" issue audit-check --issue infiquetra-agent-plugins#42
+
+# Set project fields directly when needed (this one only when audit-check says valid)
 python3 $SCRIPT flow set-field --project agent-platform \
   --repo infiquetra-agent-plugins --number 42 \
   --field Status --option "Ready for Planning"
@@ -80,8 +83,12 @@ When the user invokes `/triage repo#number`:
    than the card currently sits in, write the Stage too, or the card is left out-of-Stage:
    `flow set-field --field Stage --option <Stage>`. The Stage each Status belongs to is in
    `skills/board-ops/references/kanban-workflow.md`.
-   - Defect (critical/high): move to `Implementing`
-   - Has complete context: `Ready for Planning`
+   - Defect (critical/high): move to `Implementing`. This is the fast track: an urgent defect
+     goes past `Ready for Planning` without waiting for an audit. It still needs a valid audit
+     before a plan that includes it is approved.
+   - `issue audit-check --issue <repo>#<N>` says `valid`: `Ready for Planning`
+   - No valid audit: leave it where it is, say so, and offer the audit
+     (`issue audit-run --issue <repo>#<N>`). Never audit an issue this session wrote
    - Needs more context: keep `needs-plan` on actionable cards, optionally add `needs-context`,
      and leave in `Backlog` or `Discovering`
 9. Show summary of all actions taken

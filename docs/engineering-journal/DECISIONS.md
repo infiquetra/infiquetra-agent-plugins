@@ -1,5 +1,29 @@
 # Decisions - infiquetra-agent-plugins
 
+## 2026-12-25
+
+### Claude may audit issues because its real shell can be tested without AI
+
+**Decision.** `issue audit-run --reviewer claude` is allowed. Before each audit the command runs the
+installed `claude` with the reviewer's own options against a small local server that takes the
+model's place. The server orders one test command at a time and asks for no sandbox. The audit
+starts only if writes, outside reads and the network all fail and the shell is the only tool.
+
+**Rationale.** Claude's file tools run outside the system sandbox, so the reviewer gets none, and
+Claude has no command like `codex sandbox` that runs one command under given settings. Replacing only
+the model tests the program, the options and any managed settings that will really apply.
+
+**Consequences.** The proof takes about 17 seconds. Claude cannot save its working directory under
+these settings, so each command it runs reports a failure at the end; the reviewer is told to ignore
+that. A Claude Code release that changes its messages or adds a tool makes the proof fail, which
+refuses the audit.
+
+**Rejected alternatives.** Wrapping the shell in our own `sandbox-exec`: macOS refuses a sandbox
+inside a sandbox. Testing a copy of the settings with `sandbox-exec`: that tests the copy. Letting
+Claude write to its shared temporary folder: other sessions keep files there.
+
+**Revisit when.** Claude Code gains a command that runs one command under its sandbox.
+
 ## 2026-12-24
 
 ### Read-only surveys run on Sonnet high instead of Haiku max

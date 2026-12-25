@@ -74,7 +74,7 @@ def _render(record: dict, objective: str) -> AuditCard:
         prefix = "[DEFECT]"
         labels = ("defect", "needs-plan")
         severity = record["severity"]["overall_severity"]
-        fields.update(Stage="Shaping", Status="Ready for Planning", Priority=PRIORITY[severity])
+        fields.update(Stage="Shaping", Status="Defining requirements", Priority=PRIORITY[severity])
         evidence = record["evidence"]
         paths = dict.fromkeys(_text(e["file"]) for e in evidence)
         sections = {

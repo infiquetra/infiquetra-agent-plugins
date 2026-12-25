@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [2.24.0] - 2026-12-25
+
+- Add `issue audit-check`, `issue audit-run` and `issue audit-list`. An audit is a review of
+  finished issues by a model that did not write them, posted as one comment on each issue.
+  `audit-check` says whether that review still holds. The reviewer is Codex, or Claude with a
+  spending limit, and neither starts until a test without AI shows that it cannot write, read
+  outside its folder or use the network. A record that is incomplete, damaged or contradicts
+  itself does not count, and public and private issues are never audited in one run. A wrong
+  issue name does not affect the other issues in a check. `audit-list` reads the boards of the
+  local infiquetra-sdlc checkout and of the plugin's own list, and names them.
+- The `issues` and `board-ops` skills, the `sdlc-operator` agent and `/triage` call an issue
+  ready for planning only when `audit-check` says `valid`.
+- `audit-ingest` files confirmed defects under "Defining requirements", no longer under
+  "Ready for Planning", because nobody has audited them yet.
+
 - Accept a low-risk defect with five sections: Objective, Files expected to change,
   Acceptance criteria, Verification and Risk. A card that omits a baseline section this way
   is refused when its title or body touches authentication, permissions, billing, destructive

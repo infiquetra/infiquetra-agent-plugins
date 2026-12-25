@@ -5,7 +5,7 @@ lifecycle on Infiquetra's 18 active per-project `stage_flow` boards,
 #4 and #10–#26 (upstream plugin version 2.21.0).
 This tree is authored in this repository from the import of
 `infiquetra-claude-plugins` (a retired, archived repository; this one is the only
-plugin source) at `acc99fe7`. The package version is 2.23.0.
+plugin source) at `acc99fe7`. The package version is 2.24.0.
 It does not ship `PROVENANCE.json`; the pin is the changelog entry above
 the 2.21.0 history.
 
@@ -28,6 +28,7 @@ are `issue prepare` and `issue create-prepared`.
 | `scripts/sync_template_docs.py` | Regenerates the issue-template reference from infiquetra-sdlc |
 | `scripts/executor_profile_lint.py` | Executor-profile lint over the bundled tier palette |
 | `scripts/qa_directive.py` | QA Directive checks and the team-hermod intake compiler; imported by the CLI, not a second entrypoint |
+| `scripts/issue_audit.py` | Issue audits: the check, the contained reviewer and the list; reached through `sdlc_manager.py issue audit-*` |
 | `scripts/triage_suggest.py` | Advisory triage judgments; imported by the CLI, not a second entrypoint |
 | `skills/` | The three skills below |
 | `config/` | Vendored board and workflow configuration |
@@ -77,7 +78,7 @@ Every GitHub access goes through the `gh` CLI. The split recorded in
 | Group | Read-only against GitHub | Mutates GitHub |
 |---|---|---|
 | `board` | `view`, `wip`, `standup`, `discover-fields` | `add`, `move`, `archive` |
-| `issue` | `prepare`, `intent-envelope`, `invalidate-bogus-objectives` | `create`, `create-prepared`, `approve`, `close`, `reopen`, `comment`, `label-add`, `label-remove` |
+| `issue` | `prepare`, `intent-envelope`, `invalidate-bogus-objectives`, `audit-check`, `audit-list`, `audit-run --dry-run` | `audit-run`, `create`, `create-prepared`, `approve`, `close`, `reopen`, `comment`, `label-add`, `label-remove` |
 | `labels` | `audit` | `deploy`, `auto-label`, `sync-fields` |
 | `fields` | `discover`, `create-option` | `set-options` |
 | `metrics` | `cycle-time`, `throughput`, `wip-age`, `column-time` | — |
@@ -103,7 +104,7 @@ and prints the proposed issue bodies. Use an Objective that already exists on th
 
 | Verdict | Issue and labels | Board fields |
 |---|---|---|
-| `confirmed` | Defect with `defect` and `needs-plan` | Shaping / Ready for Planning, with Priority P0 for critical, P1 for high, P2 for medium and P3 for low or informational |
+| `confirmed` | Defect with `defect` and `needs-plan` | Shaping / Defining requirements, with Priority P0 for critical, P1 for high, P2 for medium and P3 for low or informational |
 | `needs_validation` | Exploration with `exploration` and `research` | Intake / Triage |
 | `rejected` | Skip, or retire a matching open exploration with `--retire-rejected` | Retro / Ready to close on retirement |
 
@@ -114,6 +115,22 @@ markers across open and closed issues and reads back each item after setting its
 If a run stops partway through, rerun the same command to finish pending items.
 Run one apply per repository at a time. GitHub issue creation and fingerprint lookup
 are separate requests.
+
+## Auditing issues before planning
+
+`issue audit-check`, `issue audit-run` and `issue audit-list` say whether an issue has been
+reviewed by a model that did not write it. [The issue audit](skills/issues/references/issue-workflow.md#issue-audit)
+explains the states and options.
+
+The reviewer reads text that anybody may have written, so it runs contained. Before every
+audit the command proves, without AI, that a write, a read outside the audit folder and a
+network connection all fail under the reviewer's own settings, and it refuses to start if
+one succeeds. The proof covers the sandbox settings only. The reviewer's other tools, such as
+mail, web search and file tools, are switched off by its start options, and the proof does
+not test that. For Codex the proof uses `codex sandbox`. For Claude it runs the real `claude`
+program with the reviewer's own options against a small local server that takes the model's
+place and orders the test commands. The reviewer gets only a short list of environment
+variables, so no API key can end up in a posted comment.
 
 ## Sending a card to team-hermod for testing
 

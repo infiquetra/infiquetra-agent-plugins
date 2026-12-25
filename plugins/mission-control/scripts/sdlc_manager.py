@@ -25,6 +25,10 @@ Usage:
     sdlc_manager.py issue create-prepared docs/sdlc-issue-drafts/<draft>.md
     sdlc_manager.py issue intent-envelope --run-mode unattended --merge auto
 
+    sdlc_manager.py [--format json] issue audit-check --issue athena-service#42 [repo#N ...]
+    sdlc_manager.py issue audit-run --issue athena-service#42 [repo#N ...] [--dry-run]
+    sdlc_manager.py issue audit-list [--since 2026-12-01]
+
     sdlc_manager.py labels sync-fields --repo athena-service --number 42
     sdlc_manager.py labels audit --repo athena-service
     sdlc_manager.py labels deploy --repo athena-service
@@ -121,6 +125,21 @@ def _normalize_repo_arg(value: str) -> str:
             f"unsupported repo owner {owner!r}; pass a bare Infiquetra repo name or {ORG}/<repo>"
         )
     return name
+
+
+def _issue_ref_arg(value: str) -> str:
+    """Normalize ``repo#n`` or ``infiquetra/repo#n`` to ``infiquetra/repo#n``, in lower case like GitHub."""
+    repo, _, number = value.strip().lower().partition("#")
+    if not re.fullmatch(r"[1-9][0-9]*", number):
+        raise argparse.ArgumentTypeError(f"{value!r} is not repo#number")
+    return f"{ORG}/{_normalize_repo_arg(repo)}#{number}"
+
+
+def _date_arg(value: str) -> str:
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a YYYY-MM-DD date") from None
 
 
 def _parse_numbers_arg(value: str) -> list[int]:
@@ -8389,6 +8408,45 @@ def main() -> None:
     issue_intent_envelope_p.add_argument("--authored-by", default="")
 
     # U3 (#279): issue write verbs — close / reopen / comment / label-add / label-remove
+    audit_check_p = issue_sp.add_parser(
+        "audit-check", help="Say whether each issue has a valid audit (no AI)"
+    )
+    audit_run_p = issue_sp.add_parser(
+        "audit-run", help="Audit issues as one set and record the result on each (uses AI)"
+    )
+    for audit_p in (audit_check_p, audit_run_p):
+        audit_p.add_argument(
+            "--issue",
+            dest="issues",
+            action="extend",
+            nargs="+",
+            required=True,
+            # audit-check reports a bad name as that issue's state and still checks the others.
+            type=str if audit_p is audit_check_p else _issue_ref_arg,
+            metavar="REPO#N",
+            help="One or more issues, as repo#number or infiquetra/repo#number; can be repeated",
+        )
+    audit_run_p.add_argument(
+        "--reviewer",
+        default="codex",
+        help="codex (default) or claude; a Google model is refused because Gemini writes issues",
+    )
+    audit_run_p.add_argument(
+        "--max-budget-usd", type=float, default=None, help="Spending limit, required for claude"
+    )
+    audit_run_p.add_argument(
+        "--dry-run", action="store_true", help="Run the audit and print the records, post nothing"
+    )
+    audit_list_p = issue_sp.add_parser(
+        "audit-list", help="List cards in Ready for Planning without a valid audit (no AI)"
+    )
+    audit_list_p.add_argument(
+        "--since",
+        type=_date_arg,
+        default=None,
+        help="Only cards whose Status was last set on or after this date (YYYY-MM-DD)",
+    )
+
     issue_close_p = issue_sp.add_parser("close", help="Close a GitHub issue (idempotent)")
     issue_close_p.add_argument("--repo", required=True, type=_normalize_repo_arg)
     issue_close_p.add_argument("--number", required=True, type=int)
@@ -8832,6 +8890,19 @@ def main() -> None:
                     authored_by=args.authored_by,
                 )
             # U3 (#279): issue write verbs
+            elif args.action in ("audit-check", "audit-run", "audit-list"):
+                # Imported here because issue_audit imports this module.
+                import issue_audit
+
+                if args.action == "audit-check":
+                    sys.exit(issue_audit.check_command(args.issues, fmt))
+                if args.action == "audit-list":
+                    sys.exit(issue_audit.list_command(args.since, fmt))
+                sys.exit(
+                    issue_audit.run_command(
+                        args.issues, args.reviewer, args.dry_run, args.max_budget_usd, fmt
+                    )
+                )
             elif args.action == "close":
                 issue_close(args.repo, args.number, fmt)
             elif args.action == "reopen":

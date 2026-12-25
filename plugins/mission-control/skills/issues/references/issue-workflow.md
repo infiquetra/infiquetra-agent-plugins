@@ -290,7 +290,52 @@ Safe starting statuses (the declared Stage drives them):
 - Readiness accepts any `Status` configured for the declared `Stage`, plus the
   cross-cutting `Blocked`; retired (`Idea`, `Shaping`, `Done`), unknown, and
   out-of-Stage values are refused.
-- Never auto-move a prepared issue to `Ready for Planning`.
+- Never auto-move a prepared issue to `Ready for Planning`. It goes there only when
+  `audit-check` says `valid`.
+
+### Issue audit
+
+An audit is a review of finished issues by a model that did not write them. It reads
+the current code, and it changes nothing. The result is one comment on each issue.
+
+```bash
+python3 scripts/sdlc_manager.py --format json issue audit-check --issue <repo>#<N>
+python3 scripts/sdlc_manager.py issue audit-run --issue <repo>#<N> <repo>#<M> --dry-run
+python3 scripts/sdlc_manager.py issue audit-list --since 2026-12-01
+```
+
+`audit-check` gives each issue one state and exits 0 only when every issue is `valid`,
+`exempt` or `finished`. Before you move a card, read the state and not the exit code:
+
+| State | Meaning |
+|---|---|
+| `valid` | The newest audit said ready, and the title and text are unchanged |
+| `missing` | Nobody has audited it |
+| `changed` | The title or text changed after the audit; ticking a box does not count |
+| `not_ready` | The newest audit said not ready |
+| `waiting_for_jeff` | The newest audit left a question for Jeff |
+| `exempt` | An exploration or a context update |
+| `finished` | Closed as completed |
+| `could_not_check` | GitHub failed, the name is wrong, outside the organization, not found, moved or a pull request, the issue was dropped, or the audit comment was edited, damaged or incomplete |
+
+`audit-run` takes up to 20 issues and up to 45 minutes. Codex is the reviewer unless
+`--reviewer claude --max-budget-usd <limit>` is given. A Google model is refused, because
+Gemini writes the issues. Before it starts the reviewer, the command proves without AI
+that the reviewer cannot write, read outside its folder or use the network, and it stops
+if the proof fails. It takes only open issues labeled capability, enhancement or defect.
+A record names every issue in the run, so public and private issues need separate runs. A
+public issue whose parent or blocker is private is refused. After posting, the command
+looks for each record again, and if it cannot find one it says that the result is
+uncertain. Look at the issue before you run the audit again. `--dry-run` prints the records and posts nothing. It exits 0 when
+every issue got a record, whatever the verdict. If the second audit in a row says not
+ready, its open findings become questions for Jeff.
+
+A wrong name does not affect the other issues in the same `audit-check`. The reason says
+what is wrong, and it says that GitHub could not be read only when that is what happened.
+
+`audit-list` lists the cards in `Ready for Planning` that `audit-check` would not pass. It
+reads every board in the local infiquetra-sdlc checkout's list or in the plugin's own, and
+it names the boards it read.
 
 ### Create Issue with Template
 
