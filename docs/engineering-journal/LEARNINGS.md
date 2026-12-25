@@ -41,6 +41,19 @@ linked sources, the repository's rules, the compiler, the tests and the verifica
 **Generalizable rule.** When a model's answer blocks people, make it name which listed harm applies
 and why nothing already in place prevents it. Let everything else be a note.
 
+### A list of what to check goes stale quietly, so the output must name what it checked
+
+**Evidence.** `issue audit-list` missed the Quality Assurance board (Project #26) and its five cards.
+It used only the board list in the local infiquetra-sdlc checkout, which was four commits behind,
+and its answer looked complete. `_boards` in `plugins/mission-control/scripts/issue_audit.py` now
+joins that list with the plugin's own, and the output names every board.
+`test_the_list_reads_the_boards_of_both_lists_and_names_them` covers it.
+
+**Mechanism.** `_resolve_project_mappings` lets the local checkout replace the plugin's list. That
+suits someone testing a change, but either copy can be the older one.
+
+**Generalizable rule.** When a report says what is missing, print the places it looked in.
+
 ## 2026-12-24
 
 ### A check for a banned decision has to be tested in words it does not know

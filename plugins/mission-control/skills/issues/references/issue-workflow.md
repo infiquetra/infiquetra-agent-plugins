@@ -316,7 +316,7 @@ python3 scripts/sdlc_manager.py issue audit-list --since 2026-12-01
 | `waiting_for_jeff` | The newest audit left a question for Jeff |
 | `exempt` | An exploration or a context update |
 | `finished` | Closed as completed |
-| `could_not_check` | GitHub failed, the issue was dropped, or the audit comment was edited, damaged or incomplete |
+| `could_not_check` | GitHub failed, the name is wrong, outside the organization, not found, moved or a pull request, the issue was dropped, or the audit comment was edited, damaged or incomplete |
 
 `audit-run` takes up to 20 issues and up to 45 minutes. Codex is the reviewer unless
 `--reviewer claude --max-budget-usd <limit>` is given. A Google model is refused, because
@@ -330,7 +330,12 @@ uncertain. Look at the issue before you run the audit again. `--dry-run` prints 
 every issue got a record, whatever the verdict. If the second audit in a row says not
 ready, its open findings become questions for Jeff.
 
-`audit-list` lists the cards in `Ready for Planning` that `audit-check` would not pass.
+A wrong name does not affect the other issues in the same `audit-check`. The reason says
+what is wrong, and it says that GitHub could not be read only when that is what happened.
+
+`audit-list` lists the cards in `Ready for Planning` that `audit-check` would not pass. It
+reads every board in the local infiquetra-sdlc checkout's list or in the plugin's own, and
+it names the boards it read.
 
 ### Create Issue with Template
 

@@ -33,4 +33,5 @@ def test_every_named_issue_reaches_the_command(monkeypatch, command, form):
     with pytest.raises(SystemExit) as stopped:
         audit.sdlc.main()
     assert stopped.value.code == 0
-    assert seen == ["infiquetra/alpha#1", "infiquetra/beta#2", "infiquetra/alpha#3"]
+    # audit-check gets the names as typed, so that it can say what is wrong with one of them.
+    assert [audit.normalize_ref(ref) for ref in seen] == ["infiquetra/alpha#1", "infiquetra/beta#2", "infiquetra/alpha#3"]

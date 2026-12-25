@@ -62,6 +62,14 @@ class ReviewerNotContained(RuntimeError):
     """The proof failed or could not run, so the reviewer must not start."""
 
 
+class WrongReference(RuntimeError):
+    """GitHub answered, but the name does not lead to an issue. ``problem`` leaves the name out."""
+
+    def __init__(self, ref: str, problem: str) -> None:
+        super().__init__(f"{ref} {problem}")
+        self.problem = problem
+
+
 def _note(message: str) -> None:
     """Progress goes to stderr, so ``--format json`` stays clean."""
     print(message, file=sys.stderr, flush=True)
@@ -113,11 +121,16 @@ def _signed_in_login() -> str:
 
 
 def _read_issue(ref: str) -> dict[str, Any]:
-    issue: dict[str, Any] = sdlc._rest_get(_api_path(ref))
+    try:
+        issue: dict[str, Any] = sdlc._rest_get(_api_path(ref))
+    except sdlc.GhApiError as exc:
+        if exc.status_code in (404, 410):  # 410 is a deleted issue.
+            raise WrongReference(ref, "was not found on GitHub") from None
+        raise
     if issue.get("pull_request"):
-        raise RuntimeError(f"{ref} is a pull request, not an issue")
+        raise WrongReference(ref, "is a pull request, not an issue")
     if not issue["html_url"].lower().endswith(f"/{ref.replace('#', '/issues/')}".lower()):
-        raise RuntimeError(f"{ref} has moved to {issue['html_url']}")
+        raise WrongReference(ref, f"has moved to {issue['html_url']}")
     return issue
 
 
@@ -348,7 +361,7 @@ def _state_of(
     if damage:  # Only now: a finished or exempt issue needs no record.
         return entry("could_not_check", damage)
     if record is None:
-        return entry("missing", "nobody has audited this issue")
+        return entry("missing", "no audit is recorded")
     if record["fingerprint"] != _fingerprint_of(issue):
         return entry("changed", "the title or text changed after the audit")
     if record["questions"]:
@@ -358,26 +371,47 @@ def _state_of(
     return entry("valid", "the audit said ready and the issue has not changed since")
 
 
+def _name_problem(value: str) -> str:
+    if re.fullmatch(r"[^/\s#]+/[^/\s#]+#[1-9][0-9]*", value.strip()):
+        return f"it is outside the {sdlc.ORG.lower()} organization"
+    return "it is not written as repo#number"
+
+
+def _not_read(exc: RuntimeError) -> str:
+    """Why GitHub could not be read, without the address, so it reads the same for each issue."""
+    cause = re.sub(r'\b[A-Z][a-z]+ "https?://[^"]*": ', "", str(exc))
+    return f"GitHub could not be read: {cause.removeprefix('gh command failed: ')}"
+
+
 def check_issues(refs: Sequence[str], now: datetime | None = None) -> dict[str, Any]:
-    """The state of each issue. A GitHub failure is a state, never an exception."""
-    names = _unique_refs(refs)
+    """The state of each issue. A bad name or a GitHub failure is a state, never an exception."""
+    names: dict[str, str] = {}  # Each issue, and what is wrong with its name.
+    for value in refs:
+        try:
+            names[normalize_ref(value)] = ""
+        except ValueError:
+            names[value.strip()] = _name_problem(value)
     try:
         login, problem = _signed_in_login(), ""
     except RuntimeError as exc:
-        login, problem = "", f"GitHub could not be read: {exc}"
+        login, problem = "", _not_read(exc)
 
     def check(ref: str) -> dict[str, Any]:
-        if problem:
-            return _entry(ref, "could_not_check", problem)
+        if names[ref] or problem:
+            return _entry(ref, "could_not_check", names[ref] or problem)
         try:
             return _state_of(_read_issue(ref), _read_comments(ref), login, ref)
-        except (RuntimeError, ValueError, KeyError, TypeError) as exc:
-            return _entry(ref, "could_not_check", f"GitHub could not be read: {exc}")
+        except WrongReference as exc:
+            return _entry(ref, "could_not_check", f"it {exc.problem}")
+        except RuntimeError as exc:
+            return _entry(ref, "could_not_check", _not_read(exc))
+        except (ValueError, KeyError, TypeError):
+            return _entry(ref, "could_not_check", "GitHub's answer about it could not be used")
 
     return {
         "schemaVersion": SCHEMA_VERSION,
         "checkedAt": _timestamp(now),
-        "issues": _in_parallel(check, names),
+        "issues": _in_parallel(check, list(names)),
     }
 
 
@@ -465,16 +499,30 @@ def _listed_state(content: dict[str, Any], login: str) -> dict[str, Any]:
     return _state_of(issue, comments, login, ref)
 
 
+def _boards() -> list[dict[str, Any]]:
+    """Every board in the local infiquetra-sdlc checkout's list or in the plugin's own.
+
+    Either list can be the older one, and a board missing from it would hide its cards.
+    """
+    local = sdlc._resolve_project_mappings(sdlc.get_sdlc_path())
+    own = json.loads(sdlc._VENDORED_PROJECT_MAPPINGS_PATH.read_text(encoding="utf-8"))
+    names = {
+        project["number"]: project.get("name") or key
+        for mappings in (local, own)
+        for key, project in mappings.get("projects", {}).items()
+    }
+    return [{"number": number, "name": names[number]} for number in sorted(names)]
+
+
 def list_unaudited(since: str | None = None) -> dict[str, Any]:
     """Cards in "Ready for Planning" that ``audit-check`` would not pass.
 
     A board that cannot be read fails the whole list: a short list would look like good news.
     """
     login = _signed_in_login()
-    projects = sdlc._resolve_project_mappings(sdlc.get_sdlc_path())["projects"]
-    numbers = sorted(project["number"] for project in projects.values())
+    boards = _boards()
     cards: dict[str, dict[str, Any]] = {}
-    for items in _in_parallel(_board_items, numbers):
+    for items in _in_parallel(_board_items, [board["number"] for board in boards]):
         for item in items:
             status_set = (item.get("fieldValueByName") or {}).get("updatedAt") or ""
             if since and not status_set:
@@ -485,6 +533,7 @@ def list_unaudited(since: str | None = None) -> dict[str, Any]:
     return {
         "schemaVersion": SCHEMA_VERSION,
         "checkedAt": _timestamp(),
+        "boards": boards,
         "cardsRead": len(cards),
         "issues": sorted(
             (entry for entry in entries if entry["state"] not in PASSING_STATES),
@@ -1303,6 +1352,8 @@ def list_command(since: str | None, fmt: str) -> int:
         for entry in result["issues"]:
             print(f"{entry['issue']}: {entry['state']} ({entry['reason']})")
         print(f"{len(result['issues'])} of {result['cardsRead']} cards have no valid audit.")
+        boards = ", ".join(f"{board['name']} ({board['number']})" for board in result["boards"])
+        print(f"Boards read: {boards}.")
     return 0
 
 

@@ -8421,7 +8421,8 @@ def main() -> None:
             action="extend",
             nargs="+",
             required=True,
-            type=_issue_ref_arg,
+            # audit-check reports a bad name as that issue's state and still checks the others.
+            type=str if audit_p is audit_check_p else _issue_ref_arg,
             metavar="REPO#N",
             help="One or more issues, as repo#number or infiquetra/repo#number; can be repeated",
         )
