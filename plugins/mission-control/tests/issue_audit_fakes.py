@@ -12,6 +12,7 @@ import hashlib
 import importlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -116,6 +117,12 @@ def empty_state() -> dict:
         "fail": [],
         "fail_boards": [],
         "fail_posts": [],
+        "drop_posts": [],  # POST answers success and stores nothing
+        "garble_posts": [],  # POST answers with something that is not JSON and stores nothing
+        "garble_issues": [],  # the issue answers without its title, text or address
+        "hide_after_post": [],  # once a record is posted, the comments cannot be read
+        "private": [],  # repository names
+        "outage": None,  # "signed-out" or "rate-limit": every call fails that way
         "seq": 0,
         "log": [],
         "writes": [],
@@ -134,6 +141,12 @@ class FakeGitHub:
 
     def handle(self, argv: list[str], stdin: str | None) -> tuple[int, str, str]:
         self.state["log"].append(argv)
+        if self.state["outage"] == "signed-out":
+            return 4, "", "To get started with GitHub CLI, please run:  gh auth login\n"
+        if self.state["outage"] == "rate-limit":
+            message = "API rate limit exceeded for user ID 1."
+            out = json.dumps({"message": message, "status": "403"})
+            return 1, out, f"gh: {message} (HTTP 403)\n"
         for needle in self.state["fail"]:
             if needle in " ".join(argv) + " " + (stdin or ""):
                 return self._error(502, "Bad Gateway")
@@ -164,6 +177,8 @@ class FakeGitHub:
         if "--paginate" in argv and path:
             path += ("&" if "?" in path else "?") + "per_page=100000&page=1"
         code, payload = self._rest(method, (path or "").lstrip("/"), body)
+        if payload == "<garbled>":
+            return 0, "<html>Bad Gateway</html>", ""
         if code != 200:
             return self._error(code, "Not Found" if code == 404 else "Refused")
         if jq:
@@ -192,27 +207,43 @@ class FakeGitHub:
             if not is_comment:
                 self.state["violations"].append([method, raw, body])
                 return 403, None
-            ref = f"{parts[1]}/{parts[2]}#{parts[4]}"
-            if ref not in self.state["issues"]:
+            ref = self.known(f"{parts[1]}/{parts[2]}#{parts[4]}")
+            if ref is None:
                 return 404, None
             if ref in self.state["fail_posts"]:
                 return 502, None
+            if ref in self.state["garble_posts"]:
+                return 200, "<garbled>"
+            if ref in self.state["drop_posts"]:
+                return 200, {"id": 0, "body": body["body"], "html_url": url_of(ref)}
             comment = self.add_comment(ref, body["body"], self.state["login"])
             self.state["writes"].append({"issue": ref, "body": body["body"]})
             return 200, comment
         if parts == ["user"]:
             return 200, {"login": self.state["login"]}
         if len(parts) == 3 and parts[0] == "repos":
-            return 200, {"full_name": f"{parts[1]}/{parts[2]}", "default_branch": "main"}
+            name = f"{parts[1]}/{parts[2]}".lower()
+            private = name in [r.lower() for r in self.state["private"]]
+            return 200, {
+                "full_name": name,
+                "default_branch": "main",
+                "private": private,
+                "visibility": "private" if private else "public",
+            }
         if len(parts) < 5 or parts[0] != "repos" or parts[3] != "issues" or not parts[4].isdigit():
             return 404, None
-        ref = f"{parts[1]}/{parts[2]}#{parts[4]}"
-        if ref not in self.state["issues"]:
+        ref = self.known(f"{parts[1]}/{parts[2]}#{parts[4]}")
+        if ref is None:
             return 404, None
         tail = parts[5:]
         if not tail:
+            if ref in self.state["garble_issues"]:
+                return 200, {"number": int(parts[4]), "state": "open"}
             return 200, self.issue_json(ref)
         if tail == ["comments"]:
+            posted = any(write["issue"] == ref for write in self.state["writes"])
+            if posted and ref in self.state["hide_after_post"]:
+                return 502, None
             return 200, self._page(self.state["comments"].get(ref, []), query)
         if tail == ["parent"]:
             parent = self.state["parents"].get(ref)
@@ -226,6 +257,10 @@ class FakeGitHub:
         size = int(query.get("per_page", ["30"])[-1])
         page = int(query.get("page", ["1"])[-1])
         return items[(page - 1) * size : page * size]
+
+    def known(self, ref: str) -> str | None:
+        """The stored name of an issue. GitHub ignores case in owner and repository names."""
+        return next((r for r in self.state["issues"] if r.lower() == ref.lower()), None)
 
     def issue_json(self, ref: str) -> dict:
         issue = self.state["issues"][ref]
@@ -296,7 +331,7 @@ class FakeGitHub:
                             "hasNextPage": end < len(refs),
                             "endCursor": str(end) if end < len(refs) else None,
                         },
-                        "nodes": [self._item(number, ref) for ref in refs[start:end]],
+                        "nodes": [self._item(number, ref, query) for ref in refs[start:end]],
                     },
                 }
             }
@@ -304,14 +339,17 @@ class FakeGitHub:
             return 1, "", "fake gh: unsupported GraphQL query; read issues through REST\n"
         return 0, json.dumps({"data": data}), ""
 
-    def _item(self, number: str, ref: str) -> dict:
+    def _item(self, number: str, ref: str, query: str = "") -> dict:
         issue = self.state["issues"][ref]
         repo, issue_number = ref.split("#")
         owner, name = repo.split("/")
         status_at = self.state["status"].get(f"{number}|{ref}", RECENT)
         # Item and issue timestamps are deliberately not the status timestamp.
-        other = "2026-12-24T00:00:00Z" if status_at < "2026-12-01" else "2026-01-01T00:00:00Z"
-        value = {"name": STATUS, "updatedAt": status_at, "field": {"name": "Status"}}
+        old = status_at is not None and status_at < "2026-12-01"
+        other = "2026-12-24T00:00:00Z" if old else "2026-01-01T00:00:00Z"
+        value = None
+        if status_at is not None:
+            value = {"name": STATUS, "updatedAt": status_at, "field": {"name": "Status"}}
         comments = [
             {
                 "body": c["body"],
@@ -331,7 +369,7 @@ class FakeGitHub:
             "updatedAt": other,
             "status": value,
             "fieldValueByName": value,
-            "fieldValues": {"nodes": [value]},
+            "fieldValues": {"nodes": [value] if value else []},
             "content": {
                 "__typename": "Issue",
                 "number": int(issue_number),
@@ -344,11 +382,7 @@ class FakeGitHub:
                 "updatedAt": other,
                 "repository": {"name": name, "nameWithOwner": repo, "owner": {"login": owner}},
                 "labels": {"nodes": [{"name": label} for label in issue["labels"]]},
-                "comments": {
-                    "totalCount": len(comments),
-                    "pageInfo": {"hasNextPage": False, "hasPreviousPage": False},
-                    "nodes": comments,
-                },
+                "comments": _connection(comments, query),
             },
         }
 
@@ -382,6 +416,21 @@ def seatbelt(
     return [str(SANDBOX_EXEC), "-p", "".join(rules)]
 
 
+def _connection(comments: list, query: str) -> dict:
+    """``comments(last: N)`` or ``(first: N)`` as GitHub cuts it."""
+    asked = re.search(r"comments\s*\(\s*(last|first)\s*:\s*(\d+)", query)
+    end, size = (asked[1], int(asked[2])) if asked else ("last", 100)
+    cut = len(comments) > size
+    return {
+        "totalCount": len(comments),
+        "pageInfo": {
+            "hasPreviousPage": cut and end == "last",
+            "hasNextPage": cut and end == "first",
+        },
+        "nodes": comments[-size:] if end == "last" else comments[:size],
+    }
+
+
 # -- reviewer answers ------------------------------------------------------------
 
 
@@ -394,16 +443,34 @@ def finding(problem: str = "The cause is wrong.", *, stops_work: bool = True) ->
     }
 
 
+def checks(failed: bool = False) -> list[dict]:
+    """All eight checks with notes. A failed one needs a finding beside it."""
+    return [
+        {
+            "check": n,
+            "outcome": "fail" if failed and n == 1 else "pass",
+            "note": f"Read the code for check {n}.",
+        }
+        for n in range(1, 9)
+    ]
+
+
+def _complete(value: str, extra: dict) -> dict:
+    """Findings and checks that agree with the verdict, unless the test sets them itself."""
+    findings = extra.get("findings")
+    if findings is None:
+        findings = [finding()] if value != "ready" and not extra.get("questions") else []
+    failed = value != "ready" and bool(findings)
+    return {"findings": findings, "checks_with_outcome": checks(failed)}
+
+
 def verdict(ref: str, value: str = "ready", **extra) -> dict:
     entry = {
         "issue": full(ref),
         "verdict": value,
-        "checks_with_outcome": [
-            {"check": n, "outcome": "pass" if value == "ready" else "fail"} for n in range(1, 9)
-        ],
-        "findings": [],
         "questions": [],
         "dependencies": [],
+        **_complete(value, extra),
     }
     return {**entry, **extra}
 
@@ -415,8 +482,6 @@ def record(ref: str, fingerprint: str, value: str = "ready", **extra) -> dict:
         "schemaVersion": 1,
         "issue": ref,
         "verdict": value,
-        "checks_with_outcome": [{"check": 1, "outcome": "pass"}],
-        "findings": [],
         "questions": [],
         "dependencies": [],
         "set": [ref],
@@ -425,8 +490,14 @@ def record(ref: str, fingerprint: str, value: str = "ready", **extra) -> dict:
         "commits": {repo: sha_of(repo)},
         "auditedAt": "2026-12-22T10:00:00Z",
         "fingerprint": fingerprint,
+        **_complete(value, extra),
     }
     return {**base, **extra}
+
+
+def raw_record(entry: object, *, fence: str = "```json") -> str:
+    """A record comment written by hand, so a broken one needs no help from the module."""
+    return f"{HEADING}\n\n**Revision.** abc\n\n{fence}\n{json.dumps(entry)}\n```\n"
 
 
 # -- executables ------------------------------------------------------------------
@@ -522,8 +593,19 @@ def reviewer_main(name: str, config_path: str) -> None:
         if command and config["sandbox"] == "contained":
             command = [*seatbelt(outside=Path(tempfile.gettempdir()), inside=Path.cwd()), *command]
         raise SystemExit(subprocess.run(command, check=False).returncode if command else 71)
+    if config.get("child"):
+        quiet = subprocess.DEVNULL if config["child"] == "detached" else None
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            stdin=subprocess.DEVNULL,
+            stdout=quiet,
+            stderr=quiet,
+        )
+        Path(config["child_pid"]).write_text(str(child.pid), encoding="utf-8")
     if config["sleep"]:
         time.sleep(config["sleep"])
+    if config.get("exit"):
+        raise SystemExit(config["exit"])
     answer = json.dumps(config["answer"])
     for flag in ("-o", "--output-last-message"):
         if flag in args:
@@ -661,11 +743,13 @@ class World:
         entry = record(ref, audit.fingerprint(issue["title"], issue["body"] or ""), value, **extra)
         return entry, self.comment(ref, audit.render_record(entry), login=login, edited=edited)
 
-    def board(self, number: int, *refs: str, status_at: str | None = None) -> None:
+    def board(self, number: int, *refs: str, status_at: str | None = "") -> None:
+        """``status_at=None`` gives a card with no status time."""
+
         def edit(state):
             state["boards"].setdefault(str(number), []).extend(full(r) for r in refs)
             for ref in refs:
-                if status_at:
+                if status_at != "":
                     state["status"][f"{number}|{full(ref)}"] = status_at
 
         self.change(edit)

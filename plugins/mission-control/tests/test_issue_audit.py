@@ -22,6 +22,7 @@ max_budget_usd=None)``, ``list_unaudited(since=None)`` (``since`` is ``"YYYY-MM-
   posted in the order the issues were named. It raises ``RuntimeError`` (or a subclass) when the
   run fails before anything is posted. ``audit-run`` exits 1 whenever a named issue got no record,
   and its output names each such issue and why.
+* Repository visibility is read with ``GET repos/{owner}/{repo}`` (``private`` / ``visibility``).
 * ``list_unaudited`` returns ``{"issues": [{"issue", "state", ...}, ...]}``.
 
 Seams, all module-level names that ``run_audit`` looks up at call time:
@@ -71,6 +72,7 @@ from issue_audit_fakes import (  # noqa: E402
     World,
     finding,
     load,
+    raw_record,
     record,
     sha_of,
     url_of,
@@ -137,10 +139,9 @@ def test_not_ready_record_is_not_ready(world):
     assert state_of() == "not_ready"
 
 
-@pytest.mark.parametrize("value", ["ready", "not ready"])
-def test_a_question_for_jeff_is_waiting_for_jeff_whatever_the_verdict(world, value):
+def test_a_question_for_jeff_is_waiting_for_jeff(world):
     world.issue(REF)
-    world.file_record(REF, value, questions=["Keep the old report?"])
+    world.file_record(REF, "not ready", questions=["Keep the old report?"])
     assert state_of() == "waiting_for_jeff"
 
 
@@ -169,10 +170,9 @@ def test_ticking_a_box_or_relabelling_does_not_change_it(world):
     assert state_of() == "valid"
 
 
-@pytest.mark.parametrize("value", ["not ready", "ready"])
-def test_changed_wins_over_questions_and_not_ready(world, value):
+def test_changed_wins_over_questions_and_not_ready(world):
     world.issue(REF)
-    world.file_record(REF, value, questions=["Which report?"])
+    world.file_record(REF, "not ready", questions=["Which report?"])
     world.set_issue(REF, body="rewritten")
     assert state_of() == "changed"
 
@@ -208,7 +208,7 @@ def test_exemption_is_decided_by_type_label(world, labels, expected):
 @pytest.mark.parametrize("value", ["ready", "not ready"])
 def test_exempt_wins_over_any_record(world, value):
     world.issue(REF, labels=("exploration",))
-    world.file_record(REF, value, questions=["Which report?"])
+    world.file_record(REF, value, questions=["Which report?"] if value != "ready" else [])
     world.set_issue(REF, body="rewritten")
     assert state_of() == "exempt"
 
@@ -370,14 +370,14 @@ def test_a_malformed_record_wins_over_finished(world):
 
 @pytest.mark.parametrize(
     "extra",
-    [{"issue": "infiquetra/alpha#2"}, {"schemaVersion": 99}],
+    [{"issue": "infiquetra/alpha#2", "set": ["infiquetra/alpha#2"]}, {"schemaVersion": 99}],
     ids=["another-issues-record", "unknown-schema-version"],
 )
 def test_a_record_that_is_not_this_issues_or_not_understood_is_not_valid(world, extra):
     world.issue(REF)
     title, body = world.github["issues"][REF]["title"], VALID_BODY
     entry = record(REF, load().fingerprint(title, body), **extra)
-    world.comment(REF, load().render_record(entry))
+    world.comment(REF, raw_record(entry))
     assert state_of() != "valid"
 
 
