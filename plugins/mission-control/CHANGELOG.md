@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [2.24.1] - 2026-12-25
+
+- The `issues` skill says how to fix audit findings: correct the issues as one set, compare each
+  new text with the old one, and keep every requirement that no finding calls wrong.
+
 ## [2.24.0] - 2026-12-25
 
 - Add `issue audit-check`, `issue audit-run` and `issue audit-list`. An audit is a review of

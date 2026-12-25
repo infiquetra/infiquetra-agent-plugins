@@ -5,7 +5,7 @@ lifecycle on Infiquetra's 18 active per-project `stage_flow` boards,
 #4 and #10–#26 (upstream plugin version 2.21.0).
 This tree is authored in this repository from the import of
 `infiquetra-claude-plugins` (a retired, archived repository; this one is the only
-plugin source) at `acc99fe7`. The package version is 2.24.0.
+plugin source) at `acc99fe7`. The package version is 2.24.1.
 It does not ship `PROVENANCE.json`; the pin is the changelog entry above
 the 2.21.0 history.
 
