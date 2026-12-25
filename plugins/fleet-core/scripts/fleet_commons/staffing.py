@@ -635,7 +635,7 @@ def translate_for_vendor(
     When ``vendor == "codex"`` and an active Daybreak Blue lock (``gpt-daybreak-*``, supplied via
     ``model_lock``, ``AGENT_MODEL_LOCK``, or ``AGENT_SECURITY_AUDIT=1``) is present, that exact
     model string is preserved across all subagent work shapes (including ``haiku`` shapes such as
-    ``read-only-survey``) while reasoning effort is still validated and collapsed through the
+    ``purely-mechanical``) while reasoning effort is still validated and collapsed through the
     Codex vendor row.
     """
     palette = vendors()

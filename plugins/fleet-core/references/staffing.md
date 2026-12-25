@@ -103,9 +103,10 @@ uses an already-recorded staffing trio from another vendor when one is available
 
 **The translation has a hole, and it is the weakest rung.** The portable vocabulary has three names
 (`gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.5`) and the Claude palette has four, so `haiku` has nothing
-to translate through. Five work shapes resolve to `haiku` — `purely-mechanical`, `mechanical`,
-`read-only-survey`, `implementation-test-gated` and `offload-test-gated` — and a role pinning a
-non-Claude vendor on any of them fails loud rather than guessing. Giving the vendor palettes a fourth execution class is what closes it.
+to translate through. Four work shapes resolve to `haiku` — `purely-mechanical`, `mechanical`,
+`implementation-test-gated` and `offload-test-gated` — and a role pinning a
+non-Claude vendor on any of them fails loud rather than guessing. `read-only-survey` left that list
+on 2026-12-24, when it moved to `sonnet/high`, so it now translates for other vendors. Giving the vendor palettes a fourth execution class is what closes it.
 
 **Daybreak Blue model-lock exemption for Codex defensive security audits.** `gpt-daybreak-blue-latest`
 is scoped strictly to defensive cybersecurity workflows and is **never** added as a default
@@ -123,7 +124,7 @@ policy blocks on defensive audit prompts. To prevent that without altering defau
   `AGENT_SECURITY_AUDIT=1` is set and `AGENT_MODEL_LOCK` is unset.
 - Whenever `vendor == "codex"` and the resolved lock starts with `gpt-daybreak-` (case-insensitive),
   `translate_for_vendor` preserves that exact model string across all non-Claude-only subagent work
-  shapes (including `haiku`-backed shapes such as `read-only-survey`) while still validating and
+  shapes (including `haiku`-backed shapes such as `purely-mechanical`) while still validating and
   resolving reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`) through the Codex vendor row.
 - Non-Daybreak locks, unset locks, and non-Codex vendors leave normal vendor translation completely
   unchanged.
@@ -169,7 +170,8 @@ the documented-policy outcome, and can never promote one.
 returns the `worker` role's `work_shape`, so re-pointing that role moves every undeclared unit with
 it. **An unattended run steps one rung cheaper** (`intent_envelope.recommend_tier`) unless the row
 says `"unattended_step_down": false`; `implementation` says false, because the builder's default is
-what the run's cost-per-unit measurement checks.
+what the run's cost-per-unit measurement checks. `read-only-survey` says false, because one rung
+down is `sonnet/medium`, which is never a default.
 
 **Failing loud.** An unknown work shape, role, vendor or lens, an off-palette model, an effort above
 a model's ceiling, and a malformed overlay each raise with the offending value named. This component
@@ -217,7 +219,7 @@ being reachable.
    `raise_ceiling: high` because sonnet/xhigh costs more per task than opus/high and scores lower
    (Artificial Analysis snapshot, 2026-10-07), so a raise from sonnet/high moves to opus/high.
    haiku carries `raise_ceiling: xhigh` because haiku/max scores lower than haiku/xhigh on the
-   Coding Agent Index; `max` is haiku's read-only survey default, never a raise target. A
+   Coding Agent Index; no work shape defaults to `max`, and no raise reaches it. A
    raise never lands above the target model's raise ceiling. **Ranks must stay contiguous
    `0..n-1`** — inserting a new strongest model means renumbering the existing ranks, not squeezing
    in a duplicate or a gap. Import-time validation (`_derive_ordered`) rejects a duplicate, gapped

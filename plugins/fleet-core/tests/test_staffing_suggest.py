@@ -717,7 +717,8 @@ def test_codex_daybreak_model_lock_preserved_against_tier_translation(
     # 1. Explicit model_lock preserves gpt-daybreak-blue-latest across haiku and opus work shapes,
     #    including explicit medium/high/xhigh reasoning effort resolution.
     expected_shapes = [
-        ("read-only-survey", None, "max"),
+        ("read-only-survey", None, "high"),
+        ("read-only-survey", {"model": "haiku", "effort": "max"}, "max"),
         ("read-only-survey", {"model": "haiku", "effort": "medium"}, "medium"),
         ("judgment", None, "high"),
         ("second-opinion", None, "high"),
@@ -748,7 +749,7 @@ def test_codex_daybreak_model_lock_preserved_against_tier_translation(
     # 2. AGENT_MODEL_LOCK fallback when model_lock is omitted.
     monkeypatch.setenv(staffing.MODEL_LOCK_ENV, "gpt-daybreak-blue-latest")
     for shape, expected_effort in (
-        ("read-only-survey", "max"),
+        ("read-only-survey", "high"),
         ("judgment", "high"),
         ("second-opinion", "high"),
     ):
@@ -763,15 +764,15 @@ def test_codex_daybreak_model_lock_preserved_against_tier_translation(
     claude_decision = staffing.resolve_shape("read-only-survey", root=tmp_path, vendor="claude")
     assert (claude_decision.vendor, claude_decision.model, claude_decision.effort) == (
         "claude",
-        "haiku",
-        "max",
+        "sonnet",
+        "high",
     )
 
     # 3. AGENT_SECURITY_AUDIT=1 fallback defaults to gpt-daybreak-blue-latest on Codex.
     monkeypatch.delenv(staffing.MODEL_LOCK_ENV, raising=False)
     monkeypatch.setenv(staffing.SECURITY_AUDIT_ENV, "1")
     for shape, expected_effort in (
-        ("read-only-survey", "max"),
+        ("read-only-survey", "high"),
         ("judgment", "high"),
         ("second-opinion", "high"),
     ):
@@ -802,8 +803,8 @@ def test_codex_daybreak_model_lock_preserved_against_tier_translation(
     payload = json.loads(capsys.readouterr().out)
     assert payload["vendor"] == "codex"
     assert payload["model"] == "gpt-daybreak-blue-latest"
-    assert payload["effort"] == "max"
-    assert payload["tier"] == "gpt-daybreak-blue-latest/max"
+    assert payload["effort"] == "high"
+    assert payload["tier"] == "gpt-daybreak-blue-latest/high"
 
 
 def test_non_daybreak_codex_resolution_unchanged(
@@ -864,4 +865,8 @@ def test_non_daybreak_codex_resolution_unchanged(
     monkeypatch.delenv(staffing.SECURITY_AUDIT_ENV, raising=False)
     monkeypatch.delenv(staffing.MODEL_LOCK_ENV, raising=False)
     with pytest.raises(staffing.StaffingError, match="no portable execution-class name"):
-        staffing.resolve_shape("read-only-survey", root=tmp_path, vendor="codex")
+        staffing.resolve_shape("purely-mechanical", root=tmp_path, vendor="codex")
+
+    # The read-only survey left the haiku shapes on 2026-12-24, so Codex can now staff it.
+    survey = staffing.resolve_shape("read-only-survey", root=tmp_path, vendor="codex")
+    assert (survey.vendor, survey.model, survey.effort) == ("codex", "gpt-5.5", "high")

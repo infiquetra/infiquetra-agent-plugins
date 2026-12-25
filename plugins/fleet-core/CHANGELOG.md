@@ -9,6 +9,15 @@ describe the derived slice and are left as the record of those releases.
 
 The catalog requires `python>=3.12`.
 
+## [Unreleased]
+
+### Changed
+
+- The `read-only-survey` work shape now defaults to sonnet/high instead of
+  haiku/max, and unattended runs keep that tier. Because the shape no longer
+  uses Haiku, a role pinned to another vendor can now staff it. The tier
+  question sent to the decision models describes the new defaults.
+
 ## [0.37.1] - 2026-12-12
 
 ### Fixed

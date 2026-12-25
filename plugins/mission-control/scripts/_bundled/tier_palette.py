@@ -3,8 +3,8 @@
 # source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/tier_palette.py
-# source-sha256: 998640c5484cc59ea218ad12c107768c3063dc6aca4313e4269ab85d8a92f3e3
-# output-sha256: 998640c5484cc59ea218ad12c107768c3063dc6aca4313e4269ab85d8a92f3e3
+# source-sha256: b30ecede21593e0cc91e63e021932da978662ba23263a484a5189f7594458af1
+# output-sha256: b30ecede21593e0cc91e63e021932da978662ba23263a484a5189f7594458af1
 # --- end generated bundle stamp ---
 #!/usr/bin/env python3
 """Canonical fleet tier palette — the model/effort vocabulary shared across plugins.
@@ -129,8 +129,8 @@ _EFFORT_CEILINGS = _derive_effort_ceilings(_REGISTRY, EFFORTS)
 # Per-model raise ceiling: the strongest effort an automatic raise lands on within the model.
 # sonnet stops at high because sonnet/xhigh costs more per task than opus/high and scores lower
 # (Artificial Analysis snapshot, 2026-10-07), so a raise from sonnet/high moves to opus. haiku
-# stops at xhigh because haiku/max scores lower than xhigh on the Coding Agent Index; max is a
-# survey default, never a raise.
+# stops at xhigh because haiku/max scores lower than xhigh on the Coding Agent Index; no work
+# shape defaults to max, and no raise reaches it.
 _RAISE_CEILINGS = _derive_raise_ceilings(_REGISTRY, EFFORTS, _EFFORT_CEILINGS)
 
 # Models cheap enough that budget-discipline lessons (brevity, mandatory final

@@ -2,6 +2,29 @@
 
 ## 2026-12-24
 
+### Read-only surveys run on Sonnet high instead of Haiku max
+
+**Decision.** The operator moved the `read-only-survey` work shape from haiku/max to sonnet/high,
+which ends the Haiku max trial that began on 2026-10-07. The row also sets
+`unattended_step_down: false`. The matching table in the operator's Claude guidance changed the
+same day.
+
+**Rationale.** The operator judges Sonnet 5.6 high the better default for survey work at today's
+prices. This is a judgment, not a benchmark result: by list price Haiku still costs less per token.
+What prompted it was a transcript review whose survey slices came close to or passed 100,000 prompt
+tokens, where Haiku's price rises fivefold.
+
+**Consequences.** Without the new flag an unattended survey would step down to sonnet/medium, which
+is never a default. The shape no longer resolves to haiku, so a role pinned to another vendor now
+gets a translated tier (gpt-5.5/high on Codex) where it used to fail. No work shape defaults to max.
+The effort stays in the palette as an explicit override, and haiku's `raise_ceiling` stays at xhigh.
+
+**Rejected alternatives.** Marking the shape `claude_only`, which would keep the old failure for
+other vendors: `targeted-review` and `offload` already translate from sonnet/high.
+
+**Revisit when.** Measured cost per survey shows Sonnet costing much more without finding more, or
+model prices change.
+
 ### A verifier from another vendor grades the merged result, with judges frozen at the base commit
 
 Issue #445 adds the `Verifier` role prompt (`plugins/agent-launcher/roles/verifier.md`), a
