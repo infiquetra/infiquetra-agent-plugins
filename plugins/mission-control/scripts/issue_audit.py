@@ -364,7 +364,7 @@ def check_issues(refs: Sequence[str], now: datetime | None = None) -> dict[str, 
     try:
         login, problem = _signed_in_login(), ""
     except RuntimeError as exc:
-        login, problem = "", str(exc)
+        login, problem = "", f"GitHub could not be read: {exc}"
 
     def check(ref: str) -> dict[str, Any]:
         if problem:
