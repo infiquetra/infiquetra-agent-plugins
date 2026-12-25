@@ -3,8 +3,8 @@
 # source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/staffing.py
-# source-sha256: 56a98fc8a1b208b32052d05a480ed52c5a25287310b44a39953a935d2ff6524f
-# output-sha256: 56a98fc8a1b208b32052d05a480ed52c5a25287310b44a39953a935d2ff6524f
+# source-sha256: e50cc7010818a7a84a9bed91cb9556103dd62e80b2e73deba5a4776c483b322c
+# output-sha256: e50cc7010818a7a84a9bed91cb9556103dd62e80b2e73deba5a4776c483b322c
 # --- end generated bundle stamp ---
 #!/usr/bin/env python3
 """The one staffing resolver — "role or work shape, and for review the lens, to a tier" (#1021).
@@ -643,7 +643,7 @@ def translate_for_vendor(
     When ``vendor == "codex"`` and an active Daybreak Blue lock (``gpt-daybreak-*``, supplied via
     ``model_lock``, ``AGENT_MODEL_LOCK``, or ``AGENT_SECURITY_AUDIT=1``) is present, that exact
     model string is preserved across all subagent work shapes (including ``haiku`` shapes such as
-    ``read-only-survey``) while reasoning effort is still validated and collapsed through the
+    ``purely-mechanical``) while reasoning effort is still validated and collapsed through the
     Codex vendor row.
     """
     palette = vendors()

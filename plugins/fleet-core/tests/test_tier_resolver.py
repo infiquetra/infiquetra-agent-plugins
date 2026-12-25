@@ -534,6 +534,12 @@ def test_implementation_keeps_its_tier_on_an_unattended_run() -> None:
     assert staffing.unattended_step_down("judgment") is True
 
 
+def test_a_survey_runs_on_sonnet_high_attended_or_not(no_overlay: pathlib.Path) -> None:
+    """Operator decision, 2026-12-24. One rung down would be sonnet/medium, never a default."""
+    assert staffing.resolve_shape("read-only-survey", root=no_overlay).tier == "sonnet/high"
+    assert staffing.unattended_step_down("read-only-survey") is False
+
+
 @pytest.mark.parametrize(
     ("argv", "expected"),
     [

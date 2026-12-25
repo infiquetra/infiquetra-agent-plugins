@@ -92,9 +92,10 @@
       "rationale": "Purely mechanical work within the mechanical work-shape \u2014 fixed transforms, scaffolding, formatting. Haiku 5.5 medium since 2026-10-07 (was low): one rung costs a fraction of a cent per task and buys margin."
     },
     "read-only-survey": {
-      "default_model": "haiku",
-      "default_effort": "max",
-      "rationale": "Read-only survey, search, grep, sampling, census \u2014 no write risk, but a missed finding becomes a confident negative, so cross-check any negative before acting on it. Haiku 5.5 max since 2026-10-07 (trial): max scores highest of Haiku's settings on the Intelligence Index (43.4 against xhigh's 41.2) and the operator found it effective for breadth work; it writes about 1.8x xhigh's output tokens, so keep the survey short."
+      "default_model": "sonnet",
+      "default_effort": "high",
+      "unattended_step_down": false,
+      "rationale": "Read-only survey, search, grep, sampling, census \u2014 no write risk, but a missed finding becomes a confident negative, so cross-check any negative before acting on it. Sonnet high since 2026-12-24 by operator decision, ending the Haiku max trial that began on 2026-10-07. Unattended runs keep this tier, because one rung down is Sonnet medium, which is never a default."
     },
     "offload-test-gated": {
       "default_model": "haiku",

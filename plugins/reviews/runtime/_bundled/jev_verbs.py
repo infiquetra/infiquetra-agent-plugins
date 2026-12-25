@@ -3,8 +3,8 @@
 # source-version: 0.37.1
 # source-commit: authored
 # source-path: scripts/fleet_commons/jev_verbs.py
-# source-sha256: 23642d5a2b6eb499669979243a614250f7ad929f01ec50958a50bc0868c9bfd6
-# output-sha256: 23642d5a2b6eb499669979243a614250f7ad929f01ec50958a50bc0868c9bfd6
+# source-sha256: 445f608e39e5f6b00e3445d97330f3bb4db0e265fe74dad308bf3d657b087faa
+# output-sha256: 445f608e39e5f6b00e3445d97330f3bb4db0e265fe74dad308bf3d657b087faa
 # --- end generated bundle stamp ---
 """The named-verb registry (plan U5, requirement R14).
 
@@ -35,7 +35,7 @@ TIER_POLICY = (
     "Staffing defaults by work shape: judgment -> opus/high; targeted-review -> sonnet/high; "
     "implementation -> sonnet/high; "
     "implementation-test-gated -> haiku/xhigh; mechanical -> haiku/xhigh; purely-mechanical -> "
-    "haiku/medium; read-only-survey -> haiku/max; offload-test-gated -> haiku/medium; offload -> "
+    "haiku/medium; read-only-survey -> sonnet/high; offload-test-gated -> haiku/medium; offload -> "
     "sonnet/high; second-opinion -> opus/high; divergence -> opus/high. Models from weakest to "
     "strongest: haiku, sonnet, opus, "
 "fable. Efforts from lowest to highest: low, medium, high, xhigh, max (haiku only). Judge a task against its "
@@ -162,8 +162,11 @@ VERBS: dict[str, Verb] = {
             "model": _choice(
                 "Which model tier should run `task`?",
                 {
-                    "haiku": "cheapest; mechanical steps, survey, short test-gated building",
-                    "sonnet": "mid; implementation of a settled plan unit, review of unverified output",
+                    "haiku": "cheapest; mechanical steps, short test-gated building",
+                    "sonnet": (
+                        "mid; implementation of a settled plan unit, read-only survey, review of "
+                        "unverified output"
+                    ),
                     "opus": "strong; judgment, design, adversarial review, the hardest implementation",
                     "fable": "strongest; a per-unit override for the hardest work, never a default",
                 },
@@ -176,7 +179,7 @@ VERBS: dict[str, Verb] = {
                     "medium": "some judgment",
                     "high": "substantial ambiguity or many interacting constraints",
                     "xhigh": "consequential architectural or strategic decision",
-                    "max": "haiku only; the widest read-only survey",
+                    "max": "haiku only; an explicit override, never a default",
                 },
             ),
         },

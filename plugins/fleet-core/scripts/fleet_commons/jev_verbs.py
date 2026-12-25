@@ -27,7 +27,7 @@ TIER_POLICY = (
     "Staffing defaults by work shape: judgment -> opus/high; targeted-review -> sonnet/high; "
     "implementation -> sonnet/high; "
     "implementation-test-gated -> haiku/xhigh; mechanical -> haiku/xhigh; purely-mechanical -> "
-    "haiku/medium; read-only-survey -> haiku/max; offload-test-gated -> haiku/medium; offload -> "
+    "haiku/medium; read-only-survey -> sonnet/high; offload-test-gated -> haiku/medium; offload -> "
     "sonnet/high; second-opinion -> opus/high; divergence -> opus/high. Models from weakest to "
     "strongest: haiku, sonnet, opus, "
 "fable. Efforts from lowest to highest: low, medium, high, xhigh, max (haiku only). Judge a task against its "
@@ -154,8 +154,11 @@ VERBS: dict[str, Verb] = {
             "model": _choice(
                 "Which model tier should run `task`?",
                 {
-                    "haiku": "cheapest; mechanical steps, survey, short test-gated building",
-                    "sonnet": "mid; implementation of a settled plan unit, review of unverified output",
+                    "haiku": "cheapest; mechanical steps, short test-gated building",
+                    "sonnet": (
+                        "mid; implementation of a settled plan unit, read-only survey, review of "
+                        "unverified output"
+                    ),
                     "opus": "strong; judgment, design, adversarial review, the hardest implementation",
                     "fable": "strongest; a per-unit override for the hardest work, never a default",
                 },
@@ -168,7 +171,7 @@ VERBS: dict[str, Verb] = {
                     "medium": "some judgment",
                     "high": "substantial ambiguity or many interacting constraints",
                     "xhigh": "consequential architectural or strategic decision",
-                    "max": "haiku only; the widest read-only survey",
+                    "max": "haiku only; an explicit override, never a default",
                 },
             ),
         },

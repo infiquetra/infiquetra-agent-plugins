@@ -121,8 +121,8 @@ _EFFORT_CEILINGS = _derive_effort_ceilings(_REGISTRY, EFFORTS)
 # Per-model raise ceiling: the strongest effort an automatic raise lands on within the model.
 # sonnet stops at high because sonnet/xhigh costs more per task than opus/high and scores lower
 # (Artificial Analysis snapshot, 2026-10-07), so a raise from sonnet/high moves to opus. haiku
-# stops at xhigh because haiku/max scores lower than xhigh on the Coding Agent Index; max is a
-# survey default, never a raise.
+# stops at xhigh because haiku/max scores lower than xhigh on the Coding Agent Index; no work
+# shape defaults to max, and no raise reaches it.
 _RAISE_CEILINGS = _derive_raise_ceilings(_REGISTRY, EFFORTS, _EFFORT_CEILINGS)
 
 # Models cheap enough that budget-discipline lessons (brevity, mandatory final
