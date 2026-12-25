@@ -1,0 +1,103 @@
+"""Issue audit, spec section 3: what agents are told, and the new version that ships it."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+PACKAGE = Path(__file__).resolve().parents[1]
+ROOT = PACKAGE.parents[1]
+ADAPTER = PACKAGE / "com.infiquetra.claude"
+SKILLS = {
+    "issues": PACKAGE / "skills/issues/SKILL.md",
+    "board-ops": PACKAGE / "skills/board-ops/SKILL.md",
+}
+GEMINI = {"issues": "infiquetra-issue-authoring", "board-ops": "infiquetra-board-ops"}
+MOVERS = {
+    "sdlc-operator": ADAPTER / "agents/sdlc-operator.md",
+    "triage": ADAPTER / "commands/triage.md",
+    "kanban-workflow": PACKAGE / "skills/board-ops/references/kanban-workflow.md",
+}
+
+
+def sentences(text: str) -> list[str]:
+    """Sentences with Markdown emphasis and code marks removed, lower-cased."""
+    flat = " ".join(re.sub(r"[`*_>]", lambda m: "_" if m[0] == "_" else " ", text).split())
+    return re.split(r"(?<=[.!?])\s+", flat.lower())
+
+
+def has_sentence(text: str, *patterns: str) -> bool:
+    return any(all(re.search(p, s) for p in patterns) for s in sentences(text))
+
+
+def assert_rules(text: str, where: str) -> None:
+    assert has_sentence(text, r"ready for planning", r"\bonly\b", r"audit-check", r"\bvalid\b"), (
+        f"{where}: ready for planning only when audit-check says valid"
+    )
+    assert has_sentence(text, r"\boffer\b", r"\baudit"), f"{where}: offer the audit"
+    assert has_sentence(
+        text, r"wr(ote|ites|itten)|author", r"never audits?|never be (the one to )?audit"
+    ), f"{where}: the session that wrote an issue never audits it"
+
+
+@pytest.mark.parametrize("path", SKILLS.values(), ids=SKILLS)
+def test_the_skill_states_the_audit_rules(path):
+    assert_rules(path.read_text(encoding="utf-8"), path.parent.name)
+
+
+@pytest.fixture(scope="module")
+def gemini_build(tmp_path_factory) -> Path:
+    out = tmp_path_factory.mktemp("gemini-desktop")
+    built = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(ROOT / "scripts/build_gemini_desktop_skills.py"),
+            "--out",
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert built.returncode == 0, built.stdout + built.stderr
+    return out
+
+
+@pytest.mark.parametrize("name", GEMINI.values(), ids=GEMINI)
+def test_the_gemini_app_keeps_the_rules_and_asks_daily_operations(gemini_build, name):
+    text = (gemini_build / name / "SKILL.md").read_text(encoding="utf-8")
+    assert_rules(text, name)
+    assert has_sentence(text, r"gemini", r"daily operations", r"\bask\b") or has_sentence(
+        text, r"cannot (yet )?run", r"daily operations", r"\bask\b"
+    ), f"{name}: ask Daily Operations to run audit-check"
+    assert has_sentence(text, r"\bread\b", r"\bresult\b", r"\bissue\b"), (
+        f"{name}: read the result from the issue"
+    )
+
+
+@pytest.mark.parametrize("path", MOVERS.values(), ids=MOVERS)
+def test_a_complete_context_no_longer_moves_a_card(path):
+    text = path.read_text(encoding="utf-8")
+    flat = " ".join(re.sub(r"[`*#]", " ", text).split()).lower()
+    assert not re.search(r"context( is|-)? ?complete|complete context", flat)
+    assert "audit-check" in flat, "the move to Ready for Planning must name the audit"
+    assert has_sentence(text, r"audit-check", r"\bvalid\b")
+
+
+def test_mission_control_ships_under_a_new_version():
+    manifests = [
+        json.loads((PACKAGE / "plugin.json").read_text(encoding="utf-8")),
+        json.loads((PACKAGE / ".claude-plugin/plugin.json").read_text(encoding="utf-8")),
+    ]
+    marketplace = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+    manifests.append(next(p for p in marketplace["plugins"] if p["name"] == "mission-control"))
+    versions = {m["version"] for m in manifests}
+    assert len(versions) == 1, versions
+    assert tuple(int(n) for n in versions.pop().split(".")) > (2, 23, 0)

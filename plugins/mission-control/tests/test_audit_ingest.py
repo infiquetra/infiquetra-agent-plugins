@@ -60,11 +60,17 @@ def github(tmp_path, monkeypatch, capsys):
     base = f"repos/{REPO}/issues"
     issues, comments, events, values = {}, {}, [], {}
     state = SimpleNamespace(
-        issues=issues, comments=comments, events=events, corrupt=False, failures=0, label_error=None
+        values=values,
+        issues=issues,
+        comments=comments,
+        events=events,
+        corrupt=False,
+        failures=0,
+        label_error=None,
     )
     fields = {
         "Stage": ["Shaping", "Intake", "Retro"],
-        "Status": ["Ready for Planning", "Triage", "Ready to close"],
+        "Status": ["Ready for Planning", "Defining requirements", "Triage", "Ready to close"],
         "Objective": [OBJECTIVE],
         "Priority": ["P0", "P1", "P2", "P3"],
     }
@@ -185,7 +191,7 @@ def github(tmp_path, monkeypatch, capsys):
     ("severity", "priority"),
     [("critical", "P0"), ("high", "P1"), ("medium", "P2"), ("low", "P3"), ("informational", "P3")],
 )
-def test_confirmed_record_renders_13_section_defect_and_routes_to_shaping_ready_for_planning(
+def test_confirmed_record_renders_13_section_defect_and_routes_to_defining_requirements(
     github, severity, priority
 ):
     report = github.run([record("confirmed", severity=severity)])
@@ -198,7 +204,7 @@ def test_confirmed_record_renders_13_section_defect_and_routes_to_shaping_ready_
     assert "<!-- security-audit:fingerprint=example:record -->" in draft["body"]
     assert draft["fields"] == {
         "Stage": "Shaping",
-        "Status": "Ready for Planning",
+        "Status": "Defining requirements",
         "Objective": OBJECTIVE,
         "Priority": priority,
     }
@@ -307,3 +313,8 @@ def test_conflicting_fingerprints_fail_before_writes(github):
     with pytest.raises(SystemExit):
         github.run([record("confirmed"), record("rejected")], "--apply")
     assert not github.events
+
+
+def test_applying_a_confirmed_record_leaves_the_card_in_defining_requirements(github):
+    github.run([record("confirmed")], "--apply")
+    assert github.values["issue1"]["status"] == {"optionId": "Defining requirements"}
