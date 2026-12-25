@@ -16,7 +16,7 @@ metadata:
 
 You are helping validate Ansible changes for the **olympus** Proxmox cluster before they are deployed. The goal is to catch errors that historically required follow-up fix commits.
 
-Always run validation from the `ansible/` directory with vault password available:
+Always run validation from the `ansible/` directory:
 
 ```bash
 cd "${HOME_LAB_ROOT:-$HOME/home-lab}/ansible"
@@ -25,25 +25,31 @@ cd "${HOME_LAB_ROOT:-$HOME/home-lab}/ansible"
 `HOME_LAB_ROOT` is the private infrastructure checkout. It defaults to
 `~/home-lab`. Set it when that checkout lives somewhere else.
 
+**Vault custody (`_credbroker`):** `~/.vault_pass.txt` is retired across managed workstations (`infiquetra/home-lab#817`); coding-agent sessions never hold the real Ansible Vault password. Use a temporary dummy stub file for offline `--syntax-check` runs, `cred-ansible-run <playbook> --check --diff` on `jeff-mac-studio` for broker-allowlisted playbooks (`dev_agent_secrets.yml`, `monitoring_ipmi.yml`, `voice_forge.yml`), direct execution without a vault flag for plays that evaluate no `vault_*` variables (such as `dev_agent_guidance.yml`), and interactive operator `--ask-vault-pass` for unbrokered live dry-runs that decrypt vault variables.
+
 ## Step 1: Syntax Check
 
-Run syntax-only validation (no connection required):
+Run syntax-only validation offline with a throwaway stub file (no real vault secret or SSH connection required):
 
 ```bash
+stub="$(mktemp)"
+trap 'rm -f "$stub"' EXIT
+printf 'ci-stub-not-real\n' > "$stub"
+
 ansible-playbook --syntax-check -i inventory/hosts.yml proxmox_cluster.yml \
-  --vault-password-file ~/.vault_pass.txt
+  --vault-password-file "$stub"
 
 ansible-playbook --syntax-check -i inventory/hosts.yml service_vms.yml \
-  --vault-password-file ~/.vault_pass.txt
+  --vault-password-file "$stub"
 
-ansible-playbook --syntax-check -i inventory/hosts.yml openclaw_cluster.yml \
-  --vault-password-file ~/.vault_pass.txt
+ansible-playbook --syntax-check -i inventory/hosts.yml hermes_cluster.yml \
+  --vault-password-file "$stub"
 ```
 
 For a specific role or tag only:
 ```bash
 ansible-playbook --syntax-check -i inventory/hosts.yml proxmox_cluster.yml \
-  --tags <role_name> --vault-password-file ~/.vault_pass.txt
+  --tags <role_name> --vault-password-file "$stub"
 ```
 
 ## Step 2: Lint Check
@@ -66,31 +72,31 @@ Key lint rules to pay attention to:
 Test against live hosts without making changes:
 
 ```bash
-# Full playbook dry-run with diff output
-ansible-playbook --check --diff -i inventory/hosts.yml proxmox_cluster.yml \
-  --vault-password-file ~/.vault_pass.txt --tags <role>
+# Broker-allowlisted playbook dry-run on jeff-mac-studio (no decrypted diff output)
+cred-ansible-run monitoring_ipmi.yml --check
 
-# Single host dry-run
+# Vault-free playbook dry-run (no vault password needed)
+ansible-playbook --check --diff -i inventory/hosts.yml dev_agent_guidance.yml \
+  --limit dev-1.infiquetra.com
+
+# Unbrokered vault-decrypting playbook dry-run (interactive operator break-glass)
 ansible-playbook --check --diff -i inventory/hosts.yml proxmox_cluster.yml \
-  --limit r420.infiquetra.com --vault-password-file ~/.vault_pass.txt
+  --tags <role> --ask-vault-pass
 ```
 
 **Note**: Check mode does not work reliably for tasks that use `delegate_to`, `run_once`, or pvecm/pveceph CLI commands — these will show as "skipped" in check mode even though they have real effects.
 
 ## Step 4: Variable Resolution Check
 
-Verify variables are resolved before referencing them:
+Verify non-secret inventory variables without decrypting vault entries, or ask the operator to run `--ask-vault-pass` when an encrypted variable must be checked:
 
 ```bash
-# Print all variables for a host (catches undefined vars before runtime)
+# Inspect inventory structure and host group membership (no vault password required)
+ansible-inventory -i inventory/hosts.yml --host r420.infiquetra.com
+
+# Operator break-glass template check for a non-secret rendered expression
 ansible -i inventory/hosts.yml r420.infiquetra.com -m debug \
-  -a "var=hostvars[inventory_hostname]" --vault-password-file ~/.vault_pass.txt
-```
-
-For template validation, test Jinja2 rendering:
-```bash
-ansible -i inventory/hosts.yml all -m debug \
-  -a "msg={{ your_variable }}" --vault-password-file ~/.vault_pass.txt
+  -a "msg={{ your_non_secret_variable }}" --ask-vault-pass
 ```
 
 ## Step 5: Common Mistakes Check

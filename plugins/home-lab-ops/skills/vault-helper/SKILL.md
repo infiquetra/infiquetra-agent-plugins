@@ -1,6 +1,6 @@
 ---
 name: vault-helper
-description: Streamlines Ansible Vault secret management for the olympus cluster — scaffolds new secrets, validates vault references, and guides rotation workflows
+description: Streamlines Ansible Vault secret management for the olympus cluster — scaffolds new secrets, validates vault references, and guides _credbroker and break-glass rotation workflows
 metadata:
   when_to_use: |
     Use this skill when the user:
@@ -8,13 +8,13 @@ metadata:
     - Is setting up a new service that needs credentials
     - Wants to rotate a credential
     - References vault_ variables in Ansible tasks
-    - Asks about ansible-vault commands or encrypted variables
+    - Asks about ansible-vault commands, _credbroker, or encrypted variables
     - Is onboarding a new service VM or agent VM that needs secrets
 ---
 
 # Ansible Vault Helper — Olympus Cluster
 
-## How the vault is laid out
+## How vault custody works (`_credbroker` vs. break-glass)
 
 The `home-lab` repository does NOT use whole-file encrypted vault files. Every
 vault file is plaintext YAML in which each secret is its own inline `!vault`
@@ -32,7 +32,22 @@ The files live under `ansible/inventory/group_vars/all/`:
 - `vault_ai_keys.yml` (project API keys, managed with the `ai-keys` skill)
 - per-team split vault files
 
-The vault password file is `~/.vault_pass.txt` (mode `0600`, never committed).
+`~/.vault_pass.txt` is **retired** across all workstations (`infiquetra/home-lab#817`).
+The Ansible Vault password, the `Home Lab Break-Glass` 1Password service account token,
+and the Workload Root CA live inside `/var/lib/credbroker` on `jeff-mac-studio`, owned by
+the dedicated `_credbroker` system account so coding-agent sessions (`uid 501`) can rotate
+and seal secrets without ever reading plaintext values:
+
+- **Registered rotations & checks (`jeff-mac-studio`):** `cred-mint rotate <target>` and
+  `cred-mint verify <target>` (for example `idrac-r420`..`idrac-r820`, `voice-forge-api-key`).
+- **Per-project AI & app variables (`jeff-mac-studio`):** `ai-keys` or
+  `cred-mint seal-var <project> <VAR_NAME> --provider <name>` (hidden standard input).
+- **Host X.509 certificates (`jeff-mac-studio`):** `cred-mint issue-cert` and `cred-mint renew-cert`.
+- **Allowlisted vault playbooks (`jeff-mac-studio`):** `cred-ansible-run <playbook> [--check] [--diff] [--limit <host>]`
+  (`dev_agent_secrets.yml`, `monitoring_ipmi.yml`, `voice_forge.yml`).
+- **Unbrokered secrets & playbooks (interactive operator break-glass):** the operator runs
+  `ansible-vault encrypt_string --ask-vault-pass --stdin-name ...` or
+  `ansible-playbook ... --ask-vault-pass`.
 
 ## Forbidden: whole-file vault commands
 
@@ -41,9 +56,10 @@ on these files. They are not whole-file vaults, so the commands fail, and a
 decrypt-in-place habit would leave plaintext secrets in the working tree.
 Do not use `ansible-vault encrypt` or `rekey` on them either.
 
-To change a secret, encrypt one value and replace that variable's block.
+To change a secret, rotate it via `cred-mint rotate` / `ai-keys`, or have the operator
+encrypt one value via `--ask-vault-pass --stdin-name` and replace that variable's block.
 
-## Encrypting one value
+## Encrypting one unbrokered value (operator break-glass)
 
 Always pipe the secret through standard input and name the variable with
 `--stdin-name`. Never pass a secret value as a positional or flag argument:
@@ -51,13 +67,14 @@ it lands in shell history and the process list.
 
 ```bash
 cd ansible
+read -rs SECRET_VALUE
 printf '%s' "$SECRET_VALUE" | ansible-vault encrypt_string \
-  --vault-password-file ~/.vault_pass.txt --stdin-name vault_<service>_<credential_type>
+  --ask-vault-pass --stdin-name vault_<service>_<credential_type>
+unset SECRET_VALUE
 ```
 
 Paste the printed `!vault |` block into the right vault file, replacing the old
-block for that variable. Read the secret from a hidden prompt or a pipe, not
-from a command line you type.
+block for that variable.
 
 ## Adding a New Secret
 
@@ -65,20 +82,21 @@ from a command line you type.
 
 All vault variables are prefixed with `vault_`:
 
-```
+```text
 vault_<service>_<credential_type>
 
 # Examples:
 vault_grafana_admin_password
 vault_pbs_api_token
-vault_zeus_discord_token
-vault_idrac_password
+vault_idrac_r640_1_password
 ```
 
-### Step 2: Encrypt and add it
+### Step 2: Seal and add it
 
-Use the `--stdin-name` command above, then add the resulting inline block to the
-matching vault file. Keep related secrets grouped.
+For project AI or app keys, use `ai-keys` (`ai-keys create` / `ai-keys set`). For new
+cluster infrastructure secrets, either register a `_credbroker` target in
+`ansible/roles/cred_broker/defaults/main.yml` or have the operator seal the inline block
+with `--ask-vault-pass --stdin-name`.
 
 ### Step 3: Reference in the role
 
@@ -140,23 +158,16 @@ Any name in the first list and not in the second needs to be added.
 
 ## Credential Rotation
 
-1. Find every reference: `grep -r "vault_<old_var_name>" ansible/ --include="*.yml"`
-   and the role templates.
-2. Rotate the credential at the service first (Grafana, PBS, Proxmox API, Discord
-   portal, and so on).
-3. Encrypt the new value with `--stdin-name` and replace that variable's inline block.
-4. Re-apply the affected roles:
-
-```bash
-cd ansible
-ansible-playbook -i inventory/hosts.yml service_vms.yml \
-  --tags <affected_service> \
-  --vault-password-file ~/.vault_pass.txt
-```
-
-5. Confirm the service works with the new credential before committing.
-
-For project AI API keys, use `ai-keys rotate` (see the `ai-keys` skill).
+1. Check whether the target is registered in `_credbroker` (`ansible/roles/cred_broker/defaults/main.yml`)
+   and check every downstream consumer (`grep -r "vault_<var_name>" ansible/ --include="*.yml"`).
+2. **Registered `_credbroker` targets (`jeff-mac-studio`):** run `cred-mint rotate <target>`,
+   run any paired consumer playbook (for example `cred-ansible-run monitoring_ipmi.yml`), verify health,
+   and commit the updated ciphertext that `_credbroker` wrote to the checkout.
+3. **Project AI API keys (`jeff-mac-studio`):** run `ai-keys rotate --provider <provider> <project>`,
+   sync workstations via `cred-ansible-run dev_agent_secrets.yml`, and commit the catalog/vault diff.
+4. **Unbrokered service credentials (operator break-glass):** rotate at the upstream service,
+   encrypt the new value via `--ask-vault-pass --stdin-name`, re-apply the affected role with
+   `--ask-vault-pass`, and confirm service health before committing.
 
 ## Current Vault Variables Reference
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.1] - 2026-12-24
+
+### Changed
+
+- Updated `ansible-preflight` and `vault-helper` for live `_credbroker` custody (`infiquetra/home-lab#817`): retired `~/.vault_pass.txt` references in favor of throwaway syntax-check stub files, `cred-mint`, `cred-ansible-run`, and interactive operator `--ask-vault-pass` break-glass.
+
 ## [1.4.0] - 2026-12-02
 
 - Retired the `team-scaffold` skill and its repository generator.
