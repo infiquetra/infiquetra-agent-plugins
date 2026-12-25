@@ -410,15 +410,20 @@ gh issue edit <N> --repo infiquetra/<repo> \
 # 3. Add to project board if not already
 python3 "$SCRIPT" board add --repo <repo> --number <N>
 
-# 4. Move to Ready for Planning only when audit-check says valid (it then exits 0). Otherwise
-#    keep the card in Backlog or Discovering, say so, and offer the audit (issue audit-run).
-#    Never audit an issue this session wrote.
+# 4. Move to Ready for Planning only when audit-check says valid. Read the state: the exit code is
+#    0 for exempt and finished issues too. Otherwise keep the card in Backlog or Discovering, say
+#    so, and offer the audit (issue audit-run). Never audit an issue this session wrote.
 #    board move writes Status only. Ready for Planning is a Shaping-stage Status, so set
 #    the Stage alongside it or the card is left out-of-Stage.
-python3 "$SCRIPT" issue audit-check --issue <repo>#<N>
-python3 "$SCRIPT" board move --repo <repo> --number <N> --status "Ready for Planning"
-python3 "$SCRIPT" flow set-field --project <board> --repo <repo> --number <N> \
-    --field Stage --option Shaping
+STATE=$(python3 "$SCRIPT" --format json issue audit-check --issue <repo>#<N> |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["issues"][0]["state"])')
+if [ "$STATE" = "valid" ]; then
+    python3 "$SCRIPT" board move --repo <repo> --number <N> --status "Ready for Planning"
+    python3 "$SCRIPT" flow set-field --project <board> --repo <repo> --number <N> \
+        --field Stage --option Shaping
+else
+    echo "<repo>#<N> stays where it is: $STATE"
+fi
 ```
 
 ## Key Configuration

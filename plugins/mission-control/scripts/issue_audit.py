@@ -12,9 +12,11 @@ audit, without AI, and nothing starts when the proof fails.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import http.server
 import json
+import math
 import os
 import re
 import secrets
@@ -44,6 +46,7 @@ READY, NOT_READY = "ready", "not ready"
 PASSING_STATES = frozenset({"valid", "exempt", "finished"})
 AUDITED_LABELS = frozenset({"capability", "enhancement", "defect"})
 EXEMPT_LABELS = frozenset({"exploration", "context-update"})
+OUTCOMES = ("pass", "fail", "not applicable")
 MAX_COMMENT_LENGTH = 60_000
 MAX_ISSUES_PER_RUN = 20
 REVIEW_TIMEOUT = 45 * 60
@@ -100,7 +103,10 @@ def _api_path(ref: str) -> str:
 
 
 def _signed_in_login() -> str:
-    login = sdlc._fetch_gh_login()
+    """Whose records count. When GitHub cannot be asked, the error says why."""
+    if not shutil.which("gh"):
+        raise RuntimeError("the GitHub program gh is not installed")
+    login = sdlc._gh(["api", "user", "--jq", ".login"])
     if not login:
         raise RuntimeError("GitHub did not say which account is signed in")
     return login
@@ -113,6 +119,15 @@ def _read_issue(ref: str) -> dict[str, Any]:
     if not issue["html_url"].lower().endswith(f"/{ref.replace('#', '/issues/')}".lower()):
         raise RuntimeError(f"{ref} has moved to {issue['html_url']}")
     return issue
+
+
+def _labels(issue: dict[str, Any]) -> set[str]:
+    return {name.lower() for name in sdlc._issue_label_names(issue)}
+
+
+def _validator_errors(issue: dict[str, Any]) -> list[str]:
+    _, errors = sdlc._validate_fetched_issue({**issue, "labels": sorted(_labels(issue))})
+    return errors
 
 
 def _read_comments(ref: str) -> list[dict[str, Any]]:
@@ -171,24 +186,65 @@ def render_record(record: dict[str, Any]) -> str:
     return body
 
 
-def _record_block(body: str) -> str | None:
-    """Everything after the opening fence of a record's JSON block, or None if it is no record."""
-    lines = body.replace("\r\n", "\n").split("\n")
+_JSON_FENCE = re.compile(r"^ {0,3}(```|~~~)[`~]*[ \t]*json\b.*\n", re.IGNORECASE | re.MULTILINE)
+
+
+def _record_blocks(body: str) -> list[list[str]]:
+    """Each JSON block after the heading, split at its closing fence. Empty when it is no record."""
+    lines = [line.rstrip() for line in body.split("\n")]
     if HEADING not in lines:
-        return None
-    lines = lines[lines.index(HEADING) :]
-    return "\n".join(lines[lines.index("```json") + 1 :]) if "```json" in lines else None
+        return []
+    text = "\n".join(lines[lines.index(HEADING) :]) + "\n"
+    return [
+        re.split(rf"^ {{0,3}}{fence[1]}", text[fence.end() :], maxsplit=1, flags=re.MULTILINE)
+        for fence in _JSON_FENCE.finditer(text)
+    ]
+
+
+def _is_text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _require_complete_review(review: dict[str, Any]) -> None:
+    """Raise ``ValueError`` unless the checks, findings, questions and verdict are whole and agree.
+
+    The same rule for a reviewer's answer and for a stored record.
+    """
+    checks, findings = review["checks_with_outcome"], review["findings"]
+    if sorted(check["check"] for check in checks) != list(range(1, len(CHECKS) + 1)):
+        raise ValueError(f"it does not hold each of the {len(CHECKS)} checks once")
+    for check in checks:
+        if check.get("outcome") not in OUTCOMES or not _is_text(check.get("note")):
+            raise ValueError(f"check {check['check']} has no outcome or no note")
+    for finding in findings:
+        if not isinstance(finding["stops_work"], bool) or not all(
+            isinstance(finding[key], str) for key in ("problem", "evidence", "fix")
+        ):
+            raise ValueError("a finding is incomplete")
+    if not all(_is_text(item) for key in ("questions", "dependencies") for item in review[key]):
+        raise ValueError("a question or a dependency is not text")
+    if not findings and any(check["outcome"] == "fail" for check in checks):
+        raise ValueError("a check failed and no finding says why")
+    if review["verdict"] == READY:
+        if review["questions"] or any(finding["stops_work"] for finding in findings):
+            raise ValueError("it says ready beside a question or a finding that stops the work")
+    elif review["verdict"] != NOT_READY:
+        raise ValueError(f"it has unknown verdict {review['verdict']!r}")
+    elif not findings and not review["questions"]:
+        raise ValueError("it says not ready without a finding or a question")
 
 
 def parse_record(body: str) -> dict[str, Any]:
-    """The record in a comment. Raises ``ValueError`` when there is none or it is malformed."""
-    block = _record_block(body)
-    if block is None:
-        raise ValueError("the comment holds no audit record")
-    text, fence, _ = block.partition("\n```")
-    if not fence:
+    """The record in a comment. Raises ``ValueError`` when there is none or it breaks the rule.
+
+    ``run_audit`` reads every comment with this before posting it, so writing keeps the same rule.
+    """
+    blocks = _record_blocks(body)
+    if len(blocks) != 1:
+        raise ValueError(f"the comment holds {len(blocks)} JSON blocks and not one")
+    if len(blocks[0]) != 2:
         raise ValueError("the audit record's JSON block is not closed")
-    record = json.loads(text)
+    record = json.loads(blocks[0][0])
     if not isinstance(record, dict):
         raise ValueError("the audit record is not a JSON object")
     for key, kind in _RECORD_TYPES.items():
@@ -196,8 +252,17 @@ def parse_record(body: str) -> dict[str, Any]:
             raise ValueError(f"the audit record has no usable {key!r}")
     if record["schemaVersion"] != SCHEMA_VERSION:
         raise ValueError(f"the audit record has unknown schema version {record['schemaVersion']}")
-    if record["verdict"] not in (READY, NOT_READY):
-        raise ValueError(f"the audit record has unknown verdict {record['verdict']!r}")
+    try:
+        _require_complete_review(record)
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError(f"the audit record is incomplete: {exc!r}") from None
+    reviewer = [record["reviewer"].get(key) for key in ("company", "model", "effort")]
+    if not all(map(_is_text, reviewer)) or reviewer[0].strip().lower() == "google":
+        raise ValueError("the audit record names no reviewer that may audit")
+    if record["issue"] not in record["set"]:
+        raise ValueError("the audit record's issue is not in its own set")
+    if not _is_text(record["commits"].get(_repo_of(record["issue"]))):
+        raise ValueError("the audit record has no commit for its issue's repository")
     return record
 
 
@@ -207,7 +272,7 @@ def _record_comments(comments: list[dict[str, Any]], login: str) -> list[dict[st
         comment
         for comment in comments
         if (comment.get("user") or {}).get("login") == login
-        and _record_block(comment.get("body") or "") is not None
+        and _record_blocks(comment.get("body") or "")
     ]
     return sorted(mine, key=lambda c: (c["created_at"], c["id"]), reverse=True)
 
@@ -248,19 +313,18 @@ def _state_of(
 ) -> dict[str, Any]:
     """The issue's one state. The order of these checks is the spec's order of precedence."""
     records = _record_comments(comments, login)
-    record = None
+    record, damage = None, ""
     if records:
         newest = records[0]
         if newest["updated_at"] != newest["created_at"]:
-            return _entry(
-                ref, "could_not_check", "the newest audit record was edited after posting"
-            )
-        try:
-            record = parse_record(newest["body"])
-        except ValueError as exc:
-            return _entry(ref, "could_not_check", f"the newest audit record is malformed: {exc}")
-        if record["issue"] != ref:
-            return _entry(ref, "could_not_check", f"the newest record is for {record['issue']}")
+            damage = "the newest audit record was edited after posting"
+        else:
+            try:
+                record = parse_record(newest["body"])
+            except ValueError as exc:
+                damage = f"the newest audit record is malformed: {exc}"
+        if record and record["issue"] != ref:
+            damage, record = f"the newest record is for {record['issue']}", None
 
     def entry(state: str, reason: str) -> dict[str, Any]:
         result = _entry(ref, state, reason)
@@ -278,9 +342,11 @@ def _state_of(
         if issue.get("state_reason") != "completed":
             return entry("could_not_check", "the issue was closed without being completed")
         return entry("finished", "the issue is closed as completed")
-    labels = set(sdlc._issue_label_names(issue))
+    labels = _labels(issue)
     if labels & EXEMPT_LABELS and not labels & AUDITED_LABELS:
         return entry("exempt", "explorations and context updates need no audit")
+    if damage:  # Only now: a finished or exempt issue needs no record.
+        return entry("could_not_check", damage)
     if record is None:
         return entry("missing", "nobody has audited this issue")
     if record["fingerprint"] != _fingerprint_of(issue):
@@ -367,12 +433,14 @@ def _board_items(number: int) -> list[dict[str, Any]]:
     nodes = sdlc.paginate_or_raise(fetch)
     if len(nodes) != total or any(not (node or {}).get("content") for node in nodes):
         raise RuntimeError(f"board {number} returned only part of its {total} cards")
+    if len({node["content"]["url"] for node in nodes}) != total:
+        raise RuntimeError(f"board {number} returned the same card twice")
     return nodes
 
 
 def _listed_state(content: dict[str, Any], login: str) -> dict[str, Any]:
     """The state from the board's own answer, so a long list needs no request for each issue."""
-    ref = f"{content['repository']['nameWithOwner']}#{content['number']}"
+    ref = f"{content['repository']['nameWithOwner']}#{content['number']}".lower()
     issue = {
         "title": content["title"],
         "body": content["body"],
@@ -409,6 +477,8 @@ def list_unaudited(since: str | None = None) -> dict[str, Any]:
     for items in _in_parallel(_board_items, numbers):
         for item in items:
             status_set = (item.get("fieldValueByName") or {}).get("updatedAt") or ""
+            if since and not status_set:
+                raise RuntimeError(f"{item['content']['url']} does not say when its status was set")
             if since is None or status_set[:10] >= since:
                 cards[item["content"]["url"]] = item["content"]
     entries = _in_parallel(lambda content: _listed_state(content, login), list(cards.values()))
@@ -577,25 +647,37 @@ def claude_command(folder: Path, schema_path: Path, max_budget_usd: float) -> li
 def _run(
     argv: list[str], folder: Path, env: dict[str, str], prompt: str, timeout: float
 ) -> tuple[str, str]:
-    """Run the reviewer's program and return its output. It and its children stop at *timeout*."""
-    process = subprocess.Popen(
-        argv,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        cwd=folder,
-        env=env,
-        start_new_session=True,
-    )
-    try:
-        out, err = process.communicate(prompt, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        raise RuntimeError(f"the reviewer did not finish within {timeout:g} seconds") from None
-    finally:
-        if process.poll() is None:
-            os.killpg(process.pid, signal.SIGKILL)  # our own child's session, started above
-            process.communicate()
+    """Run the reviewer's program and return its output. Its children stop when it does.
+
+    It gets files and no pipes, because a child it leaves behind would keep a pipe open.
+    """
+    with (
+        tempfile.TemporaryFile("w+", encoding="utf-8") as given,
+        tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as output,
+        tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as errors,
+    ):
+        given.write(prompt)
+        given.seek(0)
+        process = subprocess.Popen(
+            argv,
+            stdin=given,
+            stdout=output,
+            stderr=errors,
+            cwd=folder,
+            env=env,
+            start_new_session=True,
+        )
+        try:
+            process.wait(timeout)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"the reviewer did not finish within {timeout:g} seconds") from None
+        finally:
+            with contextlib.suppress(ProcessLookupError, PermissionError):  # nothing is left
+                os.killpg(process.pid, signal.SIGKILL)  # our own child's session, started above
+            process.wait()
+        output.seek(0)
+        errors.seek(0)
+        out, err = output.read(), errors.read()
     if process.returncode != 0:
         detail = (err.strip() or out.strip())[-1000:]
         raise RuntimeError(f"the reviewer exited {process.returncode}: {detail}")
@@ -842,14 +924,17 @@ def _claude_sandbox(folder: Path, schema_path: Path) -> Callable[[list[str]], li
 # ===========================
 
 CHECKS = (
-    "Is the problem real in today's code, and is the stated cause the true one?",
-    "Do the files named really hold the fault?",
+    "Is the problem real in today's code, and is the stated cause the true one? Which setting is "
+    "live?",
+    "Do the files named really hold the fault? Which other route carries the same data?",
     "Could someone write a failing test from the text alone? Could that test pass without fixing "
     "the problem?",
     "Does each requirement have an owner in the set? Look for a gap no single issue shows.",
-    "Do the issues contradict each other, or a decision already recorded?",
+    "Do the issues contradict each other, or a decision already recorded? What correct behaviour "
+    "does the fix remove?",
     "Is every dependency named? A named, unfinished one is fine. An unnamed one is a finding.",
-    'Would "all tests pass" be impossible because something already fails?',
+    'Would "all tests pass" be impossible because something already fails? What is true after the '
+    "change is merged?",
     "What can only Jeff decide?",
 )
 
@@ -876,12 +961,28 @@ Then answer these checks for each issue, by number, with outcome "pass", "fail" 
 and a short note on what you looked at:
 {checks}
 
+A failed check needs a finding that says why. If you cannot see something a check needs, such as a
+submodule that is not in the folder, that check fails and a finding says what you could not see.
+
 Read the code before you judge a claim about it. Report every real problem you find, once, on the
 issue that must change. Each finding says the problem, the evidence with file and line, the fix, and
-whether it stops the work (stops_work). It stops the work when a builder following the text would
-build the wrong thing, could not finish, or could not show that it works.
+whether it stops the work (stops_work). A finding stops the work only if you can name one of these:
 
-- questions: only what Jeff, the owner, must decide. Leave it empty when a finding already says it.
+1. A required result that no permitted route can reach, or a requirement so open that a separate test
+   writer could not write its failing test.
+2. A wrong result that a careful builder and test writer would both accept, and that no compile
+   error, failing test or verification step would reveal. A test that passes without the fix is one
+   of these.
+3. A choice that belongs to Jeff, the owner, and is still open. Put it in the questions too.
+
+Before you say that a finding stops the work, read what the builder will read: the issue, its parent,
+the sources they link, the repository's rules and its verification steps, and the code. In the
+evidence, say which of the three it is and why that reading does not settle the point. Every other
+finding is a note, with stops_work false: a test that could be stricter, a rare case, an old number
+whose source is linked, or a file missing from a list when the break would be loud. A trade-off that
+the issue states openly is not a finding.
+
+- questions: every decision that only Jeff can make, even when a finding also explains it.
 - dependencies: every issue or change this one needs first, as owner/repo#number where it has one.
 - verdict: "ready" when no finding stops the work and no question waits for Jeff; else "not ready".
 
@@ -912,7 +1013,7 @@ def _answer_schema(refs: list[str]) -> dict[str, Any]:
                 checks_with_outcome=many(
                     closed(
                         check={"type": "integer", "enum": list(range(1, len(CHECKS) + 1))},
-                        outcome={"type": "string", "enum": ["pass", "fail", "not applicable"]},
+                        outcome={"type": "string", "enum": list(OUTCOMES)},
                         note=text,
                     )
                 ),
@@ -927,25 +1028,26 @@ def _answer_schema(refs: list[str]) -> dict[str, Any]:
 
 
 def _checked_answer(answer: dict[str, Any], refs: list[str]) -> dict[str, dict[str, Any]]:
-    """The answer by issue. It must cover exactly the named issues, each completely."""
+    """The answer by issue. It must cover exactly the named issues, each completely.
+
+    "Ready" beside a finding that stops the work or a question is taken as "not ready".
+    """
     try:
         entries = {entry["issue"]: entry for entry in answer["issues"]}
         if len(answer["issues"]) != len(entries) or set(entries) != set(refs):
             raise ValueError(f"it covers {sorted(entries)} and not exactly {sorted(refs)}")
         for ref, entry in entries.items():
-            if entry["verdict"] not in (READY, NOT_READY):
-                raise ValueError(f"{ref} has verdict {entry['verdict']!r}")
-            checks = {check["check"] for check in entry["checks_with_outcome"]}
-            if checks != set(range(1, len(CHECKS) + 1)):
-                raise ValueError(f"{ref} has outcomes for checks {sorted(checks)} only")
-            for finding in entry["findings"]:
-                if not isinstance(finding["stops_work"], bool):
-                    raise ValueError(f"{ref} has a finding that does not say if it stops the work")
-                _ = finding["problem"], finding["evidence"], finding["fix"]
             for key in ("questions", "dependencies"):
                 if not isinstance(entry[key], list):
                     raise ValueError(f"{ref} has no list of {key}")
-    except (KeyError, TypeError, ValueError) as exc:
+            stopped = any(finding["stops_work"] for finding in entry["findings"])
+            if entry["verdict"] == READY and (stopped or entry["questions"]):
+                entry["verdict"] = NOT_READY
+            try:
+                _require_complete_review(entry)
+            except ValueError as exc:
+                raise ValueError(f"{ref}: {exc}") from None
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:
         raise RuntimeError(
             f"the reviewer's answer is incomplete, so nothing is recorded: {exc}"
         ) from exc
@@ -1005,7 +1107,6 @@ def _build_record(
     shared: dict[str, Any],
 ) -> dict[str, Any]:
     """Join the reviewer's answer with what the program knows for itself."""
-    _, errors = sdlc._validate_fetched_issue(data["issue"])
     findings = [
         {
             "problem": f"The card validator refuses this issue: {error}",
@@ -1013,7 +1114,7 @@ def _build_record(
             "fix": "Correct the named section of the issue.",
             "stops_work": True,
         }
-        for error in errors
+        for error in _validator_errors(data["issue"])
     ] + answer["findings"]
     stopping = [finding for finding in findings if finding["stops_work"]]
     questions = list(answer["questions"])
@@ -1038,14 +1139,57 @@ def _build_record(
     }
 
 
-def _problem_with(record: dict[str, Any]) -> str | None:
-    """Why this record must not be posted now, or None."""
-    try:
-        if _fingerprint_of(_read_issue(record["issue"])) != record["fingerprint"]:
-            return "its title or text changed while the audit ran"
-    except RuntimeError as exc:
-        return f"it could not be read again after the audit: {exc}"
+def _cannot_be_audited(issue: dict[str, Any]) -> str | None:
+    if issue["state"] != "open":
+        return "it is closed"
+    if not _labels(issue) & AUDITED_LABELS:
+        return f"it has none of the labels {', '.join(sorted(AUDITED_LABELS))}"
     return None
+
+
+def _problem_with(record: dict[str, Any], before: dict[str, Any]) -> str | None:
+    """Why this record must not be posted now, or None. *before* is the issue the reviewer got."""
+    issue = _read_issue(record["issue"])
+    if _fingerprint_of(issue) != record["fingerprint"]:
+        return "its title or text changed while the audit ran"
+    if set(_validator_errors(issue)) - set(_validator_errors(before)):
+        return "the card validator found a new error after the audit"
+    return _cannot_be_audited(issue)
+
+
+def _post(record: dict[str, Any], comment: str) -> None:
+    """Post one record and find it again. Any doubt is an error that says so."""
+    ref = record["issue"]
+    try:
+        posted = sdlc._rest_post(f"{_api_path(ref)}/comments", {"body": comment})["html_url"]
+        (entry,) = check_issues([ref])["issues"]
+        if entry["recordUrl"] != posted:
+            raise RuntimeError(f"audit-check does not find it: {entry['reason']}")
+    except Exception as exc:
+        raise RuntimeError(
+            f"the result is uncertain, so look at the issue before running again: {exc}"
+        ) from exc
+
+
+def _refuse_mixed_visibility(read: dict[str, dict[str, Any]]) -> None:
+    """A record names the whole set, so nothing private may be in a run with a public issue."""
+    given: dict[str, str] = {}  # each issue the reviewer sees, and how it comes to see it
+    for ref, data in read.items():
+        for other in (data["parent"], *data["blocked_by"]):
+            if other:
+                owner, repo, _, number = other["html_url"].lower().split("/")[-4:]
+                given[f"{owner}/{repo}#{number}"] = f"linked from {ref}"
+    given |= {ref: "named" for ref in read}
+    repos = sorted({_repo_of(ref) for ref in given})
+    private = dict(
+        zip(repos, _in_parallel(lambda r: sdlc._rest_get(f"repos/{r}")["private"], repos))
+    )
+    hidden = [f"{ref} ({how})" for ref, how in given.items() if private[_repo_of(ref)]]
+    if hidden and not all(private[_repo_of(ref)] for ref in read):
+        raise RuntimeError(
+            "public and private issues cannot be audited together. These are private: "
+            f"{', '.join(hidden)}. Audit the private ones in a separate run"
+        )
 
 
 def run_audit(
@@ -1061,13 +1205,17 @@ def run_audit(
             f"{reviewer!r} cannot be the reviewer; choose from {', '.join(REVIEWERS)}. "
             "A Google model is refused because Gemini writes the issues"
         )
-    if reviewer == "claude" and not (max_budget_usd and max_budget_usd > 0):
+    if reviewer == "claude" and not (0 < (max_budget_usd or 0) < math.inf):
         raise RuntimeError("the Claude reviewer needs a spending limit: give --max-budget-usd")
     if not 1 <= len(names) <= MAX_ISSUES_PER_RUN:
         raise RuntimeError(f"an audit takes 1 to {MAX_ISSUES_PER_RUN} issues, not {len(names)}")
 
     login = _signed_in_login()
     read = dict(zip(names, _in_parallel(_read_for_audit, names), strict=True))
+    for ref, data in read.items():
+        if problem := _cannot_be_audited(data["issue"]):
+            raise RuntimeError(f"{ref} cannot be audited: {problem}")
+    _refuse_mixed_visibility(read)
     root = Path(tempfile.mkdtemp(prefix="issue-audit-")).resolve()
     try:
         folder = root / "review"
@@ -1107,15 +1255,20 @@ def run_audit(
     }
     built = [_build_record(ref, read[ref], answers[ref], login, shared) for ref in names]
     comments = [render_record(record) for record in built]  # one too long stops them all
+    try:
+        for comment in comments:
+            parse_record(comment)
+    except ValueError as exc:
+        raise RuntimeError(f"nothing is recorded, because a record is not whole: {exc}") from exc
 
     records, skipped = [], []
     for record, comment in zip(built, comments, strict=True):
-        problem = _problem_with(record)
-        if not problem and not dry_run:
-            try:
-                sdlc._rest_post(f"{_api_path(record['issue'])}/comments", {"body": comment})
-            except RuntimeError as exc:
-                problem = f"posting its record failed: {exc}"
+        try:  # Whatever goes wrong with one issue, the output still names the others' records.
+            problem = _problem_with(record, read[record["issue"]]["issue"])
+            if not problem and not dry_run:
+                _post(record, comment)
+        except (Exception, SystemExit) as exc:
+            problem = str(exc) or repr(exc)
         if problem:
             skipped.append({"issue": record["issue"], "reason": problem})
         else:

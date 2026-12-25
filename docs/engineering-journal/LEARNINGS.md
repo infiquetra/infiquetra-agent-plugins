@@ -27,6 +27,20 @@ Claude, `test_issue_audit_claude.py` opens one setting at a time and checks that
 **Generalizable rule.** Before trusting a tool's safety option, make the forbidden thing succeed
 without it and fail with it, under exactly the settings that will be used.
 
+### A reviewer asked "does this stop the work?" says yes too often unless it must name the harm
+
+**Evidence.** In the first trial on real Bumblechime issues, the issue audit refused six of ten that
+were already approved. The people running the trial then checked its 16 stopping findings, and none
+should have stopped anything. `_PROMPT` in `plugins/mission-control/scripts/issue_audit.py` now gives
+three cases that stop the work.
+
+**Mechanism.** The old prompt asked whether a builder "would build the wrong thing". Almost any gap
+can be argued that way, because the reviewer was not told to look at what else would catch it: the
+linked sources, the repository's rules, the compiler, the tests and the verification steps.
+
+**Generalizable rule.** When a model's answer blocks people, make it name which listed harm applies
+and why nothing already in place prevents it. Let everything else be a note.
+
 ## 2026-12-24
 
 ### A check for a banned decision has to be tested in words it does not know

@@ -125,7 +125,9 @@ explains the states and options.
 The reviewer reads text that anybody may have written, so it runs contained. Before every
 audit the command proves, without AI, that a write, a read outside the audit folder and a
 network connection all fail under the reviewer's own settings, and it refuses to start if
-one succeeds. For Codex the proof uses `codex sandbox`. For Claude it runs the real `claude`
+one succeeds. The proof covers the sandbox settings only. The reviewer's other tools, such as
+mail, web search and file tools, are switched off by its start options, and the proof does
+not test that. For Codex the proof uses `codex sandbox`. For Claude it runs the real `claude`
 program with the reviewer's own options against a small local server that takes the model's
 place and orders the test commands. The reviewer gets only a short list of environment
 variables, so no API key can end up in a posted comment.

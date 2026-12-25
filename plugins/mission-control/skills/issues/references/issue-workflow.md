@@ -305,7 +305,7 @@ python3 scripts/sdlc_manager.py issue audit-list --since 2026-12-01
 ```
 
 `audit-check` gives each issue one state and exits 0 only when every issue is `valid`,
-`exempt` or `finished`:
+`exempt` or `finished`. Before you move a card, read the state and not the exit code:
 
 | State | Meaning |
 |---|---|
@@ -316,13 +316,17 @@ python3 scripts/sdlc_manager.py issue audit-list --since 2026-12-01
 | `waiting_for_jeff` | The newest audit left a question for Jeff |
 | `exempt` | An exploration or a context update |
 | `finished` | Closed as completed |
-| `could_not_check` | GitHub failed, the issue was dropped, or the audit comment was edited or damaged |
+| `could_not_check` | GitHub failed, the issue was dropped, or the audit comment was edited, damaged or incomplete |
 
 `audit-run` takes up to 20 issues and up to 45 minutes. Codex is the reviewer unless
 `--reviewer claude --max-budget-usd <limit>` is given. A Google model is refused, because
 Gemini writes the issues. Before it starts the reviewer, the command proves without AI
 that the reviewer cannot write, read outside its folder or use the network, and it stops
-if the proof fails. `--dry-run` prints the records and posts nothing. It exits 0 when
+if the proof fails. It takes only open issues labeled capability, enhancement or defect.
+A record names every issue in the run, so public and private issues need separate runs. A
+public issue whose parent or blocker is private is refused. After posting, the command
+looks for each record again, and if it cannot find one it says that the result is
+uncertain. Look at the issue before you run the audit again. `--dry-run` prints the records and posts nothing. It exits 0 when
 every issue got a record, whatever the verdict. If the second audit in a row says not
 ready, its open findings become questions for Jeff.
 

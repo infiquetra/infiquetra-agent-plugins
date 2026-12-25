@@ -83,7 +83,9 @@ When the user invokes `/triage repo#number`:
    than the card currently sits in, write the Stage too, or the card is left out-of-Stage:
    `flow set-field --field Stage --option <Stage>`. The Stage each Status belongs to is in
    `skills/board-ops/references/kanban-workflow.md`.
-   - Defect (critical/high): move to `Implementing`
+   - Defect (critical/high): move to `Implementing`. This is the fast track: an urgent defect
+     goes past `Ready for Planning` without waiting for an audit. It still needs a valid audit
+     before a plan that includes it is approved.
    - `issue audit-check --issue <repo>#<N>` says `valid`: `Ready for Planning`
    - No valid audit: leave it where it is, say so, and offer the audit
      (`issue audit-run --issue <repo>#<N>`). Never audit an issue this session wrote

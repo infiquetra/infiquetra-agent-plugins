@@ -128,8 +128,8 @@ def _normalize_repo_arg(value: str) -> str:
 
 
 def _issue_ref_arg(value: str) -> str:
-    """Normalize ``repo#n`` or ``infiquetra/repo#n`` to ``infiquetra/repo#n``."""
-    repo, _, number = value.strip().partition("#")
+    """Normalize ``repo#n`` or ``infiquetra/repo#n`` to ``infiquetra/repo#n``, in lower case like GitHub."""
+    repo, _, number = value.strip().lower().partition("#")
     if not re.fullmatch(r"[1-9][0-9]*", number):
         raise argparse.ArgumentTypeError(f"{value!r} is not repo#number")
     return f"{ORG}/{_normalize_repo_arg(repo)}#{number}"
