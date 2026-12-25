@@ -362,10 +362,16 @@ def test_a_malformed_record_could_not_be_checked_even_over_a_good_one(world, bod
     assert state_of() == "could_not_check"
 
 
-def test_a_malformed_record_wins_over_finished(world):
+def test_a_damaged_record_does_not_matter_on_a_finished_issue(world):
     world.issue(REF, state="closed", state_reason="completed")
     world.comment(REF, MALFORMED["not-json"])
-    assert state_of() == "could_not_check"
+    assert state_of() == "finished"
+
+
+def test_a_damaged_record_does_not_matter_on_an_exempt_issue(world):
+    world.issue(REF, labels=("exploration",))
+    world.comment(REF, MALFORMED["not-json"])
+    assert state_of() == "exempt"
 
 
 @pytest.mark.parametrize(

@@ -933,7 +933,8 @@ CHECKS = (
     "Do the issues contradict each other, or a decision already recorded? What correct behaviour "
     "does the fix remove?",
     "Is every dependency named? A named, unfinished one is fine. An unnamed one is a finding.",
-    'Would "all tests pass" be impossible because something already fails? What is true after the '
+    "Does the issue demand that everything passes, while the repository or its documents already "
+    "record failures, or without asking for the test result before the change? What is true after the "
     "change is merged?",
     "What can only Jeff decide?",
 )
@@ -963,6 +964,9 @@ and a short note on what you looked at:
 
 A failed check needs a finding that says why. If you cannot see something a check needs, such as a
 submodule that is not in the folder, that check fails and a finding says what you could not see.
+
+You cannot run the tests or the app here. That alone is never a failure or a finding, and neither is
+a missing test result: for check 7, judge what the issue, the repository and its documents say.
 
 Read the code before you judge a claim about it. Report every real problem you find, once, on the
 issue that must change. Each finding says the problem, the evidence with file and line, the fix, and
