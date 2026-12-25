@@ -54,6 +54,7 @@ MUTATING_VERBS = frozenset(
         "archive",
         "assign-mimir",
         "audit-ingest",
+        "audit-run",
         "auto-label",
         "close",
         "comment",
@@ -92,6 +93,8 @@ READ_ONLY_VERBS = frozenset(
         # issue
         "prepare",
         "intent-envelope",
+        "audit-check",
+        "audit-list",
         "invalidate-bogus-objectives",
         # labels
         "audit",
