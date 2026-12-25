@@ -25,8 +25,8 @@ Usage:
     sdlc_manager.py issue create-prepared docs/sdlc-issue-drafts/<draft>.md
     sdlc_manager.py issue intent-envelope --run-mode unattended --merge auto
 
-    sdlc_manager.py [--format json] issue audit-check --issue athena-service#42 [--issue ...]
-    sdlc_manager.py issue audit-run --issue athena-service#42 [--issue ...] [--dry-run]
+    sdlc_manager.py [--format json] issue audit-check --issue athena-service#42 [repo#N ...]
+    sdlc_manager.py issue audit-run --issue athena-service#42 [repo#N ...] [--dry-run]
     sdlc_manager.py issue audit-list [--since 2026-12-01]
 
     sdlc_manager.py labels sync-fields --repo athena-service --number 42
@@ -8418,10 +8418,12 @@ def main() -> None:
         audit_p.add_argument(
             "--issue",
             dest="issues",
-            action="append",
+            action="extend",
+            nargs="+",
             required=True,
             type=_issue_ref_arg,
-            help="repo#number or infiquetra/repo#number; repeat for more issues",
+            metavar="REPO#N",
+            help="One or more issues, as repo#number or infiquetra/repo#number; can be repeated",
         )
     audit_run_p.add_argument(
         "--reviewer",

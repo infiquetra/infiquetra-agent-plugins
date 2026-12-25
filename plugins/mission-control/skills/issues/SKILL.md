@@ -102,7 +102,7 @@ buildable.
 
 ```bash
 python3 scripts/sdlc_manager.py issue audit-check --issue <repo>#<N>
-python3 scripts/sdlc_manager.py issue audit-run --issue <repo>#<N> --issue <repo>#<M>
+python3 scripts/sdlc_manager.py issue audit-run --issue <repo>#<N> <repo>#<M>
 ```
 
 If asked to move an issue that is not `valid`, say so and offer the audit.

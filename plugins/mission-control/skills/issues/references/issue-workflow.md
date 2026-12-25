@@ -300,7 +300,7 @@ the current code, and it changes nothing. The result is one comment on each issu
 
 ```bash
 python3 scripts/sdlc_manager.py --format json issue audit-check --issue <repo>#<N>
-python3 scripts/sdlc_manager.py issue audit-run --issue <repo>#<N> --issue <repo>#<M> --dry-run
+python3 scripts/sdlc_manager.py issue audit-run --issue <repo>#<N> <repo>#<M> --dry-run
 python3 scripts/sdlc_manager.py issue audit-list --since 2026-12-01
 ```
 
