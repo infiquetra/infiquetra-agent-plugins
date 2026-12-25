@@ -16,8 +16,12 @@ max_budget_usd=None)``, ``list_unaudited(since=None)`` (``since`` is ``"YYYY-MM-
   ``questions``, ``dependencies``, ``set``, ``round``, ``reviewer`` (``company``, ``model``,
   ``effort``), ``commits`` (``owner/repo`` -> sha), ``auditedAt``, ``fingerprint``.
   ``parse_record`` of a malformed record raises ``ValueError`` or ``RuntimeError``.
-* ``run_audit`` returns ``{"records": [record, ...], "skipped": [{"issue", "reason"}, ...]}`` and
-  raises ``RuntimeError`` (or a subclass) when the run fails.
+* ``run_audit`` returns ``{"records": [record, ...], "skipped": [{"issue", "reason"}, ...]}``.
+  ``skipped`` names every issue left without a record although the reviewer answered: its text
+  changed, or posting its record failed (``records`` then holds only what was posted). Records are
+  posted in the order the issues were named. It raises ``RuntimeError`` (or a subclass) when the
+  run fails before anything is posted. ``audit-run`` exits 1 whenever a named issue got no record,
+  and its output names each such issue and why.
 * ``list_unaudited`` returns ``{"issues": [{"issue", "state", ...}, ...]}``.
 
 Seams, all module-level names that ``run_audit`` looks up at call time:
@@ -382,6 +386,45 @@ def test_an_issue_with_no_text_is_checked(world):
     assert state_of() == "missing"
 
 
+def test_the_heading_without_a_json_block_is_not_a_record(world):
+    world.issue(REF)
+    old_handoff = f"{HEADING}\n\n**Revision.** abc\n\nverdict: ready\n"
+    world.comment(REF, old_handoff, edited=True)
+    assert state_of() == "missing"
+    world.file_record(REF)
+    world.comment(REF, old_handoff)
+    assert state_of() == "valid"
+
+
+def test_a_json_block_without_the_heading_is_not_a_record(world):
+    world.issue(REF)
+    title = world.github["issues"][REF]["title"]
+    entry = record(REF, load().fingerprint(title, VALID_BODY))
+    world.comment(REF, f"Example:\n\n```json\n{json.dumps(entry)}\n```\n")
+    assert state_of() == "missing"
+
+
+@pytest.mark.parametrize("older", ["edited-ready", "edited-not-ready", "unreadable"])
+def test_an_older_record_is_ignored_even_if_edited(world, older):
+    world.issue(REF)
+    if older == "unreadable":
+        world.comment(REF, MALFORMED["not-json"], edited=True)
+    else:
+        value = "ready" if older == "edited-ready" else "not ready"
+        world.file_record(REF, value, edited=True)
+    _, newest = world.file_record(REF)
+    entry = check(REF)[REF]
+    assert entry["state"] == "valid"
+    assert entry["recordUrl"] == newest["html_url"]
+
+
+def test_an_edit_to_the_newest_record_counts_over_a_clean_older_one(world):
+    world.issue(REF)
+    world.file_record(REF)
+    world.file_record(REF, edited=True)
+    assert state_of() == "could_not_check"
+
+
 # -- fingerprint ---------------------------------------------------------------------------
 
 
@@ -500,7 +543,9 @@ def test_a_comment_over_60000_characters_is_an_error_and_never_cut():
     while high - low > 1:
         middle = (low + high) // 2
         low, high = (middle, high) if render(middle) is not None else (low, middle)
-    assert 59_990 <= len(render(low)) <= 60_000
+    longest = render(low)
+    assert longest is not None
+    assert 59_990 <= len(longest) <= 60_000
 
 
 # -- audit-list ----------------------------------------------------------------------------
@@ -669,12 +714,12 @@ def test_cli_help_lists_the_command_and_its_options(world, command, options):
 
 
 def test_the_command_file_uses_the_standard_library_only():
-    path = Path(load().__file__)
+    path = Path(str(load().__file__))
     imported = set()
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
             imported.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             imported.add(node.module.split(".")[0])
     local = {p.stem for p in path.parent.glob("*.py")}
     assert imported

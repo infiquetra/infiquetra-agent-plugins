@@ -1,4 +1,10 @@
-"""Issue audit, spec section 3: what agents are told, and the new version that ships it."""
+"""Issue audit, spec section 3: what agents are told, and the new version that ships it.
+
+For the builder: you may edit the five existing ``2.23.0`` version pins when you raise the version.
+They are in ``tests/test_mission_control_readme.py``, ``tests/test_mission_control_rule_audit.py``
+(two), ``tests/test_sync_vendor_source.py`` and
+``plugins/mission-control/tests/test_prompt_alignment.py``.
+"""
 
 from __future__ import annotations
 

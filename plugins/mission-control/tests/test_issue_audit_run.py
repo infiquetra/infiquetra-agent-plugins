@@ -8,6 +8,7 @@ No test contacts GitHub or starts an AI reviewer: ``gh``, ``codex`` and ``claude
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -24,6 +25,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from issue_audit_fakes import (  # noqa: E402
+    HEADING,
     MANAGER,
     SANDBOX_EXEC,
     SCRIPTS,
@@ -39,7 +41,7 @@ from issue_audit_fakes import (  # noqa: E402
 
 A, B = "infiquetra/alpha#1", "infiquetra/beta#2"
 needs_seatbelt = pytest.mark.skipif(not SANDBOX_EXEC.exists(), reason="macOS sandbox-exec only")
-REAL_CODEX = shutil.which("codex")
+REAL_CODEX = shutil.which("codex") or ""
 
 FEATURES = {
     "apps",
@@ -160,14 +162,38 @@ def test_the_folder_holds_each_repository_and_every_text_the_reviewer_needs(worl
         assert key in json.dumps(json.loads(review["schema"]))
 
 
-def test_card_validator_errors_become_findings_and_the_run_goes_on(pair):
+def validator_findings(entry: dict) -> list[dict]:
+    return [f for f in entry["findings"] if "Missing required H3 sections" in json.dumps(f)]
+
+
+def test_a_card_validator_error_makes_that_issue_not_ready_whatever_the_reviewer_says(pair):
     pair.set_issue(A, body="No sections at all.")
     audit = pair.seams(*both())
     audit.run_audit([A, B])
     posted = pair.records_posted()
-    assert "Missing required H3 sections" in json.dumps(posted[A]["findings"])
-    assert posted[B]["findings"] == []
-    assert len(pair.reviews) == 1
+    assert posted[A]["verdict"] == "not ready"
+    (found,) = validator_findings(posted[A])
+    assert found["stops_work"] is True
+    assert (posted[B]["verdict"], posted[B]["findings"]) == ("ready", [])
+    states = {e["issue"]: e["state"] for e in audit.check_issues([A, B])["issues"]}
+    assert states == {A: "not_ready", B: "valid"}
+
+
+def test_a_validator_error_still_open_in_round_two_is_a_question_for_jeff(world):
+    world.issue(A, body="No sections at all.")
+    world.file_record(A, "not ready", findings=[finding()])
+    audit = world.seams(verdict(A))
+    (entry,) = audit.run_audit([A])["records"]
+    assert (entry["round"], entry["verdict"]) == (2, "not ready")
+    assert any("Missing required H3 sections" in q for q in entry["questions"])
+
+
+def test_a_heading_without_a_block_is_not_a_round(world):
+    world.issue(A)
+    world.comment(A, f"{HEADING}\n\n**Revision.** abc\n")
+    audit = world.seams(verdict(A, "not ready", findings=[finding()]))
+    (entry,) = audit.run_audit([A])["records"]
+    assert (entry["round"], entry["questions"]) == (1, [])
 
 
 def test_a_dry_run_posts_nothing(pair):
@@ -335,6 +361,90 @@ def test_one_record_too_long_to_post_means_none_are_posted(pair):
     assert pair.posts == []
 
 
+# -- posting fails partway, and the exit code ------------------------------------------------
+
+C = "infiquetra/gamma#3"
+
+
+def test_records_already_posted_stand_and_the_rest_are_named(pair):
+    pair.issue(C)
+    pair.change(lambda s: s["fail_posts"].append(B))
+    audit = pair.seams(*both(), verdict(C))
+    result = audit.run_audit([A, B, C])
+    posted = set(pair.records_posted())
+    assert A in posted and B not in posted
+    assert {r["issue"] for r in result["records"]} == posted
+    skipped = {r["issue"]: r["reason"] for r in result["skipped"]}
+    assert set(skipped) == {A, B, C} - posted
+    assert all(reason.strip() for reason in skipped.values())
+
+
+def run_main(monkeypatch, capsys, *args: str) -> tuple[object, str]:
+    """``sdlc_manager.py`` in this process, so the seam fakes apply on every platform."""
+    sdlc_manager = importlib.import_module("sdlc_manager")
+    monkeypatch.setattr(sys, "argv", ["sdlc_manager.py", *args])
+    try:
+        sdlc_manager.main()
+        code: object = 0
+    except SystemExit as exc:
+        code = exc.code or 0
+    captured = capsys.readouterr()
+    return code, captured.out + captured.err
+
+
+RUN = ("issue", "audit-run", "--issue", "alpha#1", "--issue", "beta#2")
+
+
+@pytest.mark.parametrize("value", ["ready", "not ready"])
+def test_exit_zero_when_every_issue_got_a_record_whatever_the_verdict(
+    pair, monkeypatch, capsys, value
+):
+    pair.seams(*both(value))
+    code, output = run_main(monkeypatch, capsys, *RUN)
+    assert code == 0, output
+    assert set(pair.records_posted()) == {A, B}
+
+
+@pytest.mark.parametrize(
+    ("trouble", "why"),
+    [("post-fails", r"502|bad gateway|post"), ("text-changed", r"chang")],
+)
+def test_exit_one_names_the_issue_left_without_a_record(pair, monkeypatch, capsys, trouble, why):
+    pair.seams(*both())
+    if trouble == "post-fails":
+        pair.change(lambda s: s["fail_posts"].append(B))
+    else:
+        pair.during_review = lambda: pair.set_issue(B, body="rewritten during the run")
+    code, output = run_main(monkeypatch, capsys, *RUN)
+    assert code == 1, output
+    assert "beta#2" in output
+    assert re.search(why, output, re.IGNORECASE), output
+    assert set(pair.records_posted()) == {A}
+
+
+@pytest.mark.parametrize("trouble", ["reviewer-fails", "answer-incomplete", "not-contained"])
+def test_exit_one_names_every_issue_when_the_run_fails(pair, monkeypatch, capsys, trouble):
+    audit = pair.seams(*([verdict(A)] if trouble == "answer-incomplete" else both()))
+
+    def fail(*_args):
+        if trouble == "reviewer-fails":
+            raise RuntimeError("REVIEWER-EXITED-9")
+        raise audit.ReviewerNotContained("REVIEWER-WROTE-A-FILE")
+
+    if trouble == "reviewer-fails":
+        pair.during_review = fail
+    elif trouble == "not-contained":
+        monkeypatch.setattr(audit, "prove_contained", fail)
+    code, output = run_main(monkeypatch, capsys, *RUN)
+    assert code == 1, output
+    assert "alpha#1" in output and "beta#2" in output, output
+    if trouble == "reviewer-fails":
+        assert "REVIEWER-EXITED-9" in output
+    if trouble == "not-contained":
+        assert "REVIEWER-WROTE-A-FILE" in output
+    assert pair.posts == []
+
+
 # -- which reviewer ------------------------------------------------------------------------
 
 
@@ -463,7 +573,9 @@ def test_full_containment_is_proven(places):
 def test_one_open_hole_is_enough_to_refuse(places, hole):
     outside, folder = places
     audit = load()
-    prefix = seatbelt(outside, **{hole: True})
+    prefix = seatbelt(
+        outside, writes=hole == "writes", reads=hole == "reads", network=hole == "network"
+    )
     with pytest.raises(audit.ReviewerNotContained):
         audit.prove_contained(lambda probe: [*prefix, *probe], folder)
 
@@ -572,6 +684,7 @@ def reviewer_call(world, name: str, tmp_path: Path, **kwargs):
     assert result == answer
     (call,) = [c for c in world.tool_calls() if c["name"] == name]
     assert "PROMPT-MARKER" in call["stdin"] + "\n".join(call["argv"])
+    world.last_settings = call["settings"]
     return call["argv"], folder, schema
 
 
@@ -591,6 +704,46 @@ def test_the_claude_reviewer_is_started_with_its_model_and_limit(world, tmp_path
     assert [float(v) for v in values_of(argv, "--max-budget-usd")] == [5.0]
     joined = " ".join(argv)
     assert "bypassPermissions" not in joined and "--dangerously" not in joined
+
+
+def covers(entries: list[str], path: Path) -> bool:
+    """Whether a sandbox path list reaches ``path`` (itself or a parent of it)."""
+    target = path.resolve()
+    return any(target.is_relative_to(Path(entry).expanduser().resolve()) for entry in entries)
+
+
+def test_the_claude_reviewer_has_no_file_tools_only_a_shell(world, tmp_path):
+    argv, _, _ = reviewer_call(world, "claude", tmp_path, max_budget_usd=5.0)
+    assert values_of(argv, "--tools") == ["Bash"]
+    after = argv[argv.index("--tools") + 2 :] if "--tools" in argv else []
+    assert not after or after[0].startswith("-"), "more tools than the shell"
+    assert "--strict-mcp-config" in argv, "connected tools can read and write files"
+    for banned in ("--mcp-config", "--add-dir", "--allowedTools", "--allowed-tools"):
+        assert not any(a == banned or a.startswith(f"{banned}=") for a in argv), banned
+
+
+def test_the_claude_reviewers_shell_is_sandboxed_by_its_settings_file(world, tmp_path):
+    _, folder, _ = reviewer_call(world, "claude", tmp_path, max_budget_usd=5.0)
+    settings = world.last_settings
+    assert settings, "no --settings file"
+    sandbox = settings["sandbox"]
+    assert sandbox["enabled"] is True
+    assert sandbox["failIfUnavailable"] is True
+    assert sandbox["allowUnsandboxedCommands"] is False
+    assert not sandbox.get("excludedCommands")
+    network = sandbox.get("network", {})
+    assert not network.get("allowedDomains")
+    for hole in ("allowUnixSockets", "allowAllUnixSockets", "allowLocalBinding"):
+        assert not network.get(hole), hole
+    files = sandbox["filesystem"]
+    outside = (Path.home(), Path(tempfile.gettempdir()))
+    for place in outside:
+        assert covers(files["denyRead"], place), f"{place} is readable"
+        assert not covers(files.get("allowRead", []), place), f"{place} is opened again"
+    assert covers(files["denyWrite"], folder), "the run folder is writable"
+    assert not files.get("allowWrite")
+    allowed = settings.get("permissions", {}).get("allow", [])
+    assert all(rule.startswith("Bash") for rule in allowed), allowed
 
 
 @pytest.mark.parametrize("name", ["codex", "claude"])

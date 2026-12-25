@@ -115,6 +115,7 @@ def empty_state() -> dict:
         "page_size": 100,
         "fail": [],
         "fail_boards": [],
+        "fail_posts": [],
         "seq": 0,
         "log": [],
         "writes": [],
@@ -194,6 +195,8 @@ class FakeGitHub:
             ref = f"{parts[1]}/{parts[2]}#{parts[4]}"
             if ref not in self.state["issues"]:
                 return 404, None
+            if ref in self.state["fail_posts"]:
+                return 502, None
             comment = self.add_comment(ref, body["body"], self.state["login"])
             self.state["writes"].append({"issue": ref, "body": body["body"]})
             return 200, comment
@@ -488,6 +491,18 @@ def _sandboxed_command(args: list[str]) -> list[str]:
     return []
 
 
+def _settings(args: list[str]) -> dict | None:
+    """The ``--settings`` given to the fake, read while the reviewer is still running."""
+    values = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--settings"]
+    values += [a.partition("=")[2] for a in args if a.startswith("--settings=")]
+    if not values:
+        return None
+    text = values[-1]
+    if not text.lstrip().startswith("{"):
+        text = Path(text).read_text(encoding="utf-8")
+    return json.loads(text)
+
+
 def reviewer_main(name: str, config_path: str) -> None:
     """A fake ``codex`` or ``claude``. Its ``codex sandbox`` contains nothing."""
     config = json.loads(Path(config_path).read_text(encoding="utf-8"))
@@ -497,8 +512,9 @@ def reviewer_main(name: str, config_path: str) -> None:
         return
     sandbox = name == "codex" and "sandbox" in args[:1]
     stdin = "" if sandbox or sys.stdin.isatty() else sys.stdin.read()
+    call = {"name": name, "argv": args, "stdin": stdin, "settings": _settings(args)}
     with open(config["log"], "a", encoding="utf-8") as log:
-        log.write(json.dumps({"name": name, "argv": args, "stdin": stdin}) + "\n")
+        log.write(json.dumps(call) + "\n")
     if sandbox:
         if config["sandbox"] == "broken":
             raise SystemExit(71)
