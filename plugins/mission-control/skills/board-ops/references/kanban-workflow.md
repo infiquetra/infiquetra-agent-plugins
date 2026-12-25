@@ -91,8 +91,9 @@ Ask:
 ### Raw Intent From Jeff
 
 1. Capture on Operations in the `Intake` stage (entry status `Capturing`).
-2. Shape in `Shaping` until the target team and context pack are clear.
-3. Move to `Ready for Planning`, the terminal status of the `Shaping` stage.
+2. Shape in `Shaping` until the target team is clear and the context pack is filled in.
+3. Move to `Ready for Planning`, the terminal status of the `Shaping` stage, only when
+   `issue audit-check` says `valid`.
 4. Route to Asgard, CAMPPS, Jeff, or External/Deferred based on target team.
 
 ### Explicit Cross-Team Transfer

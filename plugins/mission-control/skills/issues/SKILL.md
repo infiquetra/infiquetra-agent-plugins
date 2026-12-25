@@ -93,3 +93,23 @@ Assign to Team Mimir only on request. The assignment
 helper verifies live repository coverage, permissions, issue state, and the
 existing `intake:mimir` label before applying it.
 Use [board operations](../board-ops/SKILL.md) to triage an existing issue.
+
+## Audit before planning
+
+Call an issue ready for planning only when `audit-check` says `valid`. A complete
+card is not enough: the audit asks another model whether the issue is true and
+buildable.
+
+```bash
+python3 scripts/sdlc_manager.py issue audit-check --issue <repo>#<N>
+python3 scripts/sdlc_manager.py issue audit-run --issue <repo>#<N> --issue <repo>#<M>
+```
+
+If asked to move an issue that is not `valid`, say so and offer the audit.
+The session that wrote an issue never audits it. Audit issues that belong
+together in one run, because some gaps show only across the set. See
+[the issue audit](references/issue-workflow.md#issue-audit) for the states and
+the options.
+
+The Gemini app cannot run these commands yet: there, ask Daily Operations to run
+the audit. Then read the result from the issue, where it is posted as a comment.

@@ -410,9 +410,12 @@ gh issue edit <N> --repo infiquetra/<repo> \
 # 3. Add to project board if not already
 python3 "$SCRIPT" board add --repo <repo> --number <N>
 
-# 4. Move to Ready for Planning if context complete; else keep in Backlog or Discovering.
+# 4. Move to Ready for Planning only when audit-check says valid (it then exits 0). Otherwise
+#    keep the card in Backlog or Discovering, say so, and offer the audit (issue audit-run).
+#    Never audit an issue this session wrote.
 #    board move writes Status only. Ready for Planning is a Shaping-stage Status, so set
 #    the Stage alongside it or the card is left out-of-Stage.
+python3 "$SCRIPT" issue audit-check --issue <repo>#<N>
 python3 "$SCRIPT" board move --repo <repo> --number <N> --status "Ready for Planning"
 python3 "$SCRIPT" flow set-field --project <board> --repo <repo> --number <N> \
     --field Stage --option Shaping

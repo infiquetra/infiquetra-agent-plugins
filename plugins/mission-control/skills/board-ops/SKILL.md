@@ -61,6 +61,20 @@ validate. A failed write compensates prior updates. A compensation failure
 reports divergence and stops. Do not retry blindly. Read the affected boards
 before deciding how to recover.
 
+Move a card to `Ready for Planning` only when `audit-check` says `valid`:
+
+```bash
+python3 scripts/sdlc_manager.py issue audit-check --issue <repo>#<N>
+```
+
+If asked to move an issue that is not `valid`, say so and offer the audit. The
+session that wrote an issue never audits it. `issue audit-list` lists the cards
+already in `Ready for Planning` without a valid audit. The
+[issues skill](../issues/SKILL.md) describes the audit.
+
+The Gemini app cannot run these commands yet: there, ask Daily Operations to run
+the audit. Then read the result from the issue, where it is posted as a comment.
+
 See the [board workflow](references/kanban-workflow.md) for status semantics,
 [flow commands](references/flow-commands.md) for bulk updates, sub-issue
 links, card validation, label verification, and repair windows, and the
