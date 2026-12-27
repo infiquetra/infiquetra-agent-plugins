@@ -254,4 +254,3 @@ def test_readme_manifest_accounts_for_all_62_pitfalls_1_to_1() -> None:
         assert disposition in {"semgrep-rule", "question-bank", "already-covered-duplicate"}, item_id
         assert route in {"review_command.py", "security_scan.py", "both"}, item_id
         assert target, item_id
-
