@@ -1,7 +1,7 @@
 {
   "approval": {
-    "date": "2026-10-07",
-    "fingerprint": "ee367696d75316aa814304065bc76c56c1b86b23f609e8eda3bee2fa9072c1a5"
+    "date": "2026-12-27",
+    "fingerprint": "7a1c100f2f9ad39c4fe166f7d240c8b9e2b2939c2487048e59e4f76a9ab60117"
   },
   "lens": "security",
   "policy": [
@@ -38,7 +38,23 @@
       "policy": "security-02"
     },
     {
+      "bank": "security.path-or-symlink-race-escapes-root",
+      "policy": "security-02"
+    },
+    {
+      "bank": "security.removed-guard-drops-fail-closed-check",
+      "policy": "security-07"
+    },
+    {
       "bank": "security.session-or-token-reused",
+      "policy": "security-01"
+    },
+    {
+      "bank": "security.stale-head-or-closed-state-write",
+      "policy": "security-01"
+    },
+    {
+      "bank": "security.token-class-identity-mismatch",
       "policy": "security-01"
     },
     {
@@ -448,6 +464,134 @@
         },
         {
           "definition": "each client claim is rechecked against server state",
+          "id": "no"
+        }
+      ],
+      "piece": "function",
+      "when": {
+        "languages": [
+          "python",
+          "typescript",
+          "dart",
+          "rust",
+          "swift",
+          "shell"
+        ]
+      }
+    },
+    {
+      "examples": [
+        "joining an unvalidated label into a backup path or resolving a governed root only from cwd"
+      ],
+      "id": "security.path-or-symlink-race-escapes-root",
+      "kind": "yes-no",
+      "lens": "security",
+      "not_for": [
+        "constant paths built solely from static repository literals"
+      ],
+      "options": [
+        {
+          "definition": "unvalidated path components, cwd-only root checks, unverified symlink targets, or raced directory creation can escape the intended root",
+          "id": "yes"
+        },
+        {
+          "definition": "identifiers are validated as safe single components, target paths and symlink roots are verified, and created directories are re-lstat checked",
+          "id": "no"
+        }
+      ],
+      "piece": "function",
+      "when": {
+        "languages": [
+          "python",
+          "typescript",
+          "dart",
+          "rust",
+          "swift",
+          "shell"
+        ]
+      }
+    },
+    {
+      "examples": [
+        "calling a user-only endpoint with an app installation token or falling back to a personal token for automated writes"
+      ],
+      "id": "security.token-class-identity-mismatch",
+      "kind": "yes-no",
+      "lens": "security",
+      "not_for": [
+        "interactive commands explicitly documented to run with user credentials"
+      ],
+      "options": [
+        {
+          "definition": "code assumes user-token endpoints or ambient helpers for an app token, mixes token classes, or matches display names instead of API bot logins",
+          "id": "yes"
+        },
+        {
+          "definition": "token classes stay separated, actor resolution matches the token type, and allowlists use exact API identities",
+          "id": "no"
+        }
+      ],
+      "piece": "function",
+      "when": {
+        "languages": [
+          "python",
+          "typescript",
+          "dart",
+          "rust",
+          "swift",
+          "shell"
+        ]
+      }
+    },
+    {
+      "examples": [
+        "posting an approval or green commit status after the pull request head advanced or merged during local tests"
+      ],
+      "id": "security.stale-head-or-closed-state-write",
+      "kind": "yes-no",
+      "lens": "security",
+      "not_for": [
+        "read-only inspection that performs no external write"
+      ],
+      "options": [
+        {
+          "definition": "an automated review, approval, or gate status write proceeds without re-verifying open, non-draft, unmerged state and exact head SHA",
+          "id": "yes"
+        },
+        {
+          "definition": "every write re-checks live open state and exact head SHA immediately beforehand and stops fail-closed on drift",
+          "id": "no"
+        }
+      ],
+      "piece": "function",
+      "when": {
+        "languages": [
+          "python",
+          "typescript",
+          "dart",
+          "rust",
+          "swift",
+          "shell"
+        ]
+      }
+    },
+    {
+      "examples": [
+        "deleting a hook deemed a no-op while it still enforces expired-lease rejection"
+      ],
+      "id": "security.removed-guard-drops-fail-closed-check",
+      "kind": "yes-no",
+      "lens": "security",
+      "not_for": [
+        "removing dead code with no authority, liveness, or retirement guard role"
+      ],
+      "options": [
+        {
+          "definition": "removing a hook or guard drops a live authority or liveness check, or a retirement guard scans only text and misses forbidden file paths",
+          "id": "yes"
+        },
+        {
+          "definition": "remaining guards enforce fail-closed authority and retirement checks cover both file paths and content",
           "id": "no"
         }
       ],

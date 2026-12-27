@@ -98,3 +98,13 @@ git diff --check
   compatibility results, source-custody changes, and portability limits are
   especially relevant in this repository.
 - Use conventional commits and pull requests after initial bootstrap.
+
+## Post-PR Quality Pipeline (Team Mimir)
+
+Builders run local repository validation and tests (`python3 scripts/check_repo.py`,
+`python3 scripts/ci/run_root_tests.py`, `git diff --check`, and affected plugin
+pytest suites) and open clean pull requests. Do not self-run
+`reviews:code-review`, `reviews:security-review`, or Definition-of-Done
+sign-off before opening the pull request; post-PR test-gap auditing, code
+review, security review, Definition-of-Done and anti-dilution checks, and
+functional verification are handled by Team Mimir.

@@ -1,0 +1,19 @@
+rules:
+  - id: saga.silent-skip-return-empty
+    languages:
+      - python
+      - typescript
+    severity: ERROR
+    message: Caught error silently returns an empty collection without logging or recording failure.
+    metadata:
+      lens: correctness
+      defect: Caught error silently returns an empty collection
+      harm: wrong-result-reported-as-success
+      outcome: fix-later unless the builder records a reason
+      row: correctness.pattern.silent-skip
+    patterns:
+      - pattern-either:
+          - pattern-regex: (?m)^([ \t]*)except\b[^\n:]*:[ \t]*\n\1[ \t]+return[ \t]+(?:\[\s*\]|\{\s*\}|\(\s*\)|set\(\s*\))[ \t]*(?:#[^\n]*)?$
+          - pattern-regex: (?m)^[ \t]*except\b[^\n:]*:[ \t]*return[ \t]+(?:\[\s*\]|\{\s*\}|\(\s*\)|set\(\s*\))[ \t]*(?:#[^\n]*)?$
+          - pattern-regex: catch\s*(?:\([^)]*\))?\s*\{\s*return\s+(?:\[\s*\]|\{\s*\})\s*;?\s*\}
+      - pattern-not-regex: (?m)^[ \t]*except\b[^\n:]*:[ \t]*\n([ \t]+)return[^\n]*\n\1\S

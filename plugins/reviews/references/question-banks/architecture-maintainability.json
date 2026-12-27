@@ -1,12 +1,20 @@
 {
   "approval": {
-    "date": "2026-10-07",
-    "fingerprint": "8ec3341be1132201774e48c2fd13b1e4f3869de2a2ec3b6e4864fc6e0fe58764"
+    "date": "2026-12-27",
+    "fingerprint": "008a062faf82dec15bffd3cd4f5dc50b0d6e12f376e719e8b22755b05535f879"
   },
   "lens": "architecture-maintainability",
   "policy": [
     {
+      "bank": "architecture-maintainability.narrow-predicate-duplicates-resolver",
+      "policy": "architecture-maintainability-03"
+    },
+    {
       "bank": "architecture-maintainability.pattern-departure-unrecorded",
+      "policy": "architecture-maintainability-01"
+    },
+    {
+      "bank": "architecture-maintainability.plan-or-child-artifacts-diverge",
       "policy": "architecture-maintainability-01"
     },
     {
@@ -380,6 +388,71 @@
           "rust",
           "swift",
           "shell"
+        ]
+      }
+    },
+    {
+      "examples": [
+        "checking a raw repository list directly while skipping the resolver's exclusions and special mappings"
+      ],
+      "id": "architecture-maintainability.narrow-predicate-duplicates-resolver",
+      "kind": "yes-no",
+      "lens": "architecture-maintainability",
+      "not_for": [
+        "brand-new domains with no existing owning resolver"
+      ],
+      "options": [
+        {
+          "definition": "a mode switch or manual CLI entrypoint reimplements policy membership or omits shared provider wiring instead of calling the owning resolver",
+          "id": "yes"
+        },
+        {
+          "definition": "every automated and manual entrypoint delegates membership and provider wiring to the single owning resolver",
+          "id": "no"
+        }
+      ],
+      "piece": "function",
+      "when": {
+        "languages": [
+          "python",
+          "typescript",
+          "dart",
+          "rust",
+          "swift",
+          "shell"
+        ]
+      }
+    },
+    {
+      "examples": [
+        "resolving an open decision in the parent plan while a child card still blocks on it"
+      ],
+      "id": "architecture-maintainability.plan-or-child-artifacts-diverge",
+      "kind": "yes-no",
+      "lens": "architecture-maintainability",
+      "not_for": [
+        "historical plans explicitly marked superseded or archived"
+      ],
+      "options": [
+        {
+          "definition": "an amended plan, generated child cards, or cited implementation files disagree on scope, stop conditions, or affected surfaces",
+          "id": "yes"
+        },
+        {
+          "definition": "parent plans, child cards, and referenced implementation surfaces stay reconciled",
+          "id": "no"
+        }
+      ],
+      "piece": "function",
+      "when": {
+        "languages": [
+          "python",
+          "typescript",
+          "dart",
+          "rust",
+          "swift",
+          "shell",
+          "markdown"
         ]
       }
     }

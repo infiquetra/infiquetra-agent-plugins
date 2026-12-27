@@ -1,0 +1,19 @@
+rules:
+  - id: saga.swallowed-error-return-ok
+    languages:
+      - python
+      - typescript
+    severity: ERROR
+    message: Caught error returns a literal success status without recording or propagating failure.
+    metadata:
+      lens: correctness
+      defect: Caught error returns a success literal
+      harm: wrong-result-reported-as-success
+      outcome: blocks unless the builder records a reason
+      row: correctness.pattern.swallowed-error
+    patterns:
+      - pattern-either:
+          - pattern-regex: (?m)^([ \t]*)except\b[^\n:]*:[ \t]*\n\1[ \t]+(?:return[ \t]+(?:True|0|\{\s*["'](?:ok|passed)["']\s*:\s*True\s*\})|(?:sys\.exit|raise[ \t]+SystemExit)\s*\(\s*0\s*\))[ \t]*(?:#[^\n]*)?$
+          - pattern-regex: (?m)^[ \t]*except\b[^\n:]*:[ \t]*(?:return[ \t]+(?:True|0)|(?:sys\.exit|raise[ \t]+SystemExit)\s*\(\s*0\s*\))[ \t]*(?:#[^\n]*)?$
+          - pattern-regex: catch\s*(?:\([^)]*\))?\s*\{\s*(?:return\s+(?:true|0|\{\s*(?:ok|passed)\s*:\s*true\s*\})|process\.exit\s*\(\s*0\s*\))\s*;?\s*\}
+      - pattern-not-regex: (?m)^[ \t]*except\b[^\n:]*:[ \t]*\n([ \t]+)(?:return|sys\.exit|raise[ \t]+SystemExit)[^\n]*\n\1\S
