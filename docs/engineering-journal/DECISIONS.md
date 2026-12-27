@@ -1,5 +1,27 @@
 # Decisions - infiquetra-agent-plugins
 
+## 2026-12-27
+
+### A fixed issue gets one follow-up audit, and a third needs the operator
+
+**Decision.** After an audit says not ready and the issue is corrected, the `issues` skill runs
+`issue audit-run` once more on the changed issues. If that follow-up also says not ready, the open
+findings go to the operator as questions, and only the operator can ask for a third run.
+
+**Rationale.** #453 capped audits at one round to stop endless audit loops. A card moves only when
+`audit-check` says `valid`, and any edit makes it say `changed`, so a card whose findings were fixed
+could not move until the operator asked for a new audit. The command already kept a second run small:
+it hands the reviewer the first run's stopping findings and tells it to check only those and any new
+falsehood, and it turns what is still open into questions. Only the skill's text ruled that run out.
+
+**Rejected alternatives.** Letting `audit-check` pass a changed text would move cards that nobody
+checked after the edit. A separate state for "fixed, not audited again" adds a second way to pass
+and still trusts the session that made the edit. Refusing a third run in `audit-run` itself would
+need a new option for the operator's word, and the skill's rule has not been seen to fail.
+
+**Revisit when.** Sessions start third runs without being asked, or follow-ups often find new
+stopping findings that the first audit missed.
+
 ## 2026-12-26
 
 ### Distill 62 empirical review pitfalls within the 6 Semgrep pattern rows and standalone symlink hygiene (#437)

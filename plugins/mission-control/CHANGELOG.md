@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [2.24.3] - 2026-12-27
+
+- An issue whose audit findings were fixed can become `valid` again. The `issues` skill allows one
+  follow-up `audit-run` on the changed issues. It checks only the stopping findings of the first
+  audit and any new falsehood. Before, the skill moved a card only on `valid` and also said not to
+  audit again after a fix, so a fixed card stayed where it was until the operator stepped in.
+- The cap on loops stays. After the follow-up, open findings are questions for the operator, and a
+  third run needs the operator's word.
+- The skill says to leave a `ready` issue alone, because an edit for its notes cancels the audit.
+
 ## [2.24.2] - 2026-12-27
 
 - The `issues` skill reads the real code before writing or editing an issue. It checks every named
