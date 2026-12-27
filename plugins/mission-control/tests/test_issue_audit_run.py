@@ -248,6 +248,25 @@ def test_a_round_two_that_is_ready_asks_nothing(world):
     assert (entry["round"], entry["questions"]) == (2, [])
 
 
+def test_round_two_carries_prior_blocking_findings_into_the_issue_file(world):
+    world.issue(A)
+    world.file_record(
+        A,
+        "not ready",
+        findings=[
+            finding("WRONG-ENDPOINT-PATH", stops_work=True),
+            finding("MINOR-STYLE-NOTE", stops_work=False),
+        ],
+    )
+    audit = world.seams(verdict(A))
+    audit.run_audit([A])
+    (review,) = world.reviews
+    assert "PRIOR AUDIT FINDINGS TO VERIFY:" in review["files"]
+    assert "WRONG-ENDPOINT-PATH" in review["files"]
+    assert "MINOR-STYLE-NOTE" not in review["files"]
+    assert "PRIOR AUDIT FINDINGS TO VERIFY" in review["prompt"]
+
+
 def test_another_accounts_records_do_not_count_as_rounds(world):
     world.issue(A)
     world.file_record(A, "not ready", login="somebody-else", findings=[finding()])

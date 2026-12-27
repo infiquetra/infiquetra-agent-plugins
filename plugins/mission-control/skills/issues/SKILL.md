@@ -29,6 +29,16 @@ Use the repository mapping to find the project and the configuration output to
 match its name or number to the project key. The delivery team and project
 board are separate decisions. If team or project is ambiguous, ask.
 
+## Verify against the real code before writing or editing
+
+Never draft or edit an actionable issue from summaries, memory, or design docs alone.
+Before writing or updating an issue, read the actual target repository files locally:
+
+1. **Verify every named file, route, config key, and symbol** directly in the repo on the current default branch. Do not guess paths or assume endpoints exist.
+2. **Check the real test runner and existing tests** for the area being changed (e.g., `unittest` vs `pytest`, existing assertions that will legitimately need updating when retiring behavior) so verification commands actually execute the new tests.
+3. **Check adjacent runtime hooks and callers** (e.g., secondary webhooks, config fallbacks, or callers of changed routes) once up front so obvious misses do not leak into audit.
+4. **Stay strictly within what the operator asked for.** Do not invent extra UI views, cross-system integrations, or speculative edge-case requirements the operator did not request.
+
 ## Keep the full requirement
 
 Apply these four rules to every actionable issue before filing it.
@@ -94,36 +104,35 @@ helper verifies live repository coverage, permissions, issue state, and the
 existing `intake:mimir` label before applying it.
 Use [board operations](../board-ops/SKILL.md) to triage an existing issue.
 
-## Audit before planning
+## Audit before planning (one factual pass, no loops)
 
-Call an issue ready for planning only when `audit-check` says `valid`. A complete
-card is not enough: the audit asks another model whether the issue is true and
-buildable.
+Move an actionable card to `Ready for Planning` only when `issue audit-check`
+says `valid`. After creating or editing an actionable issue headed to
+unattended planning, offer the audit (skip it for interactive CLI work where
+the operator is driving a builder directly). The session that wrote an issue
+never audits it.
 
 ```bash
 python3 scripts/sdlc_manager.py issue audit-check --issue <repo>#<N>
 python3 scripts/sdlc_manager.py issue audit-run --issue <repo>#<N> <repo>#<M>
 ```
 
-If asked to move an issue that is not `valid`, say so and offer the audit.
-The session that wrote an issue never audits it. Audit issues that belong
-together in one run, because some gaps show only across the set. See
-[the issue audit](references/issue-workflow.md#issue-audit) for the states and
-the options.
+- **Cap at one audit round.** The audit is an objective factual check: are required sections present, do the named files/routes/tests exist, and are there real contradictions or missing dependencies?
+- **Filter findings ruthlessly before acting.** Fix genuine factual errors (wrong paths, missing live hooks, nonexistent endpoints) directly against the real code. Do not chase subjective opinions, hypothetical edge cases, or unrequested scope expansion — builders handle routine test and implementation details in code.
+- **Never run multi-round stateless audit loops.** After applying factual fixes from the single audit pass, do not re-enter an audit-edit-reaudit loop unless the operator explicitly asks for another run.
 
 The Gemini app cannot run these commands yet: there, ask Daily Operations to run
 the audit. Then read the result from the issue, where it is posted as a comment.
 
 ## Fix audit findings
 
-When asked to fix the findings on one or more issues, read the newest audit
-comment on each and correct the texts as one set. Edit the issue texts
-themselves, keep their headings, and do not move cards.
+When asked to fix the findings from the newest audit comment on one set of
+issues, verify each factual claim directly in the repository code and repair
+real factual gaps in one pass. Edit the issue texts themselves, compare each
+new text with the old one, and keep every requirement, heading, list, limit,
+and test unless a finding proved it wrong. Do not move cards while fixing
+findings.
 
-Before saving, compare each new text with the old one. Keep every requirement,
-list, limit and test unless a finding says it is wrong. A list that the text
-still refers to must still be in it.
-
-Use the suggested defaults and list them under "Defaults used". Ask the operator
-before going against a finding, or when a decision is theirs. Say when all of the
-issues are updated. A changed text needs a new audit.
+Present only genuine operator decisions in plain English (never dumping
+subjective nitpicks on the operator). Do not automatically kick off another
+audit loop after editing unless explicitly requested.
