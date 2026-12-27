@@ -1,6 +1,6 @@
 # --- generated bundle stamp: do not edit ---
 # generated-by: scripts/bundle_fleet_module.py
-# source-version: 0.37.1
+# source-version: 0.38.0
 # source-commit: authored
 # source-path: scripts/fleet_commons/decision_router.py
 # source-sha256: 3b8723214ee91d18c4aa4d3dbb2caf35bb3a489430ba61e44e63da949c7b47c5

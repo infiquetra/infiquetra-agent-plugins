@@ -1,6 +1,6 @@
 # --- generated bundle stamp: do not edit ---
 # generated-by: scripts/bundle_fleet_module.py
-# source-version: 0.37.1
+# source-version: 0.38.0
 # source-commit: authored
 # source-path: scripts/fleet_commons/jev_verbs.py
 # source-sha256: 445f608e39e5f6b00e3445d97330f3bb4db0e265fe74dad308bf3d657b087faa

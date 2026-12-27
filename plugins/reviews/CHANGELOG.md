@@ -2,14 +2,29 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
 ### Added
 
+- `doc-review` has a sixth spec lens, `anti_dilution_and_proof_depth`. It blocks a plan or spec that
+  delivers less than its source asked for, or whose named proof would not catch a cheaper substitute.
+  The `blueprint_fidelity` and `spec_fidelity` lenses block the same weakening (#446).
+- The review sweep goes through the bundled Fleet Core decision router. TypeSafe is still asked
+  first. Fastino or Liquid is asked when TypeSafe cannot answer or its answer is uncertain, and only
+  when that provider's key is set. The sweep's result gains `unpriced` and
+  `second_opinion_unavailable` (#441).
 - Issue #437 pitfall distillation (62 rows: 39 design-correctness + 23 council-review operations, reconciled 1-to-1 in `README.md`):
   - Two deterministic Semgrep rules strictly within the 6 `correctness.pattern.<name>` rows, registered in `scripts/review_calibration.py` `COMPONENTS` (keeping `review-calibration.json` at `corpus_run: "no-run"`), with paired positive and clean-negative `.py`/`.ts` fixtures verified end-to-end in both `review_command.py` and `security_scan.py`:
     - `references/semgrep/swallowed-error-return-ok.yaml` (`saga.swallowed-error-return-ok` -> `correctness.pattern.swallowed-error`)
     - `references/semgrep/silent-skip-return-empty.yaml` (`saga.silent-skip-return-empty` -> `correctness.pattern.silent-skip`)
   - 14 operator-approved generalized `question_bank.v1` additions across `correctness` (+6), `security` (+4), `testing` (+2), and `architecture-maintainability` (+2), stamped on `2026-12-27` via `question_banks.py approve --lens <lens>`.
   - `tests/test_pitfall_distillation_437.py` proving Semgrep `--test`, dual-runner execution (`review_command.py` + `security_scan.py`), deterministic finding identities, `review-records.schema.json` validity, `COMPONENTS` registration, `review_calibration.check()`, approved question-bank + `builder_record` loading, and `jev_sweep._eligible` diff-trigger selection across all 14 new questions.
+
+### Changed
+
+- `doc-review` passes the issue to the plan checker with `--issue` when the plan delivers one (#446).
+- Bundle Fleet Core 0.38.0. Read-only surveys default to sonnet/high, and staffing knows the
+  `verifier` role (#447, #449).
 
 ## [0.5.1] - 2026-12-12
 
