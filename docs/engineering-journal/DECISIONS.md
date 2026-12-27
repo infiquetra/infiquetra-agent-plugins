@@ -1,5 +1,37 @@
 # Decisions - infiquetra-agent-plugins
 
+## 2026-12-26
+
+### Distill 62 empirical review pitfalls within the 6 Semgrep pattern rows and standalone symlink hygiene (#437)
+
+**Decision.** Reconcile all 62 empirical review pitfalls (39 design-correctness + 23 review-ops)
+1-to-1 in `plugins/reviews/README.md` with zero private paths or repository names:
+- Add two deterministic Semgrep rules (`saga.swallowed-error-return-ok` under
+  `correctness.pattern.swallowed-error` and `saga.silent-skip-return-empty` under
+  `correctness.pattern.silent-skip`), register both in `review_calibration.py` `COMPONENTS`
+  while keeping `review-calibration.json` at `corpus_run: "no-run"`, and verify deterministic
+  finding identities through both `review_command.py` and `security_scan.py`.
+- Draft 14 generalized `question_bank.v1` additions across the four lenses for operator sitting
+  approval; do not self-run `question_banks.py approve`.
+- Ship standalone `scripts/clean_broken_skill_symlinks.py` (`--dry-run` default, `--apply` with
+  JSON restore receipt, `--restore`) disjoint from `scripts/install_client.py` and
+  `scripts/build_gemini_desktop_skills.py`, enforcing `os.readlink()` precedence over stale
+  manifests, explicit protection of `~/.gemini/skills/plan` and `~/.claude/skills/plan`,
+  dual-source Claude marketplace checks (`known_marketplaces.json` + `extraKnownMarketplaces`)
+  across all 8 `RETIRED_PACKAGES` and proven synced manifests, and authoritative Codex `plan`
+  verification before unlinking duplicate Codex `plan` symlinks.
+- Add the `Post-PR Quality Pipeline (Team Mimir)` builder boundary section to `AGENTS.md`.
+
+**Rationale.** Keeping new Semgrep rules strictly inside `review_formula._PATTERN_CHECKS` and
+the `saga.<name>` naming convention preserves frozen grading rows and stable finding identities
+across temporary scan directories. Keeping symlink/settings hygiene in a standalone dry-run-default
+script with a reversible JSON receipt prevents accidental mutation of `install_client.py` or live
+workstation state.
+
+**Revisit when.** Operator sitting approval lands for the 14 drafted question-bank additions
+(run `question_banks.py approve --lens <lens>` for each changed bank) or when the operator
+authorizes a live `--apply` run outside #437.
+
 ## 2026-12-25
 
 ### Claude may audit issues because its real shell can be tested without AI
