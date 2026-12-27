@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [2.24.2] - 2026-12-27
+
+- The `issues` skill reads the real code before writing or editing an issue. It checks every named
+  file, route, config key and symbol, the real test runner, and the callers of what changes, and
+  adds nothing the operator did not ask for.
+- The skill runs one audit round. It repairs factual errors in one pass, and starts another audit
+  only when the operator asks. It offers the audit for issues headed to unattended planning, and
+  skips it when the operator is driving a builder directly.
+- `issue audit-run` now asks eight factual checks about today's code and Infiquetra standards, and
+  tells the reviewer not to add scope or opinions. A finding stops the work only for a factual
+  falsehood, a contradiction or missing prerequisite that prevents the work, or a decision that
+  only Jeff can make. After an audit that was not ready, the next one gets its stopping findings
+  and is told to check only those and any new falsehood.
+
 ## [2.24.1] - 2026-12-25
 
 - The `issues` skill says how to fix audit findings: correct the issues as one set, compare each
