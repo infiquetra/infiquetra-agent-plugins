@@ -1,7 +1,7 @@
 {
   "approval": {
-    "date": "2026-10-07",
-    "fingerprint": "07071cacb058394e64437f71afdceb3d90f61a561eabf38eee4ac9409a761931"
+    "date": "2026-12-27",
+    "fingerprint": "f419644330ae51e637bfd492e1ebedb3999d6a20280698794d1fd97e7bf6f96b"
   },
   "lens": "testing",
   "policy": [
@@ -14,12 +14,20 @@
       "policy": "testing-02"
     },
     {
+      "bank": "testing.env-scrub-leaks-sibling-variable",
+      "policy": "testing-04"
+    },
+    {
       "bank": "testing.only-tests-the-mock",
       "policy": "testing-03"
     },
     {
       "bank": "testing.test-fakes-code-under-test",
       "policy": "testing-03"
+    },
+    {
+      "bank": "testing.test-fixture-masks-production-signal",
+      "policy": "testing-02"
     },
     {
       "bank": "testing.test-writes-live-system",
@@ -286,6 +294,50 @@
         },
         {
           "definition": "each random choice takes a fixed seed",
+          "id": "no"
+        }
+      ],
+      "piece": "function"
+    },
+    {
+      "examples": [
+        "clearing four config env vars while an unlisted sibling variable with the same prefix redirects execution"
+      ],
+      "id": "testing.env-scrub-leaks-sibling-variable",
+      "kind": "yes-no",
+      "lens": "testing",
+      "not_for": [
+        "tests that construct a clean minimal environment from an explicit allowlist"
+      ],
+      "options": [
+        {
+          "definition": "a test claiming environment isolation scrubs only a narrow list of variables and fails when a sibling same-prefix variable is set",
+          "id": "yes"
+        },
+        {
+          "definition": "environment isolation strips the full prefix family and stays hermetic under sibling-variable poisoning",
+          "id": "no"
+        }
+      ],
+      "piece": "function"
+    },
+    {
+      "examples": [
+        "reporting a temporary-path warning in a test fixture as a production security blocker"
+      ],
+      "id": "testing.test-fixture-masks-production-signal",
+      "kind": "yes-no",
+      "lens": "testing",
+      "not_for": [
+        "fixtures that are themselves shipped or executed in production"
+      ],
+      "options": [
+        {
+          "definition": "a test fixture or example fails to reproduce the claimed invariant, or security scans conflate test-only fixture patterns with production code",
+          "id": "yes"
+        },
+        {
+          "definition": "examples reproduce the claimed behavior deterministically and production security checks are reported separately from test fixtures",
           "id": "no"
         }
       ],

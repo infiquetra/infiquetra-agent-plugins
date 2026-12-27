@@ -2,30 +2,72 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 import yaml
 
 PLUGIN = Path(__file__).resolve().parents[1]
 REPO = PLUGIN.parents[1]
+SCRIPTS = PLUGIN / "scripts"
 SEMGREP_DIR = PLUGIN / "references" / "semgrep"
+BANKS_DIR = PLUGIN / "references" / "question-banks"
 NEW_RULES = (
     ("swallowed-error-return-ok.yaml", "saga.swallowed-error-return-ok", "correctness.pattern.swallowed-error"),
     ("silent-skip-return-empty.yaml", "saga.silent-skip-return-empty", "correctness.pattern.silent-skip"),
 )
+NEW_QUESTION_IDS: dict[str, tuple[str, ...]] = {
+    "correctness": (
+        "correctness.warm-snapshot-bypasses-validation",
+        "correctness.parser-bypasses-sibling-paths",
+        "correctness.widened-enum-reaches-wrong-handler",
+        "correctness.durable-sentinel-unverified-identity",
+        "correctness.required-check-skips-green",
+        "correctness.generated-or-pinned-surface-drift",
+    ),
+    "security": (
+        "security.path-or-symlink-race-escapes-root",
+        "security.token-class-identity-mismatch",
+        "security.stale-head-or-closed-state-write",
+        "security.removed-guard-drops-fail-closed-check",
+    ),
+    "testing": (
+        "testing.env-scrub-leaks-sibling-variable",
+        "testing.test-fixture-masks-production-signal",
+    ),
+    "architecture-maintainability": (
+        "architecture-maintainability.narrow-predicate-duplicates-resolver",
+        "architecture-maintainability.plan-or-child-artifacts-diverge",
+    ),
+}
 
-sys.path.insert(0, str(PLUGIN / "scripts"))
-import builder_record  # noqa: E402
-import question_banks  # noqa: E402
-import review_calibration  # noqa: E402
-import review_formula  # noqa: E402
-import review_records  # noqa: E402
+
+def _load_script(name: str) -> ModuleType:
+    """Load a reviews script under a private module name without polluting bare sys.modules."""
+    key = f"infiquetra_reviews.{name}"
+    existing = sys.modules.get(key)
+    if existing is not None:
+        return existing
+    spec = importlib.util.spec_from_file_location(key, SCRIPTS / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[key] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+builder_record = _load_script("builder_record")
+question_banks = _load_script("question_banks")
+review_calibration = _load_script("review_calibration")
+review_formula = _load_script("review_formula")
+review_records = _load_script("review_records")
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -100,6 +142,15 @@ def test_new_semgrep_rules_target_allowed_rows_and_are_registered_in_components(
     assert review_calibration.check(REPO) == []
 
 
+def _load_jev_sweep():
+    path = PLUGIN / "runtime" / "_bundled" / "jev_sweep.py"
+    spec = importlib.util.spec_from_file_location("jev_sweep_437", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def test_question_banks_and_builder_record_policy_load_cleanly() -> None:
     policy = question_banks.load_policy(PLUGIN)
     assert policy["schema"] == "policy_questions.v1"
@@ -108,9 +159,56 @@ def test_question_banks_and_builder_record_policy_load_cleanly() -> None:
         assert bank["schema"] == "question_bank.v1"
         assert bank["questions"]
         assert all(q["lens"] == lens for q in bank["questions"])
+        ids = {q["id"] for q in bank["questions"]}
+        for expected_id in NEW_QUESTION_IDS[lens]:
+            assert expected_id in ids, f"{expected_id} missing from {lens} bank"
+        raw = json.loads((BANKS_DIR / f"{lens}.json").read_text(encoding="utf-8"))
+        lens_policy = [entry for entry in policy["questions"] if entry["lens"] == lens]
+        assert raw["approval"]["date"] == "2026-12-27"
+        assert raw["approval"]["fingerprint"] == question_banks.fingerprint_of(raw, lens_policy)
     code, policy_ids = builder_record._policy_ids()
     assert code == 0
     assert len(policy_ids) == len(policy["questions"])
+
+
+def test_new_question_bank_entries_diff_trigger_selection() -> None:
+    jev_sweep = _load_jev_sweep()
+    new_questions: dict[str, dict] = {}
+    for lens, expected_ids in NEW_QUESTION_IDS.items():
+        bank = question_banks.load_bank(lens, PLUGIN)
+        by_id = {q["id"]: q for q in bank["questions"]}
+        for qid in expected_ids:
+            new_questions[qid] = by_id[qid]
+    assert len(new_questions) == 14
+
+    def selected(kind: str, language: str, path: str) -> set[str]:
+        piece = {"kind": kind, "language": language, "path": path}
+        return {
+            qid
+            for qid, question in new_questions.items()
+            if jev_sweep._eligible(question, piece, set())
+        }
+
+    # Python functions trigger all 14 new questions.
+    assert selected("function", "python", "scripts/worker.py") == set(new_questions)
+
+    # Markdown pieces trigger doc/drift + language-agnostic testing questions only.
+    assert selected("function", "markdown", "docs/plan.md") == {
+        "correctness.generated-or-pinned-surface-drift",
+        "architecture-maintainability.plan-or-child-artifacts-diverge",
+        "testing.env-scrub-leaks-sibling-variable",
+        "testing.test-fixture-masks-production-signal",
+    }
+
+    # GitHub workflow pieces trigger pinned-surface-drift + language-agnostic testing questions.
+    assert selected("function", "github-workflow", ".github/workflows/ci.yml") == {
+        "correctness.generated-or-pinned-surface-drift",
+        "testing.env-scrub-leaks-sibling-variable",
+        "testing.test-fixture-masks-production-signal",
+    }
+
+    # Non-function pieces do not trigger function-scoped questions.
+    assert selected("file", "python", "scripts/worker.py") == set()
 
 
 @pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep executable not installed")
@@ -250,7 +348,26 @@ def test_readme_manifest_accounts_for_all_62_pitfalls_1_to_1() -> None:
     expected_ids = {f"E{i:02d}" for i in range(1, 40)} | {f"B{i:02d}" for i in range(1, 24)}
     assert set(rows) == expected_ids
     assert len(rows) == 62
+    loaded_question_ids = {
+        q["id"]
+        for lens in question_banks.LENSES
+        for q in question_banks.load_bank(lens, PLUGIN)["questions"]
+    }
+    loaded_semgrep_ids = {
+        rule["id"]
+        for yaml_path in SEMGREP_DIR.glob("*.yaml")
+        for rule in yaml.safe_load(yaml_path.read_text(encoding="utf-8"))["rules"]
+    }
+    referenced_targets: set[str] = set()
     for item_id, (_slug, disposition, route, target) in rows.items():
         assert disposition in {"semgrep-rule", "question-bank", "already-covered-duplicate"}, item_id
         assert route in {"review_command.py", "security_scan.py", "both"}, item_id
         assert target, item_id
+        referenced_targets.add(target)
+        if disposition == "semgrep-rule":
+            assert target in loaded_semgrep_ids, f"{item_id}: unknown Semgrep rule {target}"
+        else:
+            assert target in loaded_question_ids, f"{item_id}: unknown question ID {target}"
+
+    all_new_ids = {qid for ids in NEW_QUESTION_IDS.values() for qid in ids}
+    assert all_new_ids <= referenced_targets

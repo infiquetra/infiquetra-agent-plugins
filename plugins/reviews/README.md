@@ -29,7 +29,7 @@ python3 plugins/reviews/scripts/visual_review.py --help
 
 ## Distilled Review Pitfall Manifest (#437)
 
-Sixty-two generalized review pitfalls distilled 1-to-1 from empirical design-correctness (`E01`–`E39`, 39 items) and automated council-review operations (`B01`–`B23`, 23 items) histories. Dispositions are `semgrep-rule` (6 items mapped to 2 new deterministic rules within the 6 `correctness.pattern.<name>` rows), `question-bank` (52 items mapped to 14 drafted `question_bank.v1` additions awaiting operator sitting approval via `question_banks.py approve --lens <lens>`), and `already-covered-duplicate` (4 items covered by existing approved questions).
+Sixty-two generalized review pitfalls distilled 1-to-1 from empirical design-correctness (`E01`–`E39`, 39 items) and automated council-review operations (`B01`–`B23`, 23 items) histories. Dispositions are `semgrep-rule` (6 items mapped to 2 new deterministic rules within the 6 `correctness.pattern.<name>` rows), `question-bank` (51 items mapped to 14 operator-approved `question_bank.v1` additions across `correctness`, `security`, `testing`, and `architecture-maintainability`, stamped on `2026-12-27` via `question_banks.py approve --lens <lens>`), and `already-covered-duplicate` (5 items covered by existing approved questions).
 
 | ID | Generalized Pitfall Slug | Disposition | Route | Target ID |
 |---|---|---|---|---|

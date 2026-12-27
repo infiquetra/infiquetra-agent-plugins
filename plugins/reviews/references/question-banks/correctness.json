@@ -1,7 +1,7 @@
 {
   "approval": {
-    "date": "2026-10-07",
-    "fingerprint": "e449bdf2088f187ad694be77484ac4a2d49f7031f4cb4d2bf6579e6c9ae73456"
+    "date": "2026-12-27",
+    "fingerprint": "8e8bd4de1d663923b3209c5be80e28a04a1e572e89470e709c53d3ad8fa7ec6e"
   },
   "lens": "correctness",
   "policy": [
@@ -18,8 +18,16 @@
       "policy": "correctness-04"
     },
     {
+      "bank": "correctness.durable-sentinel-unverified-identity",
+      "policy": "correctness-05"
+    },
+    {
       "bank": "correctness.failure-reported-as-success",
       "policy": "correctness-10"
+    },
+    {
+      "bank": "correctness.generated-or-pinned-surface-drift",
+      "policy": "correctness-14"
     },
     {
       "bank": "correctness.interrupt-strands-partial-state",
@@ -34,8 +42,16 @@
       "policy": "correctness-06"
     },
     {
+      "bank": "correctness.parser-bypasses-sibling-paths",
+      "policy": "correctness-07"
+    },
+    {
       "bank": "correctness.reliability.retry-repeats-effect",
       "policy": "correctness-05"
+    },
+    {
+      "bank": "correctness.required-check-skips-green",
+      "policy": "correctness-10"
     },
     {
       "bank": "correctness.round-trip-loses-a-field",
@@ -48,6 +64,14 @@
     {
       "bank": "correctness.unvalidated-outside-data",
       "policy": "correctness-07"
+    },
+    {
+      "bank": "correctness.warm-snapshot-bypasses-validation",
+      "policy": "correctness-07"
+    },
+    {
+      "bank": "correctness.widened-enum-reaches-wrong-handler",
+      "policy": "correctness-13"
     },
     {
       "bank": "correctness.zero-or-empty-breaks-it",
@@ -500,6 +524,200 @@
           "rust",
           "swift",
           "shell"
+        ]
+      }
+    },
+    {
+      "examples": [
+        "a partial environment variable set returning a prior configured snapshot instead of raising"
+      ],
+      "id": "correctness.warm-snapshot-bypasses-validation",
+      "kind": "yes-no",
+      "lens": "correctness",
+      "not_for": [
+        "complete configurations with no missing required keys"
+      ],
+      "options": [
+        {
+          "definition": "incomplete config or env falls back to a cached or pinned snapshot instead of failing closed",
+          "id": "yes"
+        },
+        {
+          "definition": "incomplete config or env fails closed on both cold and warm snapshot paths",
+          "id": "no"
+        }
+      ],
+      "piece": "function",
+      "when": {
+        "languages": [
+          "python",
+          "typescript",
+          "dart",
+          "rust",
+          "swift",
+          "shell"
+        ]
+      }
+    },
+    {
+      "examples": [
+        "CLI flag parsing normalizes inputs while interactive prompts or unspaced shell operators skip the check"
+      ],
+      "id": "correctness.parser-bypasses-sibling-paths",
+      "kind": "yes-no",
+      "lens": "correctness",
+      "not_for": [
+        "internal helpers only reachable after the shared boundary"
+      ],
+      "options": [
+        {
+          "definition": "validation or normalization covers one entry point while sibling flows or unspaced syntax bypass it",
+          "id": "yes"
+        },
+        {
+          "definition": "every entry point, prompt, wrapper, and syntax edge passes through the shared boundary",
+          "id": "no"
+        }
+      ],
+      "piece": "function",
+      "when": {
+        "languages": [
+          "python",
+          "typescript",
+          "dart",
+          "rust",
+          "swift",
+          "shell"
+        ]
+      }
+    },
+    {
+      "examples": [
+        "a new append-only drift kind routed into a generic re-assert command that posts an empty payload"
+      ],
+      "id": "correctness.widened-enum-reaches-wrong-handler",
+      "kind": "yes-no",
+      "lens": "correctness",
+      "not_for": [
+        "closed enums whose consumers exhaustively switch on every variant"
+      ],
+      "options": [
+        {
+          "definition": "a newly added status, drift, or error kind enters an existing generic resolver that lacks its required writer context",
+          "id": "yes"
+        },
+        {
+          "definition": "every consumer of the widened classification handles the new kind safely or refuses it explicitly",
+          "id": "no"
+        }
+      ],
+      "piece": "function",
+      "when": {
+        "languages": [
+          "python",
+          "typescript",
+          "dart",
+          "rust",
+          "swift",
+          "shell"
+        ]
+      }
+    },
+    {
+      "examples": [
+        "grouping a ledger file by its mutable JSON repo field so a corrupted record escapes drift-hold"
+      ],
+      "id": "correctness.durable-sentinel-unverified-identity",
+      "kind": "yes-no",
+      "lens": "correctness",
+      "not_for": [
+        "stateless operations with no durable markers or phase files"
+      ],
+      "options": [
+        {
+          "definition": "a durable marker, phase, or ledger is trusted or grouped by mutable payload fields without proving key, path, and phase order",
+          "id": "yes"
+        },
+        {
+          "definition": "durable state is keyed by deterministic path first and malformed or out-of-order phases fail closed before writes",
+          "id": "no"
+        }
+      ],
+      "piece": "function",
+      "when": {
+        "languages": [
+          "python",
+          "typescript",
+          "dart",
+          "rust",
+          "swift",
+          "shell"
+        ]
+      }
+    },
+    {
+      "examples": [
+        "a required verifier returning passed: null with commands: [] and exiting 0"
+      ],
+      "id": "correctness.required-check-skips-green",
+      "kind": "yes-no",
+      "lens": "correctness",
+      "not_for": [
+        "optional checks explicitly configured as non-blocking"
+      ],
+      "options": [
+        {
+          "definition": "a required check, gate, or machine-readable checker can exit zero or report success while skipping execution or ignoring a failed pre-check",
+          "id": "yes"
+        },
+        {
+          "definition": "skipped required checks, failing JSON verdicts, and nonzero pre-checks all terminate as non-zero failures",
+          "id": "no"
+        }
+      ],
+      "piece": "function",
+      "when": {
+        "languages": [
+          "python",
+          "typescript",
+          "dart",
+          "rust",
+          "swift",
+          "shell"
+        ]
+      }
+    },
+    {
+      "examples": [
+        "pinning a workflow action to a commit SHA while a contract test still asserts the old tag"
+      ],
+      "id": "correctness.generated-or-pinned-surface-drift",
+      "kind": "yes-no",
+      "lens": "correctness",
+      "not_for": [
+        "historical changelogs recording past releases"
+      ],
+      "options": [
+        {
+          "definition": "a generated artifact, render receipt, version or action pin, or cross-package surface drifts from the changed source or contract tests",
+          "id": "yes"
+        },
+        {
+          "definition": "generated outputs, receipts, pins, release surfaces, and contract tests move together and match re-emission",
+          "id": "no"
+        }
+      ],
+      "piece": "function",
+      "when": {
+        "languages": [
+          "python",
+          "typescript",
+          "dart",
+          "rust",
+          "swift",
+          "shell",
+          "markdown",
+          "github-workflow"
         ]
       }
     }

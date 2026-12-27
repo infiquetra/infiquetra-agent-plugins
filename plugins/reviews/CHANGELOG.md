@@ -8,8 +8,8 @@
   - Two deterministic Semgrep rules strictly within the 6 `correctness.pattern.<name>` rows, registered in `scripts/review_calibration.py` `COMPONENTS` (keeping `review-calibration.json` at `corpus_run: "no-run"`), with paired positive and clean-negative `.py`/`.ts` fixtures verified end-to-end in both `review_command.py` and `security_scan.py`:
     - `references/semgrep/swallowed-error-return-ok.yaml` (`saga.swallowed-error-return-ok` -> `correctness.pattern.swallowed-error`)
     - `references/semgrep/silent-skip-return-empty.yaml` (`saga.silent-skip-return-empty` -> `correctness.pattern.silent-skip`)
-  - 14 generalized `question_bank.v1` additions drafted across `correctness`, `security`, `testing`, and `architecture-maintainability` for operator sitting approval before `question_banks.py approve --lens <lens>`.
-  - `tests/test_pitfall_distillation_437.py` proving Semgrep `--test`, dual-runner execution (`review_command.py` + `security_scan.py`), deterministic finding identities, `review-records.schema.json` validity, `COMPONENTS` registration, and `review_calibration.check()`.
+  - 14 operator-approved generalized `question_bank.v1` additions across `correctness` (+6), `security` (+4), `testing` (+2), and `architecture-maintainability` (+2), stamped on `2026-12-27` via `question_banks.py approve --lens <lens>`.
+  - `tests/test_pitfall_distillation_437.py` proving Semgrep `--test`, dual-runner execution (`review_command.py` + `security_scan.py`), deterministic finding identities, `review-records.schema.json` validity, `COMPONENTS` registration, `review_calibration.check()`, approved question-bank + `builder_record` loading, and `jev_sweep._eligible` diff-trigger selection across all 14 new questions.
 
 ## [0.5.1] - 2026-12-12
 

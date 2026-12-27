@@ -11,8 +11,10 @@
   `correctness.pattern.silent-skip`), register both in `review_calibration.py` `COMPONENTS`
   while keeping `review-calibration.json` at `corpus_run: "no-run"`, and verify deterministic
   finding identities through both `review_command.py` and `security_scan.py`.
-- Draft 14 generalized `question_bank.v1` additions across the four lenses for operator sitting
-  approval; do not self-run `question_banks.py approve`.
+- Add 14 operator-approved generalized `question_bank.v1` additions across `correctness` (+6),
+  `security` (+4), `testing` (+2), and `architecture-maintainability` (+2), stamped on
+  `2026-12-27` via `question_banks.py approve --lens <lens>` after explicit operator sitting
+  approval.
 - Ship standalone `scripts/clean_broken_skill_symlinks.py` (`--dry-run` default, `--apply` with
   JSON restore receipt, `--restore`) disjoint from `scripts/install_client.py` and
   `scripts/build_gemini_desktop_skills.py`, enforcing `os.readlink()` precedence over stale
@@ -26,11 +28,12 @@
 the `saga.<name>` naming convention preserves frozen grading rows and stable finding identities
 across temporary scan directories. Keeping symlink/settings hygiene in a standalone dry-run-default
 script with a reversible JSON receipt prevents accidental mutation of `install_client.py` or live
-workstation state.
+workstation state. Recording operator sitting approval through `question_banks.py approve` keeps
+the four bank fingerprints and `policy-questions.json` links cryptographically bound.
 
-**Revisit when.** Operator sitting approval lands for the 14 drafted question-bank additions
-(run `question_banks.py approve --lens <lens>` for each changed bank) or when the operator
-authorizes a live `--apply` run outside #437.
+**Revisit when.** The operator authorizes a live `--apply` run of
+`scripts/clean_broken_skill_symlinks.py` outside #437, or a future calibration run updates
+`plugins/reviews/references/review-calibration.json`.
 
 ## 2026-12-25
 
