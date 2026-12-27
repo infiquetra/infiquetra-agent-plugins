@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Issue #437 pitfall distillation (62 rows: 39 design-correctness + 23 council-review operations, reconciled 1-to-1 in `README.md`):
+  - Two deterministic Semgrep rules strictly within the 6 `correctness.pattern.<name>` rows, registered in `scripts/review_calibration.py` `COMPONENTS` (keeping `review-calibration.json` at `corpus_run: "no-run"`), with paired positive and clean-negative `.py`/`.ts` fixtures verified end-to-end in both `review_command.py` and `security_scan.py`:
+    - `references/semgrep/swallowed-error-return-ok.yaml` (`saga.swallowed-error-return-ok` -> `correctness.pattern.swallowed-error`)
+    - `references/semgrep/silent-skip-return-empty.yaml` (`saga.silent-skip-return-empty` -> `correctness.pattern.silent-skip`)
+  - 14 generalized `question_bank.v1` additions drafted across `correctness`, `security`, `testing`, and `architecture-maintainability` for operator sitting approval before `question_banks.py approve --lens <lens>`.
+  - `tests/test_pitfall_distillation_437.py` proving Semgrep `--test`, dual-runner execution (`review_command.py` + `security_scan.py`), deterministic finding identities, `review-records.schema.json` validity, `COMPONENTS` registration, and `review_calibration.check()`.
+
 ## [0.5.1] - 2026-12-12
 
 ### Fixed

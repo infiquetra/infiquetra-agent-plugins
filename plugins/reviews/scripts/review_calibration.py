@@ -77,6 +77,8 @@ COMPONENTS: tuple[str, ...] = (
     "plugins/reviews/references/semgrep/write-skips-shared-update-path.yaml",
     "plugins/reviews/references/semgrep/naive-time-comparison.yaml",
     "plugins/reviews/references/semgrep/money-as-floating-point.yaml",
+    "plugins/reviews/references/semgrep/swallowed-error-return-ok.yaml",
+    "plugins/reviews/references/semgrep/silent-skip-return-empty.yaml",
     "plugins/reviews/scripts/review_command.py",
     "plugins/reviews/scripts/review_dependencies.py",
     "plugins/reviews/scripts/review_dependencies_node.py",
