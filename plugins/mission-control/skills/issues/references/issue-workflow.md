@@ -327,8 +327,12 @@ A record names every issue in the run, so public and private issues need separat
 public issue whose parent or blocker is private is refused. After posting, the command
 looks for each record again, and if it cannot find one it says that the result is
 uncertain. Look at the issue before you run the audit again. `--dry-run` prints the records and posts nothing. It exits 0 when
-every issue got a record, whatever the verdict. If the second audit in a row says not
-ready, its open findings become questions for Jeff.
+every issue got a record, whatever the verdict.
+
+After an audit that said not ready, fix the issues and run `audit-run` once more on the issues
+whose text changed. This follow-up checks only the stopping findings of the first audit and any
+new falsehood, and `audit-check` says `valid` again when it passes. If it also says not ready, its
+open findings become questions for Jeff. Start a third audit only when the operator asks for it.
 
 A wrong name does not affect the other issues in the same `audit-check`. The reason says
 what is wrong, and it says that GitHub could not be read only when that is what happened.

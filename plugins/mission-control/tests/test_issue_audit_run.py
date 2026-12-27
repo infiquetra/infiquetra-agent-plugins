@@ -267,6 +267,24 @@ def test_round_two_carries_prior_blocking_findings_into_the_issue_file(world):
     assert "PRIOR AUDIT FINDINGS TO VERIFY" in review["prompt"]
 
 
+def test_one_follow_up_makes_a_fixed_issue_valid_again(world):
+    """The path the issues skill gives: audit, fix the text, one narrow follow-up, valid."""
+    world.issue(A)
+
+    def state() -> str:
+        return audit.check_issues([A])["issues"][0]["state"]
+
+    audit = world.seams(verdict(A, "not ready", findings=[finding("WRONG-ENDPOINT-PATH")]))
+    audit.run_audit([A])
+    assert state() == "not_ready"
+    world.set_issue(A, body=VALID_BODY + "\nThe endpoint path is corrected.\n")
+    assert state() == "changed"
+    audit = world.seams(verdict(A))
+    audit.run_audit([A])
+    assert "WRONG-ENDPOINT-PATH" in world.reviews[-1]["files"]
+    assert state() == "valid"
+
+
 def test_another_accounts_records_do_not_count_as_rounds(world):
     world.issue(A)
     world.file_record(A, "not ready", login="somebody-else", findings=[finding()])

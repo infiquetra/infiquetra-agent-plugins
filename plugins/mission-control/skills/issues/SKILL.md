@@ -104,7 +104,7 @@ helper verifies live repository coverage, permissions, issue state, and the
 existing `intake:mimir` label before applying it.
 Use [board operations](../board-ops/SKILL.md) to triage an existing issue.
 
-## Audit before planning (one factual pass, no loops)
+## Audit before planning (one audit, one follow-up, no loops)
 
 Move an actionable card to `Ready for Planning` only when `issue audit-check`
 says `valid`. After creating or editing an actionable issue headed to
@@ -117,9 +117,10 @@ python3 scripts/sdlc_manager.py issue audit-check --issue <repo>#<N>
 python3 scripts/sdlc_manager.py issue audit-run --issue <repo>#<N> <repo>#<M>
 ```
 
-- **Cap at one audit round.** The audit is an objective factual check: are required sections present, do the named files/routes/tests exist, and are there real contradictions or missing dependencies?
+- **Cap at one audit and one follow-up.** The audit is an objective factual check: are required sections present, do the named files/routes/tests exist, and are there real contradictions or missing dependencies?
 - **Filter findings ruthlessly before acting.** Fix genuine factual errors (wrong paths, missing live hooks, nonexistent endpoints) directly against the real code. Do not chase subjective opinions, hypothetical edge cases, or unrequested scope expansion — builders handle routine test and implementation details in code.
-- **Never run multi-round stateless audit loops.** After applying factual fixes from the single audit pass, do not re-enter an audit-edit-reaudit loop unless the operator explicitly asks for another run.
+- **Leave a ready issue alone.** Any change to the title or text cancels the audit, so leave the notes of a `ready` audit to the builder.
+- **Confirm fixes once, then stop.** A fix, or an answer from the operator, changes the text, so `audit-check` says `changed`. Run `audit-run` once more on the issues you changed. This follow-up checks only the stopping findings of the first audit and any new falsehood. If it says `not ready`, the open findings become questions: put them to the operator and offer another run with the answers. Never start a third run unless the operator explicitly asks for it.
 
 The Gemini app cannot run these commands yet: there, ask Daily Operations to run
 the audit. Then read the result from the issue, where it is posted as a comment.
@@ -134,5 +135,6 @@ and test unless a finding proved it wrong. Do not move cards while fixing
 findings.
 
 Present only genuine operator decisions in plain English (never dumping
-subjective nitpicks on the operator). Do not automatically kick off another
-audit loop after editing unless explicitly requested.
+subjective nitpicks on the operator). After the edit, run the one follow-up
+above, or offer it if this session wrote the issues. Start no other audit
+unless explicitly requested.

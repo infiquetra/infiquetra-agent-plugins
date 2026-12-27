@@ -96,6 +96,32 @@ def test_the_gemini_app_keeps_every_requirement_when_it_fixes_findings(gemini_bu
     assert has_sentence(text, r"do not move cards")
 
 
+def assert_one_follow_up(text: str, where: str) -> None:
+    assert has_sentence(text, r"audit-run", r"\bonce\b", r"issues (you changed|whose text)"), (
+        f"{where}: one follow-up audit on the issues that were fixed"
+    )
+    assert has_sentence(text, r"\bonly\b", r"stopping findings", r"new falsehood"), (
+        f"{where}: the follow-up is narrow"
+    )
+    assert has_sentence(text, r"\bthird\b", r"\boperator\b", r"\basks\b"), (
+        f"{where}: a third run needs the operator's word"
+    )
+
+
+@pytest.mark.parametrize(
+    "path",
+    [SKILLS["issues"], PACKAGE / "skills/issues/references/issue-workflow.md"],
+    ids=["skill", "issue-workflow"],
+)
+def test_a_fixed_issue_gets_one_follow_up_audit_and_no_third(path):
+    assert_one_follow_up(path.read_text(encoding="utf-8"), path.name)
+
+
+def test_the_gemini_app_keeps_the_one_follow_up_rule(gemini_build):
+    text = (gemini_build / GEMINI["issues"] / "SKILL.md").read_text(encoding="utf-8")
+    assert_one_follow_up(text, GEMINI["issues"])
+
+
 @pytest.mark.parametrize("path", MOVERS.values(), ids=MOVERS)
 def test_a_complete_context_no_longer_moves_a_card(path):
     text = path.read_text(encoding="utf-8")
