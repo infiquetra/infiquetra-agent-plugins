@@ -14,7 +14,7 @@ and the retirement of the former model registry.
 
 | Path | What it is |
 |---|---|
-| [`plugin.json`](plugin.json) | Agent Plugins manifest. Version `0.37.1`. |
+| [`plugin.json`](plugin.json) | Agent Plugins manifest. Version `0.38.0`. |
 | [`CHANGELOG.md`](CHANGELOG.md) | Version history |
 | [`DEFERRED.md`](DEFERRED.md) | Excluded modules and retired data files |
 | [`scripts/jev.py`](scripts/jev.py) | Command-line tool for the judgment verbs |

@@ -1,6 +1,6 @@
 # --- generated bundle stamp: do not edit ---
 # generated-by: scripts/bundle_fleet_module.py
-# source-version: 0.37.1
+# source-version: 0.38.0
 # source-commit: authored
 # source-path: scripts/fleet_commons/jev_sweep.py
 # source-sha256: a31d58c4a5876724e327c1d89e4f365817dcc6521c78e3a94a31b34fdd94c9c6

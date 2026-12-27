@@ -1,6 +1,6 @@
 # --- generated bundle stamp: do not edit ---
 # generated-by: scripts/bundle_fleet_module.py
-# source-version: 0.37.1
+# source-version: 0.38.0
 # source-commit: authored
 # source-path: scripts/fleet_commons/decision_eval.py
 # source-sha256: 8452ca9157c3e96a808654402d9b9147642c486adf465856b28886a6c5b72222
