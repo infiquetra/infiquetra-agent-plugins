@@ -11,12 +11,37 @@ The catalog requires `python>=3.12`.
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-27
+
+### Added
+
+- `decision_router.py` sends each judgment verb and the sweep to TypeSafe, Liquid or Fastino. It
+  fails over in order, asks a second provider when an answer is uncertain, and hands disagreement
+  to the operator (#441).
+- `decision_eval.py` scores each provider and the routed cascade on labeled fixtures (#441).
+- The `risk-tier` verb (#441) and the `memory-curate` verb, which judges whether a session takeaway
+  is worth keeping and has a `--batch` option (#443).
+- The System One client reaches Fastino GLiDE for text (#441).
+- The `verifier` staffing role (#447).
+
 ### Changed
+
+- The default models are pinned to `jev-1.16.0` for TypeSafe and `d1.3-ultra` for Liquid.
+  `TYPESAFE_MODEL`, `LIQUID_MODEL` and `FASTINO_MODEL` override the defaults (#441).
+- The data rule covers all three vendors. Redacted summaries of Personal takeaways may be sent.
+  Transcripts, secrets, customer data, and Job or work laptop data may not (#443).
 
 - The `read-only-survey` work shape now defaults to sonnet/high instead of
   haiku/max, and unattended runs keep that tier. Because the shape no longer
   uses Haiku, a role pinned to another vendor can now staff it. The tier
   question sent to the decision models describes the new defaults.
+
+### Fixed
+
+- The clients refuse a redirect that leaves HTTPS, and drop every credential header when a redirect
+  changes host (#441).
+- A reply with no usable answer counts as a failed attempt and keeps its token usage, so the sweep
+  still prices it (#441).
 
 ## [0.37.1] - 2026-12-12
 
