@@ -22,6 +22,23 @@ A machine other than this one takes `--app-machine <machine>`.
 
 A crew takes `agents --crew --workspace "<name>"`.
 
+## Run the interface here and the agent on another machine
+
+Use this when the person wants to talk to an agent that works on another machine. The microphone and speaker are the ones on this machine; the files and commands are on the other one, in its always-on service.
+
+```bash
+agents --dev-2 --attach --task <tab-name> --cwd <dir> codex
+agents --dev-2 --attach --task <tab-name> --cwd <dir> agy --company-account
+```
+
+- **Where:** `codex` on dev-1 to dev-6; `agy` on those and on the Macs. `--cwd` takes the folder as either machine names it.
+- **Voice:** `/voice` or F8 in Codex; F5 for dictation and F6 for live voice in Antigravity.
+- **Reconnect:** closing the tab leaves the work running. Add `resume --last` after `codex`, or `--continue` after `agy`.
+- **Claude Code cannot attach.** The launcher refuses it. Use the Claude app, or start it there with `--app-machine`.
+- **Model and effort flags are refused.** Choose the model in the session.
+- **`agy` needs the same folder path on both machines.** When it is missing, the tab prints the `sudo ln -s` command. It changes that machine, so ask before running it.
+- **"The service is not running":** use the `agent-remote-control` skill in `home-lab-ops`.
+
 ## Security audit sessions
 
 Defensive security audits launch with `agents --security-audit [--audit-run <dir>] [--no-audit-preflight] [--no-herdr] (codex|claude) [--company-account]`.

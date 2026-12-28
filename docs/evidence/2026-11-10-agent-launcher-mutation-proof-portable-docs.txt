@@ -4,6 +4,8 @@
 # frontmatter. All six skill mutations and five README mutations were caught.
 # Re-graded 2026-12-24 when agent-launcher 3.4.0 changed the skill's count of role
 # prompts to fourteen. The same eleven mutations were caught.
+# Re-graded 2026-12-28 when agent-launcher 3.5.0 described `agents --attach`.
+# The same eleven mutations were caught.
 # tests/test_agent_launcher_rule_audit.py grades these bytes in process:
 # every mutation class below flips the guard, and the committed bytes pass.
 #
@@ -22,5 +24,5 @@
 #   a required command removed -> killed.
 #   legacy herdr agent re-inserted -> killed.
 #
-plugins/agent-launcher/skills/agent-launcher/SKILL.md sha256:35b885d5886022f1e5f1005a7783e7a916a36c60333510dc7d9e5931c31dba61
-plugins/agent-launcher/README.md sha256:81f6e82e50f53e313928c16494d5060f31ce02a987c4104e59fc58d694e80d1f
+plugins/agent-launcher/skills/agent-launcher/SKILL.md sha256:50e87c808ea564ec2655b9c5eca38f4a5ef6dba54fced957e5a03c1f8e8d1be8
+plugins/agent-launcher/README.md sha256:c57b562b4cde4e35a161d4500b3a915cecbbc8f6c60da52cda3f06ed0f45c35b
