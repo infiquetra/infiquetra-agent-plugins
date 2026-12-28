@@ -22,6 +22,7 @@
     "mutating_operations": [],
     "entrypoints": [],
     "skill_units": [
+      "skills/agent-remote-control",
       "skills/ai-keys",
       "skills/ansible-preflight",
       "skills/inventory-sync",

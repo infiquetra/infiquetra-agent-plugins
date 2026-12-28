@@ -25,8 +25,9 @@ it are in [CHANGELOG.md](CHANGELOG.md).
 | [`skills/proxmox-operations/`](skills/proxmox-operations/SKILL.md) | Proxmox VE 9 and Ceph command patterns. |
 | [`skills/vault-helper/`](skills/vault-helper/SKILL.md) | Inline `!vault` secrets: `--stdin-name` encryption, `no_log`, rotation. |
 | [`skills/ai-keys/`](skills/ai-keys/SKILL.md) | Per-project AI provider keys with the `ai-keys` command: list, emit, run, and the `mac-studio`-only create, set, and rotate. |
+| [`skills/agent-remote-control/`](skills/agent-remote-control/SKILL.md) | The always-on servers behind the Claude, ChatGPT, and Antigravity apps: set up, check, repair, sign in, and pair with `agent-remote`. |
 | [`com.infiquetra.claude/`](com.infiquetra.claude/plugin.json) | Claude adapter: manifest and the `homelab-sre` agent. |
-| [`tests/`](tests/) | Checks the six installed skills and their invocation policies. |
+| [`tests/`](tests/) | Checks the seven installed skills and their invocation policies. |
 
 Invoke `inventory-sync` and `monitoring-guard` by name in Claude Code and Codex.
 

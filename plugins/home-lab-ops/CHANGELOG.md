@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.0] - 2026-12-28
+
+### Added
+
+- The `agent-remote-control` skill: set up, check, repair, sign in, and pair the always-on
+  servers behind the Claude, ChatGPT, and Antigravity apps with the `agent-remote` command
+  (command and role from infiquetra/home-lab #839).
+
 ## [1.4.1] - 2026-12-24
 
 ### Changed
