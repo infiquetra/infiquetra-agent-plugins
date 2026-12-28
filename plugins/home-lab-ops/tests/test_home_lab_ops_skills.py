@@ -7,7 +7,7 @@ SKILLS = Path(__file__).resolve().parents[1] / "skills"
 def test_home_lab_skill_inventory() -> None:
     assert not (SKILLS / "team-scaffold").exists()
     assert {doc.parent.name for doc in SKILLS.glob("*/SKILL.md")} == {
-        "ai-keys", "ansible-preflight", "inventory-sync", "monitoring-guard",
+        "agent-remote-control", "ai-keys", "ansible-preflight", "inventory-sync", "monitoring-guard",
         "proxmox-operations", "vault-helper",
     }
 

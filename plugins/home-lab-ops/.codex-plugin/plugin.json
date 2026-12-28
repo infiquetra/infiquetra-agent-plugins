@@ -1,6 +1,6 @@
 {
   "name": "home-lab-ops",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Proxmox VE cluster operations, Ansible pre-flight validation, Ceph management, monitoring guard, and vault helper for home lab infrastructure",
   "author": {
     "name": "Infiquetra",
