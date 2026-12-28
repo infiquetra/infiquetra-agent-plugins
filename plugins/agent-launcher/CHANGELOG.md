@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.5.0] - 2026-12-28
+
+### Added
+
+- Describe `agents --<machine> --attach (codex|agy)`: the interface and microphone on this machine,
+  the agent on another one.
+
+The roles library is unchanged and stays at `infiquetra-sdlc` revision `e3c5e78`.
+
 ## [3.4.0] - 2026-12-24
 
 ### Added

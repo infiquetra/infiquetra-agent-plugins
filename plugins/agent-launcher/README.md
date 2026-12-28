@@ -14,6 +14,8 @@ agents --workspace "<Workspace name>" --task <tab-name> --cwd <dir> <tool>
 
 A machine other than this one takes `--app-machine <machine>`. A crew takes `agents --crew --workspace "<name>"`.
 
+`agents --dev-2 --attach codex` runs the interface, and so the microphone, on this machine and the agent on dev-2. The skill lists the tools and machines it covers.
+
 ## Operate the session with hc
 
 - `hc ls` lists terminals.
