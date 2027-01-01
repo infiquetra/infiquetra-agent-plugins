@@ -114,10 +114,14 @@ assignment. The blueprint-to-issue workflow calls into:
 - `flow link-sub-issue` / `flow unlink-sub-issue` (optional decomposition relationship)
 - `flow set-field` (Initiative + Objective + Status fields)
 
-`validate-card` is the pre-flight check before plan-review fires. If a card
-body doesn't pass `validate-card`, the orchestrator will reject it on the
-`Ready for Planning` → `Designing` transition; running this command before
-pushing the card to `Ready for Planning` saves a round-trip.
+`validate-card` is the pre-flight check on an issue body before auditing or
+starting goal work. If a card body doesn't pass `validate-card`, `issue audit-run`
+records a blocking finding until the missing section is repaired.
+
+When decomposing work with native sub-issues, close each verified sub-issue
+immediately so board progress reflects completed children, and keep the parent
+open (even at 10/10 children complete) through independent review and
+goal-defined validation.
 
 ## Authoritative source
 

@@ -412,7 +412,9 @@ python3 "$SCRIPT" board add --repo <repo> --number <N>
 
 # 4. Move to Ready for Planning only when audit-check says valid. Read the state: the exit code is
 #    0 for exempt and finished issues too. Otherwise keep the card in Backlog or Discovering, say
-#    so, and offer the audit (issue audit-run). Never audit an issue this session wrote.
+#    so, and offer the audit (issue audit-run). Any agent (including this session) may audit an
+#    issue regardless of its current board status; use `issue audit-check --goal-readiness` to check a whole goal set
+#    up front before execution begins.
 #    board move writes Status only. Ready for Planning is a Shaping-stage Status, so set
 #    the Stage alongside it or the card is left out-of-Stage.
 STATE=$(python3 "$SCRIPT" --format json issue audit-check --issue <repo>#<N> |

@@ -39,6 +39,7 @@ SCRIPT="$CLAUDE_PLUGIN_ROOT/scripts/sdlc_manager.py"
 
 python3 "$SCRIPT" config show
 python3 $SCRIPT board view --project agent-platform
+python3 $SCRIPT board view --project agent-platform --six-state
 python3 $SCRIPT board wip --project agent-platform
 ```
 
@@ -50,7 +51,8 @@ When the user invokes `/board --project <project>`:
 
 1. Use `config show` to resolve the active project key. If `--project` is
    omitted, list the active boards and ask for a key.
-2. Run `board view --project <project>`.
+2. Run `board view --project <project>` (add `--six-state` for the read-only
+   six-state operator view without modifying stored GitHub fields).
 3. Run `board wip --project <project>`.
 4. Summarize items by status, WIP violations, blockers, and aging work.
 5. Suggest concrete follow-up actions when useful: standup prep, move cards, or dry-run archive.

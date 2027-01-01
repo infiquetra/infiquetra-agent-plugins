@@ -28,7 +28,8 @@ are `issue prepare` and `issue create-prepared`.
 | `scripts/sync_template_docs.py` | Regenerates the issue-template reference from infiquetra-sdlc |
 | `scripts/executor_profile_lint.py` | Executor-profile lint over the bundled tier palette |
 | `scripts/qa_directive.py` | QA Directive checks and the team-hermod intake compiler; imported by the CLI, not a second entrypoint |
-| `scripts/issue_audit.py` | Issue audits: the check, the contained reviewer and the list; reached through `sdlc_manager.py issue audit-*` |
+| `scripts/issue_audit.py` | Issue audits: check, whole-goal readiness (`--goal-readiness`), contained reviewer, and list; reached through `sdlc_manager.py issue audit-*` |
+| `scripts/six_state_view.py` | Read-only six-state operator board projection; reached through `sdlc_manager.py board view --six-state` |
 | `scripts/triage_suggest.py` | Advisory triage judgments; imported by the CLI, not a second entrypoint |
 | `skills/` | The three skills below |
 | `config/` | Vendored board and workflow configuration |
@@ -77,8 +78,8 @@ Every GitHub access goes through the `gh` CLI. The split recorded in
 
 | Group | Read-only against GitHub | Mutates GitHub |
 |---|---|---|
-| `board` | `view`, `wip`, `standup`, `discover-fields` | `add`, `move`, `archive` |
-| `issue` | `prepare`, `intent-envelope`, `invalidate-bogus-objectives`, `audit-check`, `audit-list`, `audit-run --dry-run` | `audit-run`, `create`, `create-prepared`, `approve`, `close`, `reopen`, `comment`, `label-add`, `label-remove` |
+| `board` | `view` (incl. `--six-state`), `wip`, `standup`, `discover-fields` | `add`, `move`, `archive` |
+| `issue` | `prepare`, `intent-envelope`, `invalidate-bogus-objectives`, `audit-check` (incl. `--goal-readiness`), `audit-list`, `audit-run --dry-run` | `audit-run`, `create`, `create-prepared`, `approve`, `close`, `reopen`, `comment`, `label-add`, `label-remove` |
 | `labels` | `audit` | `deploy`, `auto-label`, `sync-fields` |
 | `fields` | `discover`, `create-option` | `set-options` |
 | `metrics` | `cycle-time`, `throughput`, `wip-age`, `column-time` | — |

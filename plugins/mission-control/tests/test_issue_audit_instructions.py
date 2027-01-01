@@ -47,8 +47,11 @@ def assert_rules(text: str, where: str) -> None:
     )
     assert has_sentence(text, r"\boffer\b", r"\baudit"), f"{where}: offer the audit"
     assert has_sentence(
-        text, r"wr(ote|ites|itten)|author", r"never audits?|never be (the one to )?audit"
-    ), f"{where}: the session that wrote an issue never audits it"
+        text, r"any agent", r"authoring|working session", r"\baudit"
+    ), f"{where}: any agent including the authoring or working session may audit"
+    assert has_sentence(text, r"audit-check", r"goal-readiness", r"goal|selected"), (
+        f"{where}: check audit readiness across the whole selected goal set up front"
+    )
 
 
 @pytest.mark.parametrize("path", SKILLS.values(), ids=SKILLS)

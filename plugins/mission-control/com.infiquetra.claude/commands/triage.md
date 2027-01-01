@@ -88,7 +88,9 @@ When the user invokes `/triage repo#number`:
      before a plan that includes it is approved.
    - `issue audit-check --issue <repo>#<N>` says `valid`: `Ready for Planning`
    - No valid audit: leave it where it is, say so, and offer the audit
-     (`issue audit-run --issue <repo>#<N>`). Never audit an issue this session wrote
+     (`issue audit-run --issue <repo>#<N>`). Any agent (including this session)
+     may audit an issue regardless of board status; use `issue audit-check --goal-readiness` to
+     check all selected issues in a goal up front.
    - Needs more context: keep `needs-plan` on actionable cards, optionally add `needs-context`,
      and leave in `Backlog` or `Discovering`
 9. Show summary of all actions taken

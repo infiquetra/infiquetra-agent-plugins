@@ -39,11 +39,22 @@ Use `board add` to place the issue, then verify its membership and fields.
 
 ```bash
 python3 scripts/sdlc_manager.py board view --project <board>
+python3 scripts/sdlc_manager.py board view --project <board> --six-state
 python3 scripts/sdlc_manager.py board wip --project <board>
 python3 scripts/sdlc_manager.py board standup --project <board>
 python3 scripts/sdlc_manager.py board add --project <board> --repo <repo> --number <N>
 python3 scripts/sdlc_manager.py board archive --project <board> --dry-run
 ```
+
+`board view --six-state` is a read-only six-state operator projection into `Shaping`,
+`Ready`, `In Progress`, `In Review`, `Awaiting Validation`, and `Done` with
+condition flags (`blocked`, `needs_jeff`, `not_picked_up`,
+`evidence_out_of_date`), owner, next action, and sub-issue progress. It never
+mutates stored GitHub Project fields or status options. In the read-only six-state
+view, `In Review` starts when the reviewer label is applied and stays continuous
+through builder fixes (one review round). Close verified sub-issues immediately
+while keeping the parent open, even at 10/10 children complete, through review
+and validation.
 
 Summarize the status of active work, aging items, and blockers. Preview
 terminal items before archiving and confirm the archive with the operator.
@@ -61,16 +72,20 @@ validate. A failed write compensates prior updates. A compensation failure
 reports divergence and stops. Do not retry blindly. Read the affected boards
 before deciding how to recover.
 
-Move a card to `Ready for Planning` only when `audit-check` says `valid`:
+Move a card to `Ready for Planning` only when `audit-check` says `valid`. Check
+all selected issues in a goal up front with `audit-check --goal-readiness` before starting work:
 
 ```bash
 python3 scripts/sdlc_manager.py issue audit-check --issue <repo>#<N>
+python3 scripts/sdlc_manager.py issue audit-check --goal-readiness --issue <repo>#<N> <repo>#<M>
 ```
 
-If asked to move an issue that is not `valid`, say so and offer the audit. The
-session that wrote an issue never audits it. `issue audit-list` lists the cards
-already in `Ready for Planning` without a valid audit. The
-[issues skill](../issues/SKILL.md) describes the audit.
+If asked to move an issue that is not `valid`, say so and offer the audit. Any
+agent (including the authoring or working session) may audit an issue,
+regardless of its current board status. Formal Active Plan and staffing-roster
+prerequisites are retired. `issue audit-list` lists cards in `Ready for
+Planning` without a valid audit by default; pass `--all-statuses` to scan all
+board statuses. The [issues skill](../issues/SKILL.md) describes the audit.
 
 The Gemini app cannot run these commands yet: there, ask Daily Operations to run
 the audit. Then read the result from the issue, where it is posted as a comment.
