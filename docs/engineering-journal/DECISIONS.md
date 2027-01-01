@@ -1,5 +1,30 @@
 # Decisions - infiquetra-agent-plugins
 
+## 2026-12-31
+
+### Add `goal-receipt.v1` beside `outcome-receipt.v1` for plan-free goal verification
+
+**Decision.** Add `goal-receipt.v1` (with `goal-inventory.v1` and `--goal-snapshot`) to
+`plugins/verify/skills/verify/scripts/check_verify_receipt.py` instead of making `planId`,
+`planRevision`, and `issueNumber` optional inside `outcome-receipt.v1`. Keep `outcome-receipt.v1`
+and `--issue-snapshot` unchanged for historical plan-and-issue records.
+
+**Rationale.** Keeping the two schemas distinct prevents an accidental downgrade where a historical
+`outcome-receipt.v1` drops `planId`, `planRevision`, or `issueNumber` and still passes, while
+letting goal-driven work verify with zero fabricated plans or issues. `goal-receipt.v1` also makes
+two new anti-dilution invariants mandatory: `deliveredBuild` (revision match, `status: "ready"`,
+optional pinned `artifactSha256`/`version`/`target`, non-blank evidence) and `requiredChecks`
+(every expected check present once, `verdict: "PASS"`, delivered revision match, non-blank
+evidence).
+
+**Rejected alternatives.** Relaxing `outcome-receipt.v1` in place would blur historical and
+goal-driven validation rules and weaken missing-field checks for old receipts. Fabricating
+placeholder `planId` or `issueNumber` values hides missing bindings and violates the Operations
+Refactor rule against synthetic plans.
+
+**Revisit when.** All active consumers and historical archives retire `outcome-receipt.v1` or the
+lifecycle schema standardizes a single unified receipt format.
+
 ## 2026-12-27
 
 ### A fixed issue gets one follow-up audit, and a third needs the operator

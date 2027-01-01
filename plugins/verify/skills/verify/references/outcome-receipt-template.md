@@ -1,4 +1,68 @@
-# Outcome receipt template
+# Outcome receipt templates
+
+Use **`goal-receipt.v1`** for plan-free, issue-optional goal verification (`--goal-snapshot` with `goal-inventory.v1`). Use **`outcome-receipt.v1`** for historical plan-and-issue records (`--issue-snapshot` with `expected-inventory.v1`).
+
+Write the JSON record, then the truth table. Replace every `<...>` and leave out no required field. The checker rejects any field that is not defined by the schema.
+
+## Plan-free goal receipt (`goal-receipt.v1`)
+
+No `planId`, `planRevision`, `workspaceId`, or `issueNumber` is required. Omit optional fields (`workspaceId`, `issueNumber`, `goalRevision`) or set them to `null` when the goal inventory does not pin them.
+
+```json
+{
+  "schema": "goal-receipt.v1",
+  "receiptId": "<goalId>-<mode>",
+  "goalId": "<from goal-inventory.v1>",
+  "repo": "<owner>/<repository>",
+  "storageKey": "<owner>__<repository>__goal__<goalId>.json",
+  "generatedAt": "2026-12-31T12:00:00Z",
+  "mode": "builder-pre-pr",
+  "verifier": {"role": "implementer", "vendorFamily": "<vendor>", "model": "<model>", "host": "<host>", "guiCapable": false},
+  "builderVendorFamilies": ["<vendor of every builder>"],
+  "revisions": {"baseCommit": "<full>", "candidateCommit": "<full>", "mergedCommit": null, "changedPaths": ["<path>"]},
+  "goalDoc": {"ref": "goal:<goalId>@sha256:<sha256>", "goalSnapshotSha256": "<sha256 of the goal snapshot>"},
+  "expectedInventorySource": "<where goal-inventory.v1 is published>",
+  "expectedInventory": {"originRequirementIds": ["<ID>"], "acceptanceCriterionIds": ["<ID>"]},
+  "deliveredBuild": {
+    "revision": "<full commit matching candidateCommit or mergedCommit>",
+    "target": "<local-checkout | macos-studio-installed | testflight-internal | nonprod-aws | ...>",
+    "artifact": "<build id, installed path, deployment URL, or binary reference>",
+    "artifactSha256": "<optional lowercase 64-hex sha256>",
+    "version": "<optional version or build number>",
+    "status": "ready",
+    "evidence": ["cmd:<command showing the ready version/build>"]
+  },
+  "requiredChecks": [{"id": "<check id>", "verdict": "PASS", "revision": "<delivered commit>", "evidence": "cmd:<run>"}],
+  "nestedVerifySkillsFound": [],
+  "fallbackProtocolExecuted": true,
+  "rubricAudit": {
+    "baseCommit": "<full>", "judgeCommit": "<same>",
+    "rubricFilesTouched": [], "existingRubricFilesModified": [], "rubricFilesModified": false,
+    "goalFilesExpectedSource": "snapshot:goal:<goalId>@sha256:<sha256>",
+    "authorizedRubricFilesFromGoal": [], "unauthorizedRubricFiles": []
+  },
+  "originRequirements": [{"id": "<ID>", "requirement": "<in full>", "verdict": "PASS", "proofType": "real-app", "proofArtifacts": ["cmd:<what it showed>"], "notes": "<diff from base>"}],
+  "acceptanceCriteria": [{"id": "<ID>", "criterion": "<in full>", "verdict": "PASS", "proofType": "ablation", "proofArtifacts": ["log:<path>: <what it shows>"], "notes": "<diff from base>"}],
+  "knownLimits": [],
+  "summary": {
+    "verdict": "PASS", "originTotal": 1, "originPassCount": 1,
+    "acceptanceTotal": 1, "acceptancePassCount": 1,
+    "requiredChecksTotal": 1, "requiredChecksPassCount": 1,
+    "passCount": 2, "failCount": 0, "wateredDownCount": 0,
+    "notRunCount": 0, "environmentBlockedCount": 0, "knownLimitsCount": 0
+  }
+}
+```
+
+Companion `goal-inventory.v1` required fields: `schema`, `goalId`, `repo`, `goalSnapshotSha256`, `preMergeBaseSha`, `originRequirementIds` (or `expectedOriginRequirementIds`), `acceptanceCriterionIds` (or `expectedAcceptanceCriterionIds`), and `requiredChecks` (list of check ID strings). Optional inventory fields: `workspaceId`, `issueNumber`, `goalRevision`, `storageKey`, `candidateHeadSha`, `squashMergeSha`, and `deliveredBuild` (object pinning any subset of `revision`, `target`, `artifact`, `artifactSha256`, `version`).
+
+- **Goal binding.** `goalDoc.goalSnapshotSha256` and `rubricAudit.goalFilesExpectedSource` (containing `goal:<goalId>` and the digest) bind the receipt to the exact agreed goal text. Any edit to the goal snapshot fails verification until the inventory is updated.
+- **Delivered build.** `deliveredBuild.revision` must match `candidateCommit` in `builder-pre-pr` mode or `mergedCommit` in `independent-verifier` mode. `deliveredBuild.status` must be `"ready"`.
+- **Required checks.** Every ID in `goal-inventory.v1`'s `requiredChecks` must appear once in `requiredChecks` with `verdict: "PASS"`, `revision` matching the delivered revision, and non-blank `evidence`.
+- **Optional fields.** When `issueNumber`, `workspaceId`, or `goalRevision` is pinned in the inventory, the receipt must match it; when not pinned in the inventory, omit it or set it to `null`.
+- **Truth table header.** Use `**<owner>/<repository> goal:<goalId>, <mode>: <PASS or FAIL>.**` followed by the same columns as below.
+
+## Historical plan-and-issue receipt (`outcome-receipt.v1`)
 
 Write the JSON record, then the truth table. Replace every `<...>` and leave out no field. The checker rejects a field that is not shown here.
 

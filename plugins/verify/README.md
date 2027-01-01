@@ -5,7 +5,12 @@ Explicit-only verification of one change. Nothing triggers this skill by itself:
 - **Builder pre-PR.** The builder checks its own work before it opens a pull request. It runs the real program, compares the result with the base commit, and grades every origin requirement and acceptance criterion.
 - **Independent verifier.** A session from another vendor, which has not read the builder's claims, judges the merged result the same way.
 
-Both modes write an `outcome-receipt.v1` JSON file and a Markdown truth table. The package also ships `check_verify_receipt.py`, a standard-library command that checks a receipt against Git, a trusted expected inventory, and a pinned copy of the issue.
+Both modes support two receipt schemas:
+
+- **`goal-receipt.v1` (plan-free, issue-optional).** Binds verification to the agreed goal snapshot (`--goal-snapshot`), a `goal-inventory.v1` file, Git revisions, the ready delivered build (`deliveredBuild`), and required checks (`requiredChecks`) without requiring `planId`, `planRevision`, or a GitHub issue number.
+- **`outcome-receipt.v1` (historical plan-and-issue).** Retained for backward compatibility with existing `expected-inventory.v1` and `--issue-snapshot` records.
+
+Each writes a JSON receipt and a Markdown truth table. The package also ships `check_verify_receipt.py`, a standard-library command that checks a receipt against Git, a trusted expected inventory, and the pinned goal or issue snapshot.
 
 The package has no hooks, no Model Context Protocol server, and no bundled Fleet Core.
 
@@ -36,6 +41,9 @@ It needs Python 3 and the standard library only. From the repository root:
 
 ```bash
 python3 plugins/verify/skills/verify/scripts/check_verify_receipt.py --help
+python3 plugins/verify/skills/verify/scripts/check_verify_receipt.py \
+  --repo DIR --base REV [--head REV] --receipt FILE \
+  --expected-inventory FILE --goal-snapshot FILE
 python3 plugins/verify/skills/verify/scripts/check_verify_receipt.py \
   --repo DIR --base REV [--head REV] --receipt FILE \
   --expected-inventory FILE --issue-snapshot FILE

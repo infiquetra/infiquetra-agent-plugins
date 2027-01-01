@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Check an ``outcome-receipt.v1`` file against Git, a trusted inventory and the pinned issue.
+"""Check an ``outcome-receipt.v1`` or ``goal-receipt.v1`` file against Git and pinned inputs.
 
 The receipt is a claim. This script works out for itself what changed between the base and the
 head, which rubrics, verify skills and gates that change touched, and which verify playbooks the
 base commit holds for it. It then rejects a receipt that disagrees, leaves out a requirement,
-or has a row that did not pass on real proof.
+uses a stale build or missing required check, or has a row that did not pass on real proof.
+
+Two contracts are supported:
+- ``goal-receipt.v1`` with ``goal-inventory.v1`` and ``--goal-snapshot``: plan-free,
+  issue-optional verification bound to the agreed goal, delivered build, and required checks.
+- ``outcome-receipt.v1`` with ``expected-inventory.v1`` and ``--issue-snapshot``: historical
+  plan-and-issue receipt format kept fully backward compatible.
 
 It cannot tell whether the cited proof is true. Someone still has to run the product.
 
@@ -35,9 +41,12 @@ from typing import Any, NamedTuple
 
 SCHEMA = "outcome-receipt.v1"
 INVENTORY_SCHEMA = "expected-inventory.v1"
+GOAL_SCHEMA = "goal-receipt.v1"
+GOAL_INVENTORY_SCHEMA = "goal-inventory.v1"
 BUILDER, INDEPENDENT = "builder-pre-pr", "independent-verifier"
 VERDICTS = ("PASS", "FAIL", "WATERED_DOWN", "NOT_RUN", "ENVIRONMENT_BLOCKED")
 PROOF_TYPES = ("real-app", "ablation", "live-service", "unit")
+READY_BUILD_STATUS = "ready"
 
 # The shared classifier. The same patterns are in infiquetra-sdlc config/sdlc-schema.json at
 # issue_fields.anti_dilution_rules.frozen_rubric_rule.judge_path_patterns: (pattern, exception).
@@ -83,9 +92,40 @@ INVENTORY_FIELDS = {
     "schema": TEXT, "workspaceId": TEXT, "planId": TEXT, "planRevision": WHOLE, "repo": TEXT,
     "issueNumber": WHOLE, "issueSnapshotSha256": TEXT, "preMergeBaseSha": TEXT,
 }  # fmt: skip
+GOAL_RECEIPT_FIELDS = {
+    "schema": TEXT, "receiptId": TEXT, "goalId": TEXT, "repo": TEXT, "storageKey": TEXT,
+    "generatedAt": TEXT, "mode": TEXT, "verifier": OBJECT, "builderVendorFamilies": LIST,
+    "revisions": OBJECT, "goalDoc": OBJECT, "expectedInventorySource": TEXT,
+    "expectedInventory": OBJECT, "deliveredBuild": OBJECT, "requiredChecks": LIST,
+    "nestedVerifySkillsFound": LIST, "fallbackProtocolExecuted": FLAG, "rubricAudit": OBJECT,
+    "originRequirements": LIST, "acceptanceCriteria": LIST, "knownLimits": LIST, "summary": OBJECT,
+}  # fmt: skip
+GOAL_RECEIPT_OPTIONAL_FIELDS = {"workspaceId": TEXT, "issueNumber": WHOLE, "goalRevision": WHOLE}
+GOAL_DOC_FIELDS = {"ref": TEXT, "goalSnapshotSha256": TEXT}
+GOAL_AUDIT_FIELDS = {
+    "baseCommit": TEXT, "judgeCommit": TEXT, "rubricFilesTouched": LIST,
+    "existingRubricFilesModified": LIST, "rubricFilesModified": FLAG,
+    "goalFilesExpectedSource": TEXT, "authorizedRubricFilesFromGoal": LIST,
+    "unauthorizedRubricFiles": LIST,
+}  # fmt: skip
+GOAL_INVENTORY_FIELDS = {
+    "schema": TEXT, "goalId": TEXT, "repo": TEXT, "goalSnapshotSha256": TEXT,
+    "preMergeBaseSha": TEXT, "requiredChecks": LIST,
+}  # fmt: skip
+GOAL_INVENTORY_OPTIONAL_FIELDS = {
+    "workspaceId": TEXT, "issueNumber": WHOLE, "goalRevision": WHOLE, "storageKey": TEXT,
+    "deliveredBuild": OBJECT,
+}  # fmt: skip
+DELIVERED_BUILD_FIELDS = {
+    "revision": TEXT, "target": TEXT, "artifact": TEXT, "status": TEXT, "evidence": LIST,
+}  # fmt: skip
+DELIVERED_BUILD_OPTIONAL_FIELDS = {"artifactSha256": TEXT, "version": TEXT}
+REQUIRED_CHECK_FIELDS = {"id": TEXT, "verdict": TEXT, "revision": TEXT, "evidence": TEXT}
 
 LINK, SUBMODULE = "120000", "160000"
 FULL_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+GOAL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 MAX_NAMES = 5000
 
 
@@ -1426,6 +1466,388 @@ def check_totals(receipt: dict[str, Any], judges: JudgeFiles) -> list[str]:
     return errors
 
 
+def _optional_shape(document: dict[str, Any], fields: dict[str, str], what: str) -> list[str]:
+    """Validate optional fields when present and not null."""
+    return [
+        f"{what}.{name} must be {kind if kind != TEXT else 'text that is not empty'} (or omitted)"
+        for name, kind in fields.items()
+        if document.get(name) is not None and not is_kind(document.get(name), kind)
+    ]
+
+
+def goal_storage_key(repo: str, goal_id: str) -> str:
+    return f"{repo.replace('/', '__')}__goal__{goal_id}.json"
+
+
+def _delivered_revision(receipt: dict[str, Any], change: Comparison) -> str:
+    revisions = receipt.get("revisions") or {}
+    if receipt.get("mode") == BUILDER:
+        return str(revisions.get("candidateCommit") or change.head)
+    return str(revisions.get("mergedCommit") or change.head)
+
+
+def check_goal_identity(
+    receipt: dict[str, Any], inventory: dict[str, Any], digest: str
+) -> list[str]:
+    """The goal receipt is bound to this goal, repository, optional metadata and goal snapshot."""
+    errors = []
+    goal_id = inventory.get("goalId")
+    repo = inventory.get("repo")
+    if not isinstance(goal_id, str) or not GOAL_ID.fullmatch(goal_id):
+        errors.append(
+            f"the expected inventory's goalId {goal_id!r} must match {GOAL_ID.pattern}"
+        )
+    for name in ("goalId", "repo"):
+        if receipt.get(name) != inventory.get(name):
+            errors.append(
+                f"{name} is {receipt.get(name)!r}, but the expected inventory is for "
+                f"{inventory.get(name)!r}"
+            )
+    for name in GOAL_RECEIPT_OPTIONAL_FIELDS:
+        in_receipt = receipt.get(name)
+        in_inventory = inventory.get(name)
+        if in_inventory is not None and in_receipt != in_inventory:
+            errors.append(
+                f"{name} is {in_receipt!r}, but the expected inventory is for {in_inventory!r}"
+            )
+        elif in_inventory is None and in_receipt is not None:
+            errors.append(
+                f"{name} is {in_receipt!r}, but the expected inventory does not pin {name}"
+            )
+    if isinstance(goal_id, str) and isinstance(repo, str):
+        key = goal_storage_key(repo, goal_id)
+        for what, value in (
+            ("storageKey", receipt.get("storageKey")),
+            ("the expected inventory's storageKey", inventory.get("storageKey", key)),
+        ):
+            if value != key:
+                errors.append(f"{what} is {value!r}, but this goal's storage key is {key!r}")
+    try:
+        if datetime.fromisoformat(str(receipt.get("generatedAt"))).tzinfo is None:
+            raise ValueError
+    except ValueError:
+        errors.append("generatedAt must be a date and time with a time zone")
+
+    goal_doc = receipt.get("goalDoc") or {}
+    if goal_doc.get("goalSnapshotSha256") != digest:
+        errors.append(
+            f"goalDoc.goalSnapshotSha256 is not the goal snapshot's sha256, {digest}"
+        )
+    source = str((receipt.get("rubricAudit") or {}).get("goalFilesExpectedSource"))
+    goal_marker = f"goal:{goal_id}" if isinstance(goal_id, str) else ""
+    if (goal_marker and not re.search(rf"(?<![\w./-]){re.escape(goal_marker)}(?![\w.-])", source)) or (
+        digest not in source
+    ):
+        errors.append(
+            f"rubricAudit.goalFilesExpectedSource must name {goal_marker or 'goal:<id>'} "
+            "and the snapshot's sha256"
+        )
+    return errors
+
+
+def check_delivered_build(
+    receipt: dict[str, Any], inventory: dict[str, Any], change: Comparison
+) -> list[str]:
+    """The receipt binds proof to the actual, ready delivered build for the target revision."""
+    build = receipt.get("deliveredBuild")
+    if not isinstance(build, dict):
+        return []
+    errors = shape(build, DELIVERED_BUILD_FIELDS, "deliveredBuild")
+    errors += _optional_shape(build, DELIVERED_BUILD_OPTIONAL_FIELDS, "deliveredBuild")
+    allowed = {*DELIVERED_BUILD_FIELDS, *DELIVERED_BUILD_OPTIONAL_FIELDS}
+    errors += [
+        f"deliveredBuild has a field that {GOAL_SCHEMA} does not define: {name}"
+        for name in sorted(set(build) - allowed)
+    ]
+
+    expected_rev = _delivered_revision(receipt, change)
+    revision = build.get("revision")
+    if not isinstance(revision, str) or not FULL_ID.fullmatch(revision):
+        errors.append("deliveredBuild.revision must be a full commit ID")
+    elif revision != expected_rev:
+        errors.append(
+            f"deliveredBuild.revision is {revision!r} (stale build), but this receipt is for "
+            f"{expected_rev!r}"
+        )
+
+    status = build.get("status")
+    if status != READY_BUILD_STATUS:
+        errors.append(
+            f"deliveredBuild.status is {status!r}; the delivered build must be "
+            f"{READY_BUILD_STATUS!r} before verification passes"
+        )
+
+    artifact_sha = build.get("artifactSha256")
+    if artifact_sha is not None and (
+        not isinstance(artifact_sha, str) or not SHA256.fullmatch(artifact_sha)
+    ):
+        errors.append("deliveredBuild.artifactSha256 must be a lowercase 64-character sha256")
+
+    evidence = build.get("evidence")
+    evidence = evidence if isinstance(evidence, list) else []
+    if not evidence or any(map(is_blank, evidence)):
+        errors.append("deliveredBuild.evidence must cite non-empty build evidence")
+
+    pinned = inventory.get("deliveredBuild")
+    if pinned is not None:
+        if not isinstance(pinned, dict):
+            errors.append("the expected inventory's deliveredBuild must be an object")
+        else:
+            errors += _optional_shape(
+                pinned,
+                {
+                    "revision": TEXT,
+                    "target": TEXT,
+                    "artifact": TEXT,
+                    "artifactSha256": TEXT,
+                    "version": TEXT,
+                },
+                "the expected inventory's deliveredBuild",
+            )
+            for name in ("revision", "target", "artifact", "artifactSha256", "version"):
+                if pinned.get(name) is not None and build.get(name) != pinned.get(name):
+                    errors.append(
+                        f"deliveredBuild.{name} is {build.get(name)!r}, but the expected "
+                        f"inventory pins {pinned.get(name)!r}"
+                    )
+    return errors
+
+
+def check_required_checks(
+    receipt: dict[str, Any], inventory: dict[str, Any], change: Comparison
+) -> tuple[list[str], int, int]:
+    """Every required check from the goal inventory passed on the delivered revision."""
+    expected = inventory.get("requiredChecks")
+    if not isinstance(expected, list) or not all(is_kind(item, TEXT) for item in expected):
+        return (
+            ["the expected inventory's requiredChecks must be a list of check IDs"],
+            0,
+            0,
+        )
+    if len(set(expected)) != len(expected):
+        return (["the expected inventory's requiredChecks repeats a check ID"], 0, 0)
+
+    checks = receipt.get("requiredChecks")
+    checks = checks if isinstance(checks, list) else []
+    errors: list[str] = []
+    seen: list[str] = []
+    passed = 0
+    expected_rev = _delivered_revision(receipt, change)
+    for number, item in enumerate(checks, 1):
+        if not isinstance(item, dict):
+            errors.append(f"requiredChecks row {number} is not an object")
+            continue
+        name = item.get("id") if is_kind(item.get("id"), TEXT) else f"requiredChecks row {number}"
+        seen.append(str(name))
+        errors.extend(shape(item, REQUIRED_CHECK_FIELDS, f"requiredChecks[{name}]"))
+        errors += [
+            f"requiredChecks[{name}] has a field that {GOAL_SCHEMA} does not define: {key}"
+            for key in sorted(set(item) - set(REQUIRED_CHECK_FIELDS))
+        ]
+        verdict = item.get("verdict")
+        if verdict != "PASS":
+            errors.append(
+                f"required check {name} is {verdict!r}; every required check must be 'PASS'"
+            )
+        elif item.get("revision") == expected_rev and not is_blank(item.get("evidence")):
+            passed += 1
+        if item.get("revision") != expected_rev:
+            errors.append(
+                f"required check {name} ran on {item.get('revision')!r} (stale check), not "
+                f"{expected_rev!r}"
+            )
+        if is_blank(item.get("evidence")):
+            errors.append(f"required check {name} cites no evidence")
+    for name in expected:
+        if name not in seen:
+            errors.append(f"requiredChecks is missing required check {name}")
+    for name in dict.fromkeys(seen):
+        if name not in expected:
+            errors.append(f"requiredChecks has unexpected check {name}")
+        elif seen.count(name) > 1:
+            errors.append(f"requiredChecks repeats check {name}")
+    return errors, len(expected), passed
+
+
+def check_goal_audit(
+    receipt: dict[str, Any], base: str, judges: JudgeFiles, listed: set[str]
+) -> list[str]:
+    """Frozen-base rubric audit for goal-receipt.v1."""
+    errors = [
+        f"{path} grades this kind of work and was changed, but the goal's Files expected to "
+        "change does not name it as a file to change; restore it and escalate"
+        for path in judges.unauthorized
+    ]
+    audit = receipt.get("rubricAudit") or {}
+    if audit.get("baseCommit") != base:
+        errors.append(f"rubricAudit.baseCommit is {audit.get('baseCommit')!r}, but --base is {base}")
+    if audit.get("judgeCommit") != base:
+        errors.append(
+            f"rubricAudit.judgeCommit is {audit.get('judgeCommit')!r}; the base commit's judge "
+            f"files, {base}, grade every change"
+        )
+    for name, real in (
+        ("rubricFilesTouched", judges.touched),
+        ("existingRubricFilesModified", judges.existing),
+        ("unauthorizedRubricFiles", judges.unauthorized),
+    ):
+        if not _same_set(audit.get(name), real):
+            errors.append(f"rubricAudit.{name} is untrue: {_difference(audit.get(name), real)}")
+    if audit.get("rubricFilesModified") is not bool(judges.existing):
+        errors.append(f"rubricAudit.rubricFilesModified must be {str(bool(judges.existing)).lower()}")
+    claimed = audit.get("authorizedRubricFilesFromGoal")
+    said = {str(name) for name in claimed} if isinstance(claimed, list) else set()
+    allowed = {*judges.authorized, *(path for path in listed if is_judge_path(path))}
+    if not set(judges.authorized) <= said or not said <= allowed:
+        errors.append(
+            "rubricAudit.authorizedRubricFilesFromGoal is untrue: "
+            f"{_difference(claimed, judges.authorized)}"
+        )
+    return errors
+
+
+def check_goal_totals(
+    receipt: dict[str, Any],
+    judges: JudgeFiles,
+    checks_total: int,
+    checks_passed: int,
+    build_ok: bool,
+) -> list[str]:
+    """No known limits, some proof beyond unit tests, clean build/checks, accurate summary."""
+    origins, criteria = (
+        [row for row in receipt.get(name) or [] if isinstance(row, dict)]
+        for name in ("originRequirements", "acceptanceCriteria")
+    )
+    rows, limits = [*origins, *criteria], receipt.get("knownLimits") or []
+    errors = []
+    if limits:
+        errors.append(
+            f"knownLimits has {len(limits)}; a known limit is undelivered work, so the receipt fails"
+        )
+    if rows and all(row.get("proofType") == "unit" for row in rows):
+        errors.append("every row rests on unit tests; at least one needs proof from the real thing")
+
+    def count(chosen: list[dict[str, Any]], verdict: str) -> int:
+        return sum(row.get("verdict") == verdict for row in chosen)
+
+    passed = count(rows, "PASS")
+    clean = (
+        bool(rows)
+        and passed == len(rows)
+        and checks_passed == checks_total
+        and build_ok
+        and not limits
+        and not judges.unauthorized
+    )
+    summary = {
+        "verdict": "PASS" if clean else "FAIL",
+        "originTotal": len(origins),
+        "originPassCount": count(origins, "PASS"),
+        "acceptanceTotal": len(criteria),
+        "acceptancePassCount": count(criteria, "PASS"),
+        "requiredChecksTotal": checks_total,
+        "requiredChecksPassCount": checks_passed,
+        "passCount": passed,
+        "failCount": count(rows, "FAIL"),
+        "wateredDownCount": count(rows, "WATERED_DOWN"),
+        "notRunCount": count(rows, "NOT_RUN"),
+        "environmentBlockedCount": count(rows, "ENVIRONMENT_BLOCKED"),
+        "knownLimitsCount": len(limits),
+    }
+    claimed = receipt.get("summary") or {}
+    for name, value in summary.items():
+        said = claimed.get(name)
+        if type(said) is not type(value) or said != value:
+            errors.append(f"summary.{name} is {said!r}, but the rows give {value!r}")
+    errors += [
+        f"summary has an unknown count: {name}" for name in sorted(set(claimed) - set(summary))
+    ]
+    return errors
+
+
+def check_goal_receipt(
+    receipt: dict[str, Any],
+    inventory: dict[str, Any],
+    snapshot: str,
+    digest: str,
+    git: Git,
+    change: Comparison,
+    judges: JudgeFiles,
+    listed: set[str],
+    found: dict[str, str],
+    lost: list[str],
+) -> list[str]:
+    """Validate a plan-free, issue-optional ``goal-receipt.v1`` against its goal snapshot."""
+    errors = shape(receipt, GOAL_RECEIPT_FIELDS, "receipt")
+    errors += _optional_shape(receipt, GOAL_RECEIPT_OPTIONAL_FIELDS, "receipt")
+    allowed = {*GOAL_RECEIPT_FIELDS, *GOAL_RECEIPT_OPTIONAL_FIELDS}
+    unknown = sorted(set(receipt) - allowed)
+    errors += [f"receipt has a field that {GOAL_SCHEMA} does not define: {name}" for name in unknown]
+    if receipt.get("schema") != GOAL_SCHEMA:
+        errors.append(f"schema is {receipt.get('schema')!r}, not {GOAL_SCHEMA!r}")
+    if receipt.get("mode") not in (BUILDER, INDEPENDENT):
+        errors.append(f"mode is {receipt.get('mode')!r}, not {BUILDER!r} or {INDEPENDENT!r}")
+    nested = {
+        "verifier": VERIFIER_FIELDS,
+        "goalDoc": GOAL_DOC_FIELDS,
+        "rubricAudit": GOAL_AUDIT_FIELDS,
+    }
+    receipt = {
+        name: value for name, value in receipt.items()
+        if (name not in GOAL_RECEIPT_FIELDS or is_kind(value, GOAL_RECEIPT_FIELDS[name]))
+    }  # fmt: skip
+    for name, fields in nested.items():
+        if name in receipt:
+            errors += shape(receipt[name], fields, name)
+
+    errors += shape(inventory, GOAL_INVENTORY_FIELDS, "the expected inventory's ")
+    errors += _optional_shape(
+        inventory, GOAL_INVENTORY_OPTIONAL_FIELDS, "the expected inventory"
+    )
+    if inventory.get("schema") != GOAL_INVENTORY_SCHEMA:
+        errors.append(f"the expected inventory's schema is not {GOAL_INVENTORY_SCHEMA!r}")
+    if inventory.get("goalSnapshotSha256") != digest:
+        errors.append(
+            f"the goal snapshot has changed: its sha256 is {digest}, but the expected "
+            f"inventory pins {inventory.get('goalSnapshotSha256')!r}"
+        )
+    origins = inventory_ids(inventory, "originRequirementIds")
+    criteria = inventory_ids(inventory, "acceptanceCriterionIds")
+    if not criteria:
+        errors.append("the expected inventory lists no acceptance criterion")
+    if not origins and not re.search(r"Origin requirements:[\s`*]*_standalone_", snapshot):
+        errors.append(
+            "the expected inventory lists no origin requirement, and the goal does not declare "
+            "`Origin requirements: _standalone_`"
+        )
+    own = receipt.get("expectedInventory") or {}
+    for name, ids in (("originRequirementIds", origins), ("acceptanceCriterionIds", criteria)):
+        if not _same_set(own.get(name), ids):
+            errors.append(
+                f"expectedInventory.{name} is not the trusted list: {_difference(own.get(name), ids)}"
+            )
+
+    errors += check_goal_identity(receipt, inventory, digest)
+    errors += check_people(receipt)
+    errors += check_revisions(receipt, inventory, git, change)
+    build_errors = check_delivered_build(receipt, inventory, change)
+    errors += build_errors
+    check_errors, checks_total, checks_passed = check_required_checks(receipt, inventory, change)
+    errors += check_errors
+    errors += check_playbooks(receipt, change, found, lost)
+    errors += check_goal_audit(receipt, change.base, judges, listed)
+    errors += check_rows(receipt, "originRequirements", "requirement", origins)
+    errors += check_rows(receipt, "acceptanceCriteria", "criterion", criteria)
+    errors += check_goal_totals(
+        receipt,
+        judges,
+        checks_total,
+        checks_passed,
+        build_ok=isinstance(receipt.get("deliveredBuild"), dict) and not build_errors,
+    )
+    return errors
+
+
 def check_receipt(
     receipt: dict[str, Any],
     inventory: dict[str, Any],
@@ -1497,12 +1919,20 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         "playbooks": [],
     }  # fmt: skip
     errors: list[str] = report["errors"]
+    has_issue = args.issue_snapshot is not None
+    has_goal = args.goal_snapshot is not None
+    if has_issue == has_goal:
+        errors.append("pass exactly one of --goal-snapshot or --issue-snapshot")
+        report["errors"] = errors
+        return report
+    snapshot_path = args.goal_snapshot if has_goal else args.issue_snapshot
+    snapshot_kind = "goal" if has_goal else "issue"
     try:
-        raw = args.issue_snapshot.read_bytes()
+        raw = snapshot_path.read_bytes()
         snapshot, digest = raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()
         listed = expected_files(snapshot)
     except (OSError, ValueError, Problem) as error:
-        errors.append(f"the issue snapshot cannot be read: {error}")
+        errors.append(f"the {snapshot_kind} snapshot cannot be read: {error}")
         snapshot, digest, listed = "", "", set()
     try:
         git = Git(args.repo)
@@ -1519,7 +1949,9 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
             "rubricFilesTouched": judges.touched,
             "existingRubricFilesModified": judges.existing,
             "rubricFilesModified": bool(judges.existing),
-            "authorizedRubricFilesFromIssue": judges.authorized,
+            (
+                "authorizedRubricFilesFromGoal" if has_goal else "authorizedRubricFilesFromIssue"
+            ): judges.authorized,
             "unauthorizedRubricFiles": judges.unauthorized,
         }
         found, lost = change.playbooks()
@@ -1530,9 +1962,14 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
             report["playbooks"].append({"path": path, "target": target, "sha256": sha256})
         receipt = read_json(args.receipt, "receipt")
         inventory = read_json(args.expected_inventory, "expected inventory")
-        errors += check_receipt(
-            receipt, inventory, snapshot, digest, git, change, judges, listed, found, lost
-        )
+        if has_goal:
+            errors += check_goal_receipt(
+                receipt, inventory, snapshot, digest, git, change, judges, listed, found, lost
+            )
+        else:
+            errors += check_receipt(
+                receipt, inventory, snapshot, digest, git, change, judges, listed, found, lost
+            )
     except Problem as error:
         errors.append(str(error))
     report["errors"] = list(dict.fromkeys(errors))
@@ -1542,8 +1979,9 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Check an outcome-receipt.v1 file against Git, a trusted expected inventory "
-        "and the pinned issue. Prints one JSON object. Exit 0 accepts, exit 1 rejects."
+        description="Check a goal-receipt.v1 or historical outcome-receipt.v1 file against Git, "
+        "a trusted expected inventory, and a pinned goal or issue snapshot. Prints one JSON "
+        "object. Exit 0 accepts, exit 1 rejects."
     )
     parser.add_argument("--repo", type=Path, required=True, help="the repository's checkout")
     parser.add_argument(
@@ -1553,15 +1991,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--receipt", type=Path, required=True, help="the receipt to check")
     parser.add_argument(
         "--expected-inventory", type=Path, required=True,
-        help="the published expected-inventory.v1 file; never one the builder wrote",
+        help="the published goal-inventory.v1 or expected-inventory.v1 file; never one the "
+        "builder wrote",
     )  # fmt: skip
     parser.add_argument(
-        "--issue-snapshot", type=Path, required=True,
-        help="the pinned issue body; its Files expected to change authorizes rubric edits",
+        "--goal-snapshot", type=Path, default=None,
+        help="the pinned agreed goal text for goal-receipt.v1 (no plan or issue required)",
+    )  # fmt: skip
+    parser.add_argument(
+        "--issue-snapshot", type=Path, default=None,
+        help="the pinned issue body for historical outcome-receipt.v1; its Files expected to "
+        "change authorizes rubric edits",
     )  # fmt: skip
     parser.add_argument(
         "--allow-rubric-update", action="store_true",
-        help="has no effect; only the pinned issue can authorize a rubric edit",
+        help="has no effect; only the pinned goal or issue can authorize a rubric edit",
     )  # fmt: skip
     return parser
 

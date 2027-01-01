@@ -1354,5 +1354,413 @@ class ReceiptRows(CheckerCase):
         self.rejects(self.repo, self.base, self.head, "{not json", inventory, snapshot)
 
 
+def recount_goal(receipt):
+    """Make a goal-receipt.v1 summary agree with its rows and required checks."""
+    origins, criteria = receipt["originRequirements"], receipt["acceptanceCriteria"]
+    checks = receipt["requiredChecks"]
+    verdicts = [row["verdict"] for row in (*origins, *criteria)]
+    build = receipt.get("deliveredBuild")
+    expected_rev = (
+        receipt["revisions"]["candidateCommit"]
+        if receipt["mode"] == "builder-pre-pr"
+        else receipt["revisions"]["mergedCommit"]
+    )
+    checks_pass = sum(
+        isinstance(item, dict)
+        and item.get("verdict") == "PASS"
+        and item.get("revision") == expected_rev
+        and bool(str(item.get("evidence") or "").strip())
+        for item in checks
+    )
+    build_ok = (
+        isinstance(build, dict)
+        and build.get("status") == "ready"
+        and build.get("revision") == expected_rev
+    )
+    clean = (
+        all(v == "PASS" for v in verdicts)
+        and checks_pass == len(checks)
+        and build_ok
+        and not receipt["knownLimits"]
+        and not receipt["rubricAudit"]["unauthorizedRubricFiles"]
+    )
+    receipt["summary"] = {
+        "verdict": "PASS" if clean else "FAIL",
+        "originTotal": len(origins),
+        "originPassCount": sum(row["verdict"] == "PASS" for row in origins),
+        "acceptanceTotal": len(criteria),
+        "acceptancePassCount": sum(row["verdict"] == "PASS" for row in criteria),
+        "requiredChecksTotal": len(checks),
+        "requiredChecksPassCount": checks_pass,
+        "passCount": sum(v == "PASS" for v in verdicts),
+        "failCount": sum(v == "FAIL" for v in verdicts),
+        "wateredDownCount": sum(v == "WATERED_DOWN" for v in verdicts),
+        "notRunCount": sum(v == "NOT_RUN" for v in verdicts),
+        "environmentBlockedCount": sum(v == "ENVIRONMENT_BLOCKED" for v in verdicts),
+        "knownLimitsCount": len(receipt["knownLimits"]),
+    }
+
+
+class GoalVerificationTests(CheckerCase):
+    """Plan-free, issue-optional goal-receipt.v1 verification."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo, self.base, self.head = self.change(
+            {"app.py": "print('v1')\n"},
+            {"app.py": "print('v2')\n"},
+        )
+
+    def goal_documents(
+        self,
+        *,
+        mode="independent-verifier",
+        goal_id="returning-player-flow",
+        repo_name="infiquetra/glugwood",
+        standalone=True,
+        expected_files_list=("app.py",),
+        check_ids=("ci:validate", "ci:tests"),
+        include_issue=False,
+        artifact_sha=None,
+    ):
+        changed = self.repo.git(
+            "diff", "--name-only", "--no-renames", f"{self.base}...{self.head}"
+        ).splitlines()
+        origin_line = "Origin requirements: _standalone_\n\n" if standalone else ""
+        files = "".join(f"- `{path}`\n" for path in expected_files_list)
+        snapshot = (
+            f"# Goal: {goal_id}\n\n"
+            f"{origin_line}"
+            "Deliver the returning player flow and prove it on the ready build.\n\n"
+            f"### Files expected to change\n\n{files}"
+        )
+        digest = hashlib.sha256(snapshot.encode()).hexdigest()
+        before_pr = mode == "builder-pre-pr"
+        delivered_rev = self.head
+        origin_ids = [] if standalone else ["goal:R1"]
+        criterion_ids = ["goal:AC1", "goal:AC2"]
+
+        def rows(ids, key):
+            return [
+                {
+                    "id": i,
+                    key: f"Prove {i}.",
+                    "verdict": "PASS",
+                    "proofType": "real-app",
+                    "proofArtifacts": [f"cmd:python3 app.py # {i}"],
+                    "notes": "Verified against base.",
+                }
+                for i in ids
+            ]
+
+        key = f"{repo_name.replace('/', '__')}__goal__{goal_id}.json"
+        source = f"snapshot:goal:{goal_id}@sha256:{digest}"
+        build = {
+            "revision": delivered_rev,
+            "target": "macos-studio-installed",
+            "artifact": "build:2026.12.31-1",
+            "status": "ready",
+            "evidence": ["cmd:app --version # 2026.12.31-1"],
+        }
+        pinned_build = {"target": "macos-studio-installed", "revision": delivered_rev}
+        if artifact_sha:
+            build["artifactSha256"] = artifact_sha
+            pinned_build["artifactSha256"] = artifact_sha
+        receipt = {
+            "schema": "goal-receipt.v1",
+            "receiptId": f"{goal_id}-{mode}",
+            "goalId": goal_id,
+            "repo": repo_name,
+            "storageKey": key,
+            "generatedAt": "2026-12-31T22:00:00Z",
+            "mode": mode,
+            "verifier": {
+                "role": "implementer" if before_pr else "verifier",
+                "vendorFamily": "claude" if before_pr else "codex",
+                "model": "m",
+                "host": "test-host",
+                "guiCapable": False,
+            },
+            "builderVendorFamilies": ["claude"],
+            "revisions": {
+                "baseCommit": self.base,
+                "candidateCommit": self.head,
+                "mergedCommit": None if before_pr else self.head,
+                "changedPaths": changed,
+            },
+            "goalDoc": {"ref": f"goal:{goal_id}@sha256:{digest}", "goalSnapshotSha256": digest},
+            "expectedInventorySource": f"goal-inventory:{key}",
+            "expectedInventory": {
+                "originRequirementIds": origin_ids,
+                "acceptanceCriterionIds": criterion_ids,
+            },
+            "deliveredBuild": build,
+            "requiredChecks": [
+                {
+                    "id": check_id,
+                    "verdict": "PASS",
+                    "revision": delivered_rev,
+                    "evidence": f"https://example.invalid/checks/{check_id}",
+                }
+                for check_id in check_ids
+            ],
+            "nestedVerifySkillsFound": [],
+            "fallbackProtocolExecuted": True,
+            "rubricAudit": {
+                "baseCommit": self.base,
+                "judgeCommit": self.base,
+                "rubricFilesTouched": [],
+                "existingRubricFilesModified": [],
+                "rubricFilesModified": False,
+                "goalFilesExpectedSource": source,
+                "authorizedRubricFilesFromGoal": [],
+                "unauthorizedRubricFiles": [],
+            },
+            "originRequirements": rows(origin_ids, "requirement"),
+            "acceptanceCriteria": rows(criterion_ids, "criterion"),
+            "knownLimits": [],
+        }
+        inventory = {
+            "schema": "goal-inventory.v1",
+            "goalId": goal_id,
+            "repo": repo_name,
+            "storageKey": key,
+            "goalSnapshotSha256": digest,
+            "preMergeBaseSha": self.base,
+            "originRequirementIds": origin_ids,
+            "acceptanceCriterionIds": criterion_ids,
+            "requiredChecks": list(check_ids),
+            "deliveredBuild": pinned_build,
+        }
+        if include_issue:
+            receipt["issueNumber"] = 42
+            inventory["issueNumber"] = 42
+        recount_goal(receipt)
+        return receipt, inventory, snapshot
+
+    def check_goal(self, receipt, inventory, snapshot, *extra, flag="--goal-snapshot"):
+        files = {}
+        for name, value in (
+            ("goal-receipt.json", receipt),
+            ("goal-inventory.json", inventory),
+            ("goal-snapshot.md", snapshot),
+        ):
+            files[name] = self.tmp / name
+            files[name].write_text(
+                value if isinstance(value, str) else json.dumps(value), encoding="utf-8"
+            )
+        command = [
+            sys.executable,
+            str(CHECKER),
+            "--repo",
+            str(self.repo.root),
+            "--base",
+            self.base,
+            "--head",
+            self.head,
+            "--receipt",
+            str(files["goal-receipt.json"]),
+            "--expected-inventory",
+            str(files["goal-inventory.json"]),
+            *([flag, str(files["goal-snapshot.md"])] if flag else []),
+            *extra,
+        ]
+        done = subprocess.run(
+            command, cwd=self.tmp, capture_output=True, text=True, timeout=60, check=False
+        )
+        return done.returncode, json.loads(done.stdout), done.stderr
+
+    def test_goal_without_plan_or_issue_passes_in_both_modes(self):
+        for mode in ("builder-pre-pr", "independent-verifier"):
+            with self.subTest(mode=mode):
+                receipt, inventory, snapshot = self.goal_documents(
+                    mode=mode, artifact_sha="a" * 64
+                )
+                self.assertNotIn("planId", receipt)
+                self.assertNotIn("planRevision", receipt)
+                self.assertNotIn("issueNumber", receipt)
+                self.assertNotIn("workspaceId", receipt)
+                code, output, stderr = self.check_goal(receipt, inventory, snapshot)
+                self.assertEqual(code, 0, f"{stderr}\n{output}")
+                self.assertEqual((output["verdict"], output["errors"]), ("PASS", []))
+
+    def test_goal_with_optional_issue_number_and_no_plan_passes_when_matching(self):
+        receipt, inventory, snapshot = self.goal_documents(include_issue=True)
+        code, output, stderr = self.check_goal(receipt, inventory, snapshot)
+        self.assertEqual(code, 0, f"{stderr}\n{output}")
+        receipt["issueNumber"] = 99
+        code, output, _ = self.check_goal(receipt, inventory, snapshot)
+        self.assertEqual(code, 1)
+        self.assertRegex("\n".join(output["errors"]), r"(?i)issueNumber")
+
+    def test_changed_goal_snapshot_fails_verification(self):
+        receipt, inventory, snapshot = self.goal_documents()
+        changed_snapshot = snapshot + "\nExtra altered requirement.\n"
+        code, output, _ = self.check_goal(receipt, inventory, changed_snapshot)
+        self.assertEqual(code, 1)
+        self.assertRegex("\n".join(output["errors"]), r"(?i)goal snapshot has changed")
+
+    def test_stale_or_not_ready_delivered_build_fails_verification(self):
+        cases = {
+            "stale-revision": (
+                lambda r, i: r["deliveredBuild"].update(revision=self.base),
+                r"stale build",
+            ),
+            "processing-status": (
+                lambda r, i: r["deliveredBuild"].update(status="processing"),
+                r"ready",
+            ),
+            "uploading-status": (
+                lambda r, i: r["deliveredBuild"].update(status="uploading"),
+                r"ready",
+            ),
+            "wrong-artifact-sha": (
+                lambda r, i: r["deliveredBuild"].update(artifactSha256="b" * 64),
+                r"artifactSha256",
+            ),
+            "wrong-target": (
+                lambda r, i: r["deliveredBuild"].update(target="wrong-target"),
+                r"target",
+            ),
+            "blank-evidence": (
+                lambda r, i: r["deliveredBuild"].update(evidence=["log: TBD"]),
+                r"evidence",
+            ),
+        }
+        for name, (edit, pattern) in cases.items():
+            with self.subTest(name):
+                receipt, inventory, snapshot = self.goal_documents(artifact_sha="a" * 64)
+                edit(receipt, inventory)
+                recount_goal(receipt)
+                code, output, _ = self.check_goal(receipt, inventory, snapshot)
+                self.assertEqual(code, 1)
+                self.assertRegex("\n".join(output["errors"]), f"(?i){pattern}")
+
+    def test_missing_failed_or_stale_required_check_fails_verification(self):
+        cases = {
+            "missing-check": (lambda r: r["requiredChecks"].pop(), r"missing required check"),
+            "failed-check": (
+                lambda r: r["requiredChecks"][0].update(verdict="FAIL"),
+                r"must be 'PASS'",
+            ),
+            "pending-check": (
+                lambda r: r["requiredChecks"][0].update(verdict="PENDING"),
+                r"must be 'PASS'",
+            ),
+            "stale-check-revision": (
+                lambda r: r["requiredChecks"][0].update(revision=self.base),
+                r"stale check",
+            ),
+            "blank-check-evidence": (
+                lambda r: r["requiredChecks"][0].update(evidence="cmd:"),
+                r"cites no evidence",
+            ),
+            "unexpected-check": (
+                lambda r: r["requiredChecks"].append(
+                    {
+                        "id": "ci:extra",
+                        "verdict": "PASS",
+                        "revision": self.head,
+                        "evidence": "cmd:ok",
+                    }
+                ),
+                r"unexpected check",
+            ),
+            "duplicate-check": (
+                lambda r: r["requiredChecks"].append(copy.deepcopy(r["requiredChecks"][0])),
+                r"repeats check",
+            ),
+        }
+        for name, (edit, pattern) in cases.items():
+            with self.subTest(name):
+                receipt, inventory, snapshot = self.goal_documents()
+                edit(receipt)
+                recount_goal(receipt)
+                code, output, _ = self.check_goal(receipt, inventory, snapshot)
+                self.assertEqual(code, 1)
+                self.assertRegex("\n".join(output["errors"]), f"(?i){pattern}")
+
+    def test_goal_rejects_unauthorized_rubric_edit_and_unknown_plan_fields(self):
+        repo, base, head = self.change(
+            {"plugins/reviews/references/rubrics/r.md": "before\n"},
+            {"plugins/reviews/references/rubrics/r.md": "after\n"},
+        )
+        self.repo, self.base, self.head = repo, base, head
+        receipt, inventory, snapshot = self.goal_documents(expected_files_list=("app.py",))
+        code, output, _ = self.check_goal(receipt, inventory, snapshot)
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            output["rubricAudit"]["unauthorizedRubricFiles"],
+            ["plugins/reviews/references/rubrics/r.md"],
+        )
+
+        # Sneaking legacy plan fields into goal-receipt.v1 is rejected.
+        receipt2, inventory2, snapshot2 = self.goal_documents(
+            expected_files_list=("plugins/reviews/references/rubrics/r.md",)
+        )
+        receipt2["rubricAudit"].update(
+            rubricFilesTouched=["plugins/reviews/references/rubrics/r.md"],
+            existingRubricFilesModified=["plugins/reviews/references/rubrics/r.md"],
+            rubricFilesModified=True,
+            authorizedRubricFilesFromGoal=["plugins/reviews/references/rubrics/r.md"],
+            unauthorizedRubricFiles=[],
+        )
+        code, output, stderr = self.check_goal(receipt2, inventory2, snapshot2)
+        self.assertEqual(code, 0, f"{stderr}\n{output}")
+        receipt2["planId"] = "fabricated-plan"
+        code, output, _ = self.check_goal(receipt2, inventory2, snapshot2)
+        self.assertEqual(code, 1)
+        self.assertRegex("\n".join(output["errors"]), r"planId")
+
+    def test_goal_snapshot_flag_and_schema_mismatches_fail_cleanly(self):
+        receipt, inventory, snapshot = self.goal_documents()
+        code, output, _ = self.check_goal(receipt, inventory, snapshot, flag=None)
+        self.assertEqual(code, 1)
+        self.assertRegex("\n".join(output["errors"]), r"exactly one of --goal-snapshot")
+
+        code, output, _ = self.check_goal(
+            receipt,
+            inventory,
+            snapshot,
+            "--issue-snapshot",
+            str(self.tmp / "goal-snapshot.md"),
+        )
+        self.assertEqual(code, 1)
+        self.assertRegex("\n".join(output["errors"]), r"exactly one of --goal-snapshot")
+
+        code, output, _ = self.check_goal(
+            receipt, inventory, snapshot, flag="--issue-snapshot"
+        )
+        self.assertEqual(code, 1)
+        self.assertRegex("\n".join(output["errors"]), r"goal-receipt\.v1")
+
+    def test_goal_still_enforces_vendor_independence_and_no_known_limits(self):
+        receipt, inventory, snapshot = self.goal_documents(mode="independent-verifier")
+        receipt["verifier"]["vendorFamily"] = "claude"
+        code, output, _ = self.check_goal(receipt, inventory, snapshot)
+        self.assertEqual(code, 1)
+        self.assertRegex("\n".join(output["errors"]), r"shares a vendor")
+
+        receipt, inventory, snapshot = self.goal_documents()
+        receipt["knownLimits"] = [{"description": "skipped", "operatorApprovedDeferral": None}]
+        recount_goal(receipt)
+        code, output, _ = self.check_goal(receipt, inventory, snapshot)
+        self.assertEqual(code, 1)
+        self.assertRegex("\n".join(output["errors"]), r"knownLimits")
+
+    def test_goal_rejects_wrong_summary_and_non_object_delivered_build(self):
+        receipt, inventory, snapshot = self.goal_documents()
+        receipt["summary"]["requiredChecksPassCount"] = 0
+        code, output, _ = self.check_goal(receipt, inventory, snapshot)
+        self.assertEqual(code, 1)
+        self.assertRegex("\n".join(output["errors"]), r"requiredChecksPassCount")
+
+        receipt, inventory, snapshot = self.goal_documents()
+        receipt["deliveredBuild"] = "ready"
+        code, output, _ = self.check_goal(receipt, inventory, snapshot)
+        self.assertEqual(code, 1)
+        self.assertRegex("\n".join(output["errors"]), r"deliveredBuild")
+
+
 if __name__ == "__main__":
     unittest.main()
