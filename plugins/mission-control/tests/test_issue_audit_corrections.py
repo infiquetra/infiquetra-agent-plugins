@@ -113,8 +113,6 @@ BROKEN_RECORDS: dict[str, Callable[[dict], object]] = {
     "no-company": lambda e: e["reviewer"].pop("company"),
     "no-model": lambda e: e["reviewer"].pop("model"),
     "empty-effort": lambda e: e["reviewer"].update(effort=""),
-    "google": lambda e: e["reviewer"].update(company="Google", model="gemini-3-pro"),
-    "google-lower-case": lambda e: e["reviewer"].update(company="google"),
     "not-in-its-own-set": lambda e: e.update(set=[B]),
     "no-commit": lambda e: e.update(commits={}),
     "only-another-repositorys-commit": lambda e: e.update(commits={"infiquetra/beta": "a" * 40}),
@@ -138,11 +136,20 @@ def test_a_stored_record_that_breaks_the_rule_could_not_be_checked(world, edit):
     ("edit", "expected"),
     [
         (lambda e: None, "valid"),
+        (lambda e: e["reviewer"].update(company="Google", model="gemini-3-pro"), "valid"),
+        (lambda e: e["reviewer"].update(company="google", model="gemini-3-pro"), "valid"),
         (checks_edit(lambda c: c[6].update(outcome="not applicable")), "valid"),
         (lambda e: e.update(findings=[finding(stops_work=False)]), "valid"),
         (lambda e: e.update(verdict="not ready", questions=["Which?"]), "waiting_for_jeff"),
     ],
-    ids=["complete", "not-applicable", "small-finding", "not-ready-with-a-question"],
+    ids=[
+        "complete",
+        "google-authoring-session",
+        "google-lower-case",
+        "not-applicable",
+        "small-finding",
+        "not-ready-with-a-question",
+    ],
 )
 def test_guard_a_record_that_keeps_the_rule_is_read(world, edit, expected):
     assert stored(world, edit) == expected

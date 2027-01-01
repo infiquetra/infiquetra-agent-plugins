@@ -333,6 +333,8 @@ HISTORY_MARKERS = (
     "campps_initiative",
     "no longer",
     "superseded",
+    "read-only six-state",
+    "Read-Only Six-State",
 )
 
 

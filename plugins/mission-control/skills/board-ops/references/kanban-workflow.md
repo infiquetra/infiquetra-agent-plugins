@@ -58,12 +58,38 @@ that map, not on a hand-copied list here.
 
 ---
 
+## Read-Only Six-State Operator View
+
+Before changing any stored GitHub Project fields or status options, use
+`board view --project <board> --six-state` for a read-only projection over the
+stored `Stage`/`Status` values above (implemented in `scripts/six_state_view.py`):
+
+| Operator state | Stored `stage_flow` statuses / signals |
+|---|---|
+| `Shaping` | `Capturing`, `Needs clarification`, `Triage`, `Backlog`, `Discovering`, `Defining requirements`, `Designing`, `Design review`, `Execution planning`, or no status |
+| `Ready` | `Ready for Planning`, `Ready for Active` (status alone neither proves audit passed nor authorizes work) |
+| `In Progress` | `Implementing`, `Integrating` |
+| `In Review` | Any open item with a `review:*` label, `Code review`, or `Repairing` (one continuous round through fixes) |
+| `Awaiting Validation` | `Ready to merge`, `Deploying to non-production`, `Awaiting verification`, `Verifying`, `Verification failed`, `Closeout`, `Ready to close` (while still open), `Gathering evidence`, `Awaiting operator input`, `Capturing learnings` |
+| `Done` | Closed issues (non-completed reasons such as `not_planned` or `duplicate` are flagged as `non_completed`) |
+
+Condition flags ride alongside the state rather than replacing it: `blocked`,
+`needs_jeff`, `not_picked_up` (reviewer label applied with no pickup yet), and
+`evidence_out_of_date` (changed title/body after audit or `Verification failed`).
+Close each verified sub-issue immediately so progress shows completed children
+(for example, 3/10); keep the parent open, even at 10/10, through independent
+review and goal-defined validation. All stored GitHub status names and
+cross-board writes stay unchanged.
+
+---
+
 ## Work In Progress
 
 No board enforces a card-count limit on any Stage. The former per-column limits were
 withdrawn along with the `wip_limits` block in `sdlc-schema.json`; `board wip` reports a
-count per Status and names no limit. Run concurrency is resolved from the staffing roster
-and the applicable per-vendor and per-account constraints, not from a column cap.
+count per Status and names no limit. Formal Active Plan and staffing-roster
+prerequisites are retired; run concurrency follows applicable per-vendor and
+per-account constraints, not a column cap or predefined roster.
 
 ---
 
@@ -93,7 +119,9 @@ Ask:
 1. Capture on Operations in the `Intake` stage (entry status `Capturing`).
 2. Shape in `Shaping` until the target team is clear and the context pack is filled in.
 3. Move to `Ready for Planning`, the terminal status of the `Shaping` stage, only when
-   `issue audit-check` says `valid`.
+   `issue audit-check` says `valid`. Any agent (including the authoring or working
+   session) may audit an issue regardless of board status; use `issue audit-check --goal-readiness`
+   to verify all selected goal issues up front before starting execution.
 4. Route to Asgard, CAMPPS, Jeff, or External/Deferred based on target team.
 
 ### Explicit Cross-Team Transfer

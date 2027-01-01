@@ -45,5 +45,9 @@ that tier to ordinary per-project work merely to manufacture a parent.
 ## Progress
 
 Track Objective progress by filtering the active board on the `Objective`
-field. Track decomposition through Capability sub-issue progress. Use optional
-Milestone progress only for repo-level due-date and PR rollup.
+field. Track decomposition through Capability sub-issue progress. Close each
+verified sub-issue immediately so completed children appear on the board (for
+example, 3/10 complete), and keep the parent open—even at 10/10 children
+complete—until the combined outcome passes its independent review round and
+goal-defined validation. Use optional Milestone progress only for repo-level
+due-date and PR rollup.

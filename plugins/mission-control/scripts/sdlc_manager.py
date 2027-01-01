@@ -1166,9 +1166,88 @@ query($org: String!, $repo: String!, $number: Int!, $cursor: String) {
 """
 
 
+QUERY_GET_SIX_STATE_ITEMS = """
+query($org: String!, $number: Int!, $cursor: String) {
+  organization(login: $org) {
+    projectV2(number: $number) {
+      id
+      title
+      items(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id
+          createdAt
+          updatedAt
+          content {
+            __typename
+            ... on Issue {
+              number title url state stateReason updatedAt
+              labels(first: 30) { nodes { name } }
+              assignees(first: 10) { nodes { login } }
+              repository { name nameWithOwner }
+              milestone { title dueOn }
+              subIssuesSummary { total completed percentCompleted }
+            }
+            ... on PullRequest {
+              number title url state updatedAt
+              labels(first: 30) { nodes { name } }
+              assignees(first: 10) { nodes { login } }
+              repository { name nameWithOwner }
+            }
+          }
+          fieldValues(first: 20) {
+            nodes {
+              ... on ProjectV2ItemFieldSingleSelectValue {
+                name
+                field { ... on ProjectV2SingleSelectField { name id } }
+              }
+              ... on ProjectV2ItemFieldDateValue {
+                date
+                field { ... on ProjectV2Field { name id } }
+              }
+              ... on ProjectV2ItemFieldTextValue {
+                text
+                field { ... on ProjectV2Field { name id } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+
+
 # ===========================
 # BOARD OPERATIONS
 # ===========================
+
+
+def get_project_items_six_state(project_number: int) -> tuple[str, list[dict]]:
+    """Fetch board items with read-only metadata needed for the six-state view."""
+    project_id_box: dict[str, str] = {"id": ""}
+
+    def _fetch_page(cursor: str | None) -> tuple[list[dict], str | None]:
+        data = _graphql(
+            QUERY_GET_SIX_STATE_ITEMS,
+            {
+                "org": ORG,
+                "number": project_number,
+                "cursor": cursor,
+            },
+        )
+        proj = data.get("organization", {}).get("projectV2", {})
+        if not project_id_box["id"]:
+            project_id_box["id"] = proj.get("id", "")
+
+        items_data = proj.get("items", {})
+        page_info = items_data.get("pageInfo", {})
+        next_cursor = page_info.get("endCursor") if page_info.get("hasNextPage") else None
+        return items_data.get("nodes", []), next_cursor
+
+    all_items = paginate_or_raise(_fetch_page)
+    return project_id_box["id"], all_items
 
 
 def get_project_items(project_number: int) -> tuple[str, list[dict]]:
@@ -1260,6 +1339,24 @@ def get_item_age_days(item: dict) -> float:
         return 0
     dt = datetime.fromisoformat(created.replace("Z", "+00:00"))
     return (datetime.now(UTC) - dt).total_seconds() / 86400
+
+
+def board_view_six_state(project_name: str, status_filter: str | None, fmt: str) -> None:
+    """Read-only projection of board items into the six operator states."""
+    import six_state_view
+
+    config = load_config()
+    proj = get_project_config(config, project_name)
+    _, items = get_project_items_six_state(proj["number"])
+    projection = six_state_view.project_board(
+        items,
+        project=project_name,
+        status_filter=status_filter,
+    )
+    if fmt == "json":
+        _out(projection, fmt)
+        return
+    print(six_state_view.format_six_state_text(projection, project_label=proj["name"]))
 
 
 def board_view(project_name: str, status_filter: str | None, fmt: str) -> None:
@@ -8195,7 +8292,12 @@ def main() -> None:
 
     board_view_p = board_sp.add_parser("view", help="View board items by column")
     board_view_p.add_argument("--project", required=True, choices=project_choices)
-    board_view_p.add_argument("--status", help="Filter by status column")
+    board_view_p.add_argument("--status", help="Filter by status column (or operator state with --six-state)")
+    board_view_p.add_argument(
+        "--six-state",
+        action="store_true",
+        help="Read-only projection into Shaping/Ready/In Progress/In Review/Awaiting Validation/Done",
+    )
 
     board_add_p = board_sp.add_parser("add", help="Add issue/PR to project(s)")
     board_add_p.add_argument(
@@ -8411,6 +8513,11 @@ def main() -> None:
     audit_check_p = issue_sp.add_parser(
         "audit-check", help="Say whether each issue has a valid audit (no AI)"
     )
+    audit_check_p.add_argument(
+        "--goal-readiness",
+        action="store_true",
+        help="Report whole-goal readiness summary (fresh, missing, stale, blocking) across all selected issues",
+    )
     audit_run_p = issue_sp.add_parser(
         "audit-run", help="Audit issues as one set and record the result on each (uses AI)"
     )
@@ -8421,7 +8528,7 @@ def main() -> None:
             action="extend",
             nargs="+",
             required=True,
-            # audit-check reports a bad name as that issue's state and still checks the others.
+            # audit-check reports a bad name as that issue's state and checks the rest.
             type=str if audit_p is audit_check_p else _issue_ref_arg,
             metavar="REPO#N",
             help="One or more issues, as repo#number or infiquetra/repo#number; can be repeated",
@@ -8429,7 +8536,7 @@ def main() -> None:
     audit_run_p.add_argument(
         "--reviewer",
         default="codex",
-        help="codex (default) or claude; a Google model is refused because Gemini writes issues",
+        help="codex (default) or claude (contained CLI runners; any agent may author a valid audit record)",
     )
     audit_run_p.add_argument(
         "--max-budget-usd", type=float, default=None, help="Spending limit, required for claude"
@@ -8438,13 +8545,23 @@ def main() -> None:
         "--dry-run", action="store_true", help="Run the audit and print the records, post nothing"
     )
     audit_list_p = issue_sp.add_parser(
-        "audit-list", help="List cards in Ready for Planning without a valid audit (no AI)"
+        "audit-list", help="List open issues without a valid audit (no AI)"
     )
     audit_list_p.add_argument(
         "--since",
         type=_date_arg,
         default=None,
         help="Only cards whose Status was last set on or after this date (YYYY-MM-DD)",
+    )
+    audit_list_p.add_argument(
+        "--status",
+        default="Ready for Planning",
+        help="Board Status to scan (default: 'Ready for Planning')",
+    )
+    audit_list_p.add_argument(
+        "--all-statuses",
+        action="store_true",
+        help="Scan open issues across every board Status regardless of current status",
     )
 
     issue_close_p = issue_sp.add_parser("close", help="Close a GitHub issue (idempotent)")
@@ -8805,7 +8922,10 @@ def main() -> None:
             audit_ingest(args.findings, args.repo, args.objective, args.apply, args.retire_rejected, fmt)
         elif args.resource == "board":
             if args.action == "view":
-                board_view(args.project, args.status, fmt)
+                if getattr(args, "six_state", False):
+                    board_view_six_state(args.project, args.status, fmt)
+                else:
+                    board_view(args.project, args.status, fmt)
             elif args.action == "add":
                 # `--project` is repeatable (action="append"): args.project is
                 # None (repo-mapping default) or a list of named projects.
@@ -8895,9 +9015,12 @@ def main() -> None:
                 import issue_audit
 
                 if args.action == "audit-check":
+                    if args.goal_readiness:
+                        sys.exit(issue_audit.ready_command(args.issues, fmt))
                     sys.exit(issue_audit.check_command(args.issues, fmt))
                 if args.action == "audit-list":
-                    sys.exit(issue_audit.list_command(args.since, fmt))
+                    list_status = None if args.all_statuses else args.status
+                    sys.exit(issue_audit.list_command(args.since, fmt, list_status))
                 sys.exit(
                     issue_audit.run_command(
                         args.issues, args.reviewer, args.dry_run, args.max_budget_usd, fmt

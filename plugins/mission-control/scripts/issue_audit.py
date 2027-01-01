@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Audit issues before they are planned, and say which issues have a valid audit.
+"""Audit issues before execution begins, and report goal audit readiness.
 
-Reached through ``sdlc_manager.py issue audit-check | audit-run | audit-list``. The result of an
-audit is one comment on the issue: the Issue Reviewer role's handoff form followed by a JSON block.
+Reached through ``sdlc_manager.py issue audit-check [--goal-readiness] | audit-run | audit-list``.
+Any agent (including the authoring or working session) may audit an issue, regardless of its
+current board status. The result of an audit is one comment on the issue: the Issue Reviewer
+role's handoff form followed by a JSON block.
 
 The reviewer reads issue text and repositories that anybody may have written, so it runs contained:
 no writes, no reads outside its folder, no network. ``prove_contained`` shows that before every
@@ -270,8 +272,8 @@ def parse_record(body: str) -> dict[str, Any]:
     except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError(f"the audit record is incomplete: {exc!r}") from None
     reviewer = [record["reviewer"].get(key) for key in ("company", "model", "effort")]
-    if not all(map(_is_text, reviewer)) or reviewer[0].strip().lower() == "google":
-        raise ValueError("the audit record names no reviewer that may audit")
+    if not all(map(_is_text, reviewer)):
+        raise ValueError("the audit record names no reviewer")
     if record["issue"] not in record["set"]:
         raise ValueError("the audit record's issue is not in its own set")
     if not _is_text(record["commits"].get(_repo_of(record["issue"]))):
@@ -415,11 +417,68 @@ def check_issues(refs: Sequence[str], now: datetime | None = None) -> dict[str, 
     }
 
 
+def check_goal_readiness(refs: Sequence[str], now: datetime | None = None) -> dict[str, Any]:
+    """Check audit readiness across a whole selected set of goal issues up front.
+
+    Reports freshness (``valid``), ``missing``, stale (``changed`` when title/body changed),
+    ``not_ready``, ``waiting_for_jeff``, ``could_not_check``, ``exempt``, and ``finished``.
+    ``ready`` is True only when at least one issue was selected and every selected issue passes.
+    """
+    checked = check_issues(refs, now=now)
+    issues = checked["issues"]
+    by_state: dict[str, list[str]] = {
+        "valid": [],
+        "exempt": [],
+        "finished": [],
+        "missing": [],
+        "changed": [],
+        "not_ready": [],
+        "waiting_for_jeff": [],
+        "could_not_check": [],
+    }
+    blocking: list[str] = []
+    passing: list[str] = []
+    for entry in issues:
+        state = entry["state"]
+        by_state.setdefault(state, []).append(entry["issue"])
+        if state in PASSING_STATES:
+            passing.append(entry["issue"])
+        else:
+            blocking.append(entry["issue"])
+    return {
+        "schemaVersion": SCHEMA_VERSION,
+        "checkedAt": checked["checkedAt"],
+        "ready": bool(issues) and not blocking,
+        "total": len(issues),
+        "passingCount": len(passing),
+        "blockingCount": len(blocking),
+        "summary": {key: len(val) for key, val in by_state.items()},
+        "fresh": by_state["valid"],
+        "exempt": by_state["exempt"],
+        "finished": by_state["finished"],
+        "missing": by_state["missing"],
+        "stale": by_state["changed"],
+        "notReady": by_state["not_ready"],
+        "waitingForJeff": by_state["waiting_for_jeff"],
+        "couldNotCheck": by_state["could_not_check"],
+        "blocking": blocking,
+        "issues": issues,
+    }
+
+
 # ===========================
 # LISTING UNAUDITED CARDS
 # ===========================
 
 _LIST_FILTER = 'is:open is:issue status:"Ready for Planning"'
+
+
+def _list_filter(status: str | None) -> str:
+    """GitHub board item filter for ``audit-list``. ``all``/``*``/``None`` spans every status."""
+    if status is None or status.strip().lower() in ("", "all", "*"):
+        return "is:open is:issue"
+    escaped = status.replace("\\", "\\\\").replace('"', '\\"')
+    return f'is:open is:issue status:"{escaped}"'
 _LIST_QUERY = """
 query($org: String!, $number: Int!, $cursor: String, $filter: String!) {
   organization(login: $org) {
@@ -450,12 +509,13 @@ query($org: String!, $number: Int!, $cursor: String, $filter: String!) {
 """
 
 
-def _board_items(number: int) -> list[dict[str, Any]]:
+def _board_items(number: int, status: str | None = "Ready for Planning") -> list[dict[str, Any]]:
     total = 0
+    item_filter = _list_filter(status)
 
     def fetch(cursor: str | None) -> tuple[list[Any], str | None]:
         nonlocal total
-        variables = {"org": sdlc.ORG, "number": number, "cursor": cursor, "filter": _LIST_FILTER}
+        variables = {"org": sdlc.ORG, "number": number, "cursor": cursor, "filter": item_filter}
         board = (sdlc._graphql(_LIST_QUERY, variables).get("organization") or {}).get("projectV2")
         if not board:
             raise RuntimeError(f"board {number} could not be read")
@@ -514,15 +574,20 @@ def _boards() -> list[dict[str, Any]]:
     return [{"number": number, "name": names[number]} for number in sorted(names)]
 
 
-def list_unaudited(since: str | None = None) -> dict[str, Any]:
-    """Cards in "Ready for Planning" that ``audit-check`` would not pass.
+def list_unaudited(
+    since: str | None = None, status: str | None = "Ready for Planning"
+) -> dict[str, Any]:
+    """Open issue cards without a passing audit, filtered by board status (default Ready for Planning).
 
+    Pass ``status="all"`` (or ``None``) to scan open issues regardless of board status.
     A board that cannot be read fails the whole list: a short list would look like good news.
     """
     login = _signed_in_login()
     boards = _boards()
     cards: dict[str, dict[str, Any]] = {}
-    for items in _in_parallel(_board_items, [board["number"] for board in boards]):
+    for items in _in_parallel(
+        lambda number: _board_items(number, status=status), [board["number"] for board in boards]
+    ):
         for item in items:
             status_set = (item.get("fieldValueByName") or {}).get("updatedAt") or ""
             if since and not status_set:
@@ -991,8 +1056,8 @@ CHECKS = (
 
 _PROMPT = """\
 You are the Issue Reviewer. You run an objective, factual compliance audit to verify whether issues
-match today's code and Infiquetra standards. You did not write them, you repair nothing, and you
-change nothing.
+match today's code and Infiquetra standards. Any agent (including the authoring or working session)
+may run this audit; you repair nothing, and you change nothing.
 
 Your folder holds:
 - issues/: one file for each issue to audit, with its parent's text, the issues that block it, and
@@ -1281,8 +1346,9 @@ def run_audit(
     names = _unique_refs(refs)
     if reviewer not in REVIEWERS:
         raise RuntimeError(
-            f"{reviewer!r} cannot be the reviewer; choose from {', '.join(REVIEWERS)}. "
-            "A Google model is refused because Gemini writes the issues"
+            f"{reviewer!r} is not a supported contained CLI runner; choose from "
+            f"{', '.join(REVIEWERS)}. Any agent (including the authoring or working session) may "
+            "author a valid audit record directly"
         )
     if reviewer == "claude" and not (0 < (max_budget_usd or 0) < math.inf):
         raise RuntimeError("the Claude reviewer needs a spending limit: give --max-budget-usd")
@@ -1370,8 +1436,27 @@ def check_command(refs: Sequence[str], fmt: str) -> int:
     return 0 if all(entry["state"] in PASSING_STATES for entry in result["issues"]) else 1
 
 
-def list_command(since: str | None, fmt: str) -> int:
-    result = list_unaudited(since)
+def ready_command(refs: Sequence[str], fmt: str) -> int:
+    result = check_goal_readiness(refs)
+    if fmt == "json":
+        sdlc._out(result, fmt)
+    else:
+        summary = result["summary"]
+        verdict = "READY" if result["ready"] else "NOT READY"
+        print(
+            f"Goal readiness: {verdict} ({result['passingCount']}/{result['total']} passing; "
+            f"{summary['missing']} missing, {summary['changed']} stale, "
+            f"{summary['not_ready']} not ready, {summary['waiting_for_jeff']} waiting for Jeff, "
+            f"{summary['could_not_check']} could not check)"
+        )
+        for entry in result["issues"]:
+            freshness = f", auditedAt={entry['auditedAt']}" if entry["auditedAt"] else ""
+            print(f"  {entry['issue']}: {entry['state']} ({entry['reason']}{freshness})")
+    return 0 if result["ready"] else 1
+
+
+def list_command(since: str | None, fmt: str, status: str | None = "Ready for Planning") -> int:
+    result = list_unaudited(since, status=status)
     if fmt == "json":
         sdlc._out(result, fmt)
     else:

@@ -104,23 +104,29 @@ helper verifies live repository coverage, permissions, issue state, and the
 existing `intake:mimir` label before applying it.
 Use [board operations](../board-ops/SKILL.md) to triage an existing issue.
 
-## Audit before planning (one audit, one follow-up, no loops)
+## Audit readiness (any agent, any board status, whole goal up front)
 
 Move an actionable card to `Ready for Planning` only when `issue audit-check`
-says `valid`. After creating or editing an actionable issue headed to
-unattended planning, offer the audit (skip it for interactive CLI work where
-the operator is driving a builder directly). The session that wrote an issue
-never audits it.
+says `valid`. After creating or editing an actionable issue headed to a goal,
+offer the audit. Any agent (including the authoring or working session) may
+audit an issue, regardless of its current board status. Formal Active Plan and
+staffing-roster prerequisites are retired.
+
+Before starting execution on any part of a goal, check the whole selected set of
+goal issues up front with `issue audit-check --goal-readiness`. If 9 of 10 pass
+and 1 is missing, changed, or not ready, resolve the 10th before starting the first:
 
 ```bash
+python3 scripts/sdlc_manager.py issue audit-check --goal-readiness --issue <repo>#<N> <repo>#<M>
 python3 scripts/sdlc_manager.py issue audit-check --issue <repo>#<N>
 python3 scripts/sdlc_manager.py issue audit-run --issue <repo>#<N> <repo>#<M>
 ```
 
-- **Cap at one audit and one follow-up.** The audit is an objective factual check: are required sections present, do the named files/routes/tests exist, and are there real contradictions or missing dependencies?
+- **Cap at one audit and one follow-up.** The audit is an objective factual check: are required sections present, do the named files/routes/tests exist, how will the intended outcome be verified, and are there real contradictions or missing dependencies?
 - **Filter findings ruthlessly before acting.** Fix genuine factual errors (wrong paths, missing live hooks, nonexistent endpoints) directly against the real code. Do not chase subjective opinions, hypothetical edge cases, or unrequested scope expansion — builders handle routine test and implementation details in code.
 - **Leave a ready issue alone.** Any change to the title or text cancels the audit, so leave the notes of a `ready` audit to the builder.
 - **Confirm fixes once, then stop.** A fix, or an answer from the operator, changes the text, so `audit-check` says `changed`. Run `audit-run` once more on the issues you changed. This follow-up checks only the stopping findings of the first audit and any new falsehood. If it says `not ready`, the open findings become questions: put them to the operator and offer another run with the answers. Never start a third run unless the operator explicitly asks for it.
+- **Close verified sub-issues immediately; keep the parent open.** Close each sub-issue as soon as its own verification passes. Keep the parent open, even at 10/10 children complete, until the combined outcome passes its one independent review round and goal-defined validation. One formal review submission completes the code review; the builder fixes findings and re-runs checks in the same `In Review` operator phase (read-only six-state view) without restarting review.
 
 The Gemini app cannot run these commands yet: there, ask Daily Operations to run
 the audit. Then read the result from the issue, where it is posted as a comment.
@@ -136,5 +142,5 @@ findings.
 
 Present only genuine operator decisions in plain English (never dumping
 subjective nitpicks on the operator). After the edit, run the one follow-up
-above, or offer it if this session wrote the issues. Start no other audit
-unless explicitly requested.
+above, or offer it if this environment cannot run `audit-run`. Start no other
+audit unless explicitly requested.
