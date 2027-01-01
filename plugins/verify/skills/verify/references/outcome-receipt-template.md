@@ -17,29 +17,12 @@ No `planId`, `planRevision`, `workspaceId`, or `issueNumber` is required. Omit o
   "storageKey": "<owner>__<repository>__goal__<goalId>.json",
   "generatedAt": "2026-12-31T12:00:00Z",
   "mode": "builder-pre-pr",
-  "verifier": {
-    "role": "implementer",
-    "vendorFamily": "<vendor>",
-    "model": "<model>",
-    "host": "<host>",
-    "guiCapable": false
-  },
+  "verifier": {"role": "implementer", "vendorFamily": "<vendor>", "model": "<model>", "host": "<host>", "guiCapable": false},
   "builderVendorFamilies": ["<vendor of every builder>"],
-  "revisions": {
-    "baseCommit": "<full commit>",
-    "candidateCommit": "<full commit>",
-    "mergedCommit": null,
-    "changedPaths": ["<path>"]
-  },
-  "goalDoc": {
-    "ref": "goal:<goalId>@sha256:<sha256 of the goal snapshot>",
-    "goalSnapshotSha256": "<sha256 of the goal snapshot>"
-  },
+  "revisions": {"baseCommit": "<full>", "candidateCommit": "<full>", "mergedCommit": null, "changedPaths": ["<path>"]},
+  "goalDoc": {"ref": "goal:<goalId>@sha256:<sha256>", "goalSnapshotSha256": "<sha256 of the goal snapshot>"},
   "expectedInventorySource": "<where goal-inventory.v1 is published>",
-  "expectedInventory": {
-    "originRequirementIds": ["<ID>"],
-    "acceptanceCriterionIds": ["<ID>"]
-  },
+  "expectedInventory": {"originRequirementIds": ["<ID>"], "acceptanceCriterionIds": ["<ID>"]},
   "deliveredBuild": {
     "revision": "<full commit matching candidateCommit or mergedCommit>",
     "target": "<local-checkout | macos-studio-installed | testflight-internal | nonprod-aws | ...>",
@@ -49,61 +32,24 @@ No `planId`, `planRevision`, `workspaceId`, or `issueNumber` is required. Omit o
     "status": "ready",
     "evidence": ["cmd:<command showing the ready version/build>"]
   },
-  "requiredChecks": [
-    {
-      "id": "<check id from goal-inventory.v1>",
-      "verdict": "PASS",
-      "revision": "<full commit matching candidateCommit or mergedCommit>",
-      "evidence": "cmd:<command or CI run URL>"
-    }
-  ],
+  "requiredChecks": [{"id": "<check id>", "verdict": "PASS", "revision": "<delivered commit>", "evidence": "cmd:<run>"}],
   "nestedVerifySkillsFound": [],
   "fallbackProtocolExecuted": true,
   "rubricAudit": {
-    "baseCommit": "<full commit>",
-    "judgeCommit": "<the same commit>",
-    "rubricFilesTouched": [],
-    "existingRubricFilesModified": [],
-    "rubricFilesModified": false,
-    "goalFilesExpectedSource": "snapshot:goal:<goalId>@sha256:<sha256 of the goal snapshot>",
-    "authorizedRubricFilesFromGoal": [],
-    "unauthorizedRubricFiles": []
+    "baseCommit": "<full>", "judgeCommit": "<same>",
+    "rubricFilesTouched": [], "existingRubricFilesModified": [], "rubricFilesModified": false,
+    "goalFilesExpectedSource": "snapshot:goal:<goalId>@sha256:<sha256>",
+    "authorizedRubricFilesFromGoal": [], "unauthorizedRubricFiles": []
   },
-  "originRequirements": [
-    {
-      "id": "<ID>",
-      "requirement": "<the requirement in full>",
-      "verdict": "PASS",
-      "proofType": "real-app",
-      "proofArtifacts": ["cmd:<command and what it showed>", "screenshot:<path>"],
-      "notes": "<what differed from the base commit>"
-    }
-  ],
-  "acceptanceCriteria": [
-    {
-      "id": "<ID>",
-      "criterion": "<the criterion in full>",
-      "verdict": "PASS",
-      "proofType": "ablation",
-      "proofArtifacts": ["log:<path>: <what it shows>"],
-      "notes": "<what differed from the base commit>"
-    }
-  ],
+  "originRequirements": [{"id": "<ID>", "requirement": "<in full>", "verdict": "PASS", "proofType": "real-app", "proofArtifacts": ["cmd:<what it showed>"], "notes": "<diff from base>"}],
+  "acceptanceCriteria": [{"id": "<ID>", "criterion": "<in full>", "verdict": "PASS", "proofType": "ablation", "proofArtifacts": ["log:<path>: <what it shows>"], "notes": "<diff from base>"}],
   "knownLimits": [],
   "summary": {
-    "verdict": "PASS",
-    "originTotal": 1,
-    "originPassCount": 1,
-    "acceptanceTotal": 1,
-    "acceptancePassCount": 1,
-    "requiredChecksTotal": 1,
-    "requiredChecksPassCount": 1,
-    "passCount": 2,
-    "failCount": 0,
-    "wateredDownCount": 0,
-    "notRunCount": 0,
-    "environmentBlockedCount": 0,
-    "knownLimitsCount": 0
+    "verdict": "PASS", "originTotal": 1, "originPassCount": 1,
+    "acceptanceTotal": 1, "acceptancePassCount": 1,
+    "requiredChecksTotal": 1, "requiredChecksPassCount": 1,
+    "passCount": 2, "failCount": 0, "wateredDownCount": 0,
+    "notRunCount": 0, "environmentBlockedCount": 0, "knownLimitsCount": 0
   }
 }
 ```
