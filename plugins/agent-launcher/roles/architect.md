@@ -77,7 +77,8 @@ commits; if you find either, verify what is there and report, rather than redoin
 **For authoring the context:** the shaped issue, with the operator's recorded intent and Product's
 content already in it.
 
-**For a ruling during the run:** the reviewed plan, the approved baseline, and the one escalated
+**For a ruling during the run:** the agreed goal (or historical reviewed plan), the approved
+baseline, and the one escalated
 decision you were asked to make — stated as a question, not as a request to take over.
 
 ## Output contract

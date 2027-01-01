@@ -127,10 +127,13 @@ to change names that file.
 
 ## Output contract
 
-Follow the `verify` skill in independent-verifier mode. Write the `outcome-receipt.v1` JSON record and
-its Markdown truth table, then run the skill's `check_verify_receipt.py` on the receipt and report its
-exit code as it is. The checker proves the receipt is complete and consistent; it does not prove the
-product works. A failing receipt is a valid result, and you still hand it over.
+Follow the `verify` skill in independent-verifier mode. For plan-free or issue-optional goals,
+write the `goal-receipt.v1` JSON record (`--goal-snapshot` and `goal-inventory.v1`, binding
+`deliveredBuild` and `requiredChecks`); for historical plan-and-issue records, write the
+`outcome-receipt.v1` JSON record (`--issue-snapshot` and `expected-inventory.v1`). Write the
+companion Markdown truth table, then run the skill's `check_verify_receipt.py` on the receipt and
+report its exit code as it is. The checker proves the receipt is complete and consistent; it does
+not prove the product works. A failing receipt is a valid result, and you still hand it over.
 
 Post one handoff comment on the issue record, linking to the receipt rather than copying it:
 

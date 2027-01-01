@@ -27,21 +27,33 @@ After a merge, `origin/main` already holds the change, so comparing with it show
 
 ## Collect the inputs
 
+Preferred path (plan-free, issue-optional goal verification with `goal-receipt.v1`):
+
+1. The pinned agreed goal snapshot (`--goal-snapshot`), a file holding the exact agreed goal text. When the goal has no separate upstream origin document, include `Origin requirements: _standalone_`.
+2. The trusted goal inventory (`goal-inventory.v1`), listing `goalId`, `repo`, `goalSnapshotSha256`, `preMergeBaseSha`, `originRequirementIds`, `acceptanceCriterionIds`, `requiredChecks`, and optional pinned `deliveredBuild` facts. No `planId`, `planRevision`, or GitHub issue number is required.
+3. Access to the actual delivered build or running software for that revision, so `deliveredBuild` binds verification evidence to the real ready artifact (`status: "ready"`).
+
+Historical path (plan-and-issue records with `outcome-receipt.v1`):
+
 1. The origin requirements document, at the revision the issue pins. An issue that says `_standalone_` has none. The pinned issue can also be the origin itself, when the lead says so.
-2. The pinned issue snapshot, a file with the issue's exact text.
+2. The pinned issue snapshot (`--issue-snapshot`), a file with the issue's exact text.
 3. The trusted expected inventory, an `expected-inventory.v1` file that lists every requirement and criterion ID and the frozen base commit.
 
-The lead or operations publishes the last two. If any of the three is missing, stop and ask for it. Do not write or shorten the inventory yourself, because it is what catches a dropped row.
+The lead or operations publishes the inventory. If a required input is missing, stop and ask for it. Do not write or shorten the inventory yourself, because it is what catches a dropped row or missing required check.
 
 ## Find the judges
 
 Run the checker before you write the receipt. It rejects the missing receipt, which is expected, and it prints what you need:
 
 ```bash
+# Plan-free goal verification (goal-receipt.v1)
+python3 plugins/verify/skills/verify/scripts/check_verify_receipt.py --repo <repository> --base <base-commit> --head <head-commit> --receipt <receipt.json> --expected-inventory <goal-inventory.json> --goal-snapshot <goal.md>
+
+# Historical plan-and-issue verification (outcome-receipt.v1)
 python3 plugins/verify/skills/verify/scripts/check_verify_receipt.py --repo <repository> --base <base-commit> --head <head-commit> --receipt <receipt.json> --expected-inventory <inventory.json> --issue-snapshot <issue.md>
 ```
 
-That path is for a checkout of the plugin catalog. In an installed copy, the script is `scripts/check_verify_receipt.py` beside this file. If the change edits this skill, use the base commit's copy where there is one.
+Pass exactly one of `--goal-snapshot` or `--issue-snapshot`. That path is for a checkout of the plugin catalog. In an installed copy, the script is `scripts/check_verify_receipt.py` beside this file. If the change edits this skill, use the base commit's copy where there is one.
 
 - `playbooks` lists each nested playbook that covers a changed path, from the repository root down: the files at `<folder>/.claude/skills/verify/SKILL.md` and `<folder>/.agents/skills/verify/SKILL.md`. Each has a `path`, a `target` and a `sha256`. Report the `path`, as in the receipt's `nestedVerifySkillsFound`. Read the `target`, which is the real file when the path leads through a link.
 - `rubricAudit` lists the verify skills, rubrics, QA gates and eval gates that the change touched.
@@ -93,9 +105,11 @@ Record `nestedVerifySkillsFound: []` and `fallbackProtocolExecuted: true`. An em
 
 ## Write and check the receipt
 
-Fill in [the receipt template](references/outcome-receipt-template.md): the JSON record first, then the Markdown truth table from the same rows. Keep both outside the change, at the storage path your lead gives you.
+Fill in [the receipt template](references/outcome-receipt-template.md): the JSON record first (`goal-receipt.v1` for plan-free goals, or `outcome-receipt.v1` for historical plan-and-issue records), then the Markdown truth table from the same rows. Keep both outside the change, at the storage path your lead gives you.
 
-Run the same checker command again. Exit 0 means the receipt is complete, agrees with Git and the pinned issue, and every row passed. Exit 1 lists what is wrong. An honest receipt with a failed row also exits 1, and then the failed rows are the only errors. The checker cannot tell whether your proof is true, so do not report its exit code as proof that the product works.
+In `goal-receipt.v1`, record `deliveredBuild` with `revision` matching `candidateCommit` (builder pre-PR) or `mergedCommit` (independent verifier), `status: "ready"`, and non-empty `evidence`. Any upload still processing, older installed artifact, or deployment serving a previous revision fails verification. Also record every check listed in `goal-inventory.v1`'s `requiredChecks` with `verdict: "PASS"`, matching `revision`, and non-empty `evidence`.
+
+Run the same checker command again. Exit 0 means the receipt is complete, agrees with Git and the pinned goal or issue snapshot, and every row and required check passed. Exit 1 lists what is wrong. An honest receipt with a failed row also exits 1, and then the failed rows are the only errors. The checker cannot tell whether your proof is true, so do not report its exit code as proof that the product works.
 
 A receipt that records a failure is still a good result. Report it as it is.
 

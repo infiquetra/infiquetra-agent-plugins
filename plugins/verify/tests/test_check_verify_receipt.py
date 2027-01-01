@@ -39,6 +39,10 @@ def test_the_checker_tests_are_collected_by_unittest_discovery():
         "test_nested_verify_discovery_walks_changed_paths_against_base_branch",
         "test_detects_modified_rubric_or_eval_files_without_authorization",
         "test_rejects_watered_down_or_known_limit_rows_in_outcome_receipt",
+        "test_goal_without_plan_or_issue_passes_in_both_modes",
+        "test_changed_goal_snapshot_fails_verification",
+        "test_stale_or_not_ready_delivered_build_fails_verification",
+        "test_missing_failed_or_stale_required_check_fails_verification",
     ):
         assert any(name.endswith("." + required) for name in names), required
 
@@ -83,7 +87,8 @@ def test_the_skill_teaches_both_modes_and_the_real_checker_call():
     assert re.search(r"^name: verify$", _frontmatter(), re.MULTILINE)
     text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     for need in (r"builder[ -]pre-pr", r"independent[ -]verifier", r"check_verify_receipt\.py",
-                 r"--base", r"--issue-snapshot", r"--expected-inventory",
+                 r"--base", r"--goal-snapshot", r"--issue-snapshot", r"--expected-inventory",
+                 r"goal-receipt\.v1", r"deliveredBuild", r"requiredChecks",
                  r"outcome-receipt-template\.md", r"ENVIRONMENT_BLOCKED", r"nestedVerifySkillsFound",
                  r"origin requirements", r"\.claude/skills/verify", r"fallback",
                  r"(never|do not)[^.\n]*(edit|change|weaken)[^.\n]*(verify|gate|rubric)"):
@@ -93,6 +98,8 @@ def test_the_skill_teaches_both_modes_and_the_real_checker_call():
 def test_the_receipt_template_carries_every_field_and_a_truth_table():
     text = (SKILL / "references" / "outcome-receipt-template.md").read_text(encoding="utf-8")
     for key in (
+        "goal-receipt.v1", "goal-inventory.v1", "goalId", "goalSnapshotSha256", "deliveredBuild",
+        "requiredChecks", "requiredChecksTotal", "requiredChecksPassCount",
         "outcome-receipt.v1", "receiptId", "workspaceId", "planId", "planRevision", "repo",
         "issueNumber", "storageKey", "generatedAt", "mode", "verifier", "builderVendorFamilies",
         "revisions", "baseCommit", "candidateCommit", "mergedCommit", "changedPaths", "originDoc",
